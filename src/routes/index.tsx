@@ -254,7 +254,7 @@ function Home() {
   // (Seeding is sync, unlike setState, so there's no race with navigate.)
   const applyServerList = useCallback(
     (serverData: List, source: "URL" | "FEATURED") => {
-      const cacheValue: Partial<List> | null = {
+      const cacheValue: List = {
         label: serverData.label,
         title: serverData.title,
         items: serverData.items.map((item) => ({ value: item.value })),

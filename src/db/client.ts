@@ -11,8 +11,14 @@ const createDb = (): PostgresDbClient => {
     throw new Error("ENV var DATABASE_URL is not set!");
   }
 
+  // Each Worker request builds its own client, so connection setup dominates
+  // latency. One connection pipelines concurrent queries in issue order rather
+  // than paying for extra handshakes, and the schema uses no array types, so
+  // the extra pg_type lookup on connect is skipped.
   const client = postgres(connectionString, {
     prepare: false,
+    max: 1,
+    fetch_types: false,
   });
 
   return drizzle({

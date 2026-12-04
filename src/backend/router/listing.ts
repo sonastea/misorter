@@ -37,20 +37,122 @@ export type List = {
   }[];
 };
 
-export type FeaturedList = {
+type FeaturedCandidate = {
   id: number;
   label: string;
   title: string;
   createdAt: Date;
   updatedAt: Date;
-  items: { id: number; value: string }[];
-  visits: {
-    id: number;
-    createdAt: Date;
-    listingLabel: string;
-    source: string | null;
-  }[];
 };
+
+type FeaturedList = FeaturedCandidate & {
+  items: { value: string }[];
+  visits: never[];
+};
+
+// Colons never occur in list labels, so this cannot collide with a list key.
+const FEATURED_CANDIDATES_KEY = "featured:candidates";
+const FEATURED_CANDIDATES_TTL = 5 * 60; // seconds
+
+const CachedListSchema = v.object({
+  label: v.string(),
+  title: v.string(),
+  items: v.array(v.object({ value: v.string() })),
+});
+
+const CachedCandidatesSchema = v.array(
+  v.object({
+    id: v.number(),
+    label: v.string(),
+    title: v.string(),
+    createdAt: v.pipe(v.string(), v.isoTimestamp(), v.toDate()),
+    updatedAt: v.pipe(v.string(), v.isoTimestamp(), v.toDate()),
+  })
+);
+
+/** Upstash returns JSON strings already parsed, so accept either encoding. */
+const decodeCached = (cached: unknown): unknown => {
+  if (typeof cached !== "string") return cached;
+  try {
+    return JSON.parse(cached);
+  } catch {
+    return undefined;
+  }
+};
+
+const parseCachedList = (cached: unknown): List | null => {
+  const result = v.safeParse(CachedListSchema, decodeCached(cached));
+  return result.success ? result.output : null;
+};
+
+const parseCandidates = (cached: unknown): FeaturedCandidate[] | null => {
+  if (cached == null) return null;
+  const result = v.safeParse(CachedCandidatesSchema, decodeCached(cached));
+  return result.success ? result.output : null;
+};
+
+/** Uniform random sample of up to `count` elements (partial Fisher-Yates). */
+const sample = <T>(source: T[], count: number): T[] => {
+  const pool = [...source];
+  const n = Math.min(count, pool.length);
+  for (let i = 0; i < n; i++) {
+    const j = i + Math.floor(Math.random() * (pool.length - i));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, n);
+};
+
+const loadFeaturedCandidates = async (
+  db: ReturnType<typeof getDb>,
+  ctx: { waitUntil: (promise: Promise<unknown>) => void }
+): Promise<FeaturedCandidate[]> => {
+  const kDaysAgo = new Date();
+  kDaysAgo.setDate(kDaysAgo.getDate() - DAYS_AGO);
+
+  const recentVisits = db
+    .select({
+      listingLabel: visits.listingLabel,
+      visitCount: sql<number>`count(*)::int`.as("visitCount"),
+    })
+    .from(visits)
+    .where(gte(visits.createdAt, kDaysAgo))
+    .groupBy(visits.listingLabel)
+    .as("recentVisits");
+
+  const visitCount = sql<number>`coalesce(${recentVisits.visitCount}, 0)`;
+  const candidates = await db
+    .select({
+      id: listings.id,
+      label: listings.label,
+      title: listings.title,
+      createdAt: listings.createdAt,
+      updatedAt: listings.updatedAt,
+    })
+    .from(listings)
+    .leftJoin(recentVisits, eq(recentVisits.listingLabel, listings.label))
+    .orderBy(desc(visitCount))
+    .limit(CANDIDATE_POOL_SIZE);
+
+  ctx.waitUntil(
+    getRedis()
+      .set(FEATURED_CANDIDATES_KEY, JSON.stringify(candidates), {
+        ex: FEATURED_CANDIDATES_TTL,
+      })
+      .catch((e) => {
+        console.error("Redis set error on featured candidates:", e);
+      })
+  );
+
+  return candidates;
+};
+
+/** Drop list caches and the featured pool, which may name these lists. */
+const invalidateListCaches = (labels: string[], context: string) =>
+  getRedis()
+    .del(...labels, FEATURED_CANDIDATES_KEY)
+    .catch((e) => {
+      console.error(`Redis del error on ${context}:`, e);
+    });
 
 const VisitSourceSchema = v.picklist(["URL", "FEATURED", "NEW"]);
 type VisitSource = v.InferInput<typeof VisitSourceSchema>;
@@ -90,31 +192,28 @@ export const listingRouter = router({
       })
     )
     .query(async ({ input, ctx }) => {
-      let list: Partial<List> | null = {};
-
       const redisClient = getRedis();
       const cachedResult = await redisClient
-        .get<string>(input.label)
+        .get<unknown>(input.label)
         .catch((e) => {
           console.error("Redis get error:", e);
           return null;
         });
 
-      if (cachedResult != null && typeof cachedResult === "string") {
-        try {
-          list = JSON.parse(cachedResult);
-        } catch (e) {
-          console.error(e, input.label, "value:", cachedResult);
+      let list: List | null = null;
+      if (cachedResult != null) {
+        list = parseCachedList(cachedResult);
+        if (!list) {
+          console.error("Invalid cached list", input.label, cachedResult);
           ctx.waitUntil(
             redisClient.del(input.label).catch((delError) => {
               console.error("Redis del error:", delError);
             })
           );
-          list = null;
         }
       }
 
-      if (!list || Object.keys(list).length === 0) {
+      if (!list) {
         const db = getDb();
         const listing = await db.query.listings.findFirst({
           where: {
@@ -149,84 +248,75 @@ export const listingRouter = router({
 
       return list;
     }),
-  getFeatured: publicProcedure.query(async () => {
-    const kDaysAgo = new Date();
-    kDaysAgo.setDate(kDaysAgo.getDate() - DAYS_AGO);
+  getFeatured: publicProcedure.query(async ({ ctx }) => {
+    const redisClient = getRedis();
+    // Lazily opened: a warm cache answers without touching Postgres.
+    let db: ReturnType<typeof getDb> | undefined;
+    const useDb = () => (db ??= getDb());
 
-    const getFeatured = async (kDaysAgo: Date) => {
-      const db = getDb();
-      const recentVisits = db
-        .select({
-          listingLabel: visits.listingLabel,
-          visitCount: sql<number>`count(*)::int`.as("visitCount"),
+    const candidates =
+      parseCandidates(
+        await redisClient.get<unknown>(FEATURED_CANDIDATES_KEY).catch((e) => {
+          console.error("Redis get error on featured candidates:", e);
+          return null;
         })
-        .from(visits)
-        .where(gte(visits.createdAt, kDaysAgo))
-        .groupBy(visits.listingLabel)
-        .as("recentVisits");
+      ) ?? (await loadFeaturedCandidates(useDb(), ctx));
 
-      const visitCount = sql<number>`coalesce(${recentVisits.visitCount}, 0)`;
-      const popularCandidates = await db
-        .select({
-          id: listings.id,
-          label: listings.label,
-          title: listings.title,
-          createdAt: listings.createdAt,
-          updatedAt: listings.updatedAt,
-          visitCount,
-        })
-        .from(listings)
-        .leftJoin(recentVisits, eq(recentVisits.listingLabel, listings.label))
-        .orderBy(desc(visitCount))
-        .limit(CANDIDATE_POOL_SIZE);
+    if (candidates.length === 0) return [];
 
-      // always show top list at position 1, and shuffle from candidates for next 4
-      const popularList = [];
+    // Always show the top list first, then a fresh random pick of the rest.
+    const selected = [
+      candidates[0],
+      ...sample(candidates.slice(1), TOP_K_LISTS - 1),
+    ];
+    const labels = selected.map(({ label }) => label);
 
-      if (popularCandidates.length > 0) {
-        popularList.push(popularCandidates[0]);
+    // Reuse the per-list cache that `get` maintains for the items.
+    const cachedLists = await redisClient
+      .mget<(string | List | null)[]>(...labels)
+      .catch((e) => {
+        console.error("Redis mget error on featured lists:", e);
+        return labels.map(() => null);
+      });
+    const listsByLabel = new Map<string, Pick<List, "title" | "items">>();
+    cachedLists.forEach((cached, index) => {
+      const list = parseCachedList(cached);
+      if (list) listsByLabel.set(labels[index], list);
+    });
 
-        if (popularCandidates.length > 1) {
-          const remaining = popularCandidates.slice(1);
-          const shuffled = [...remaining].sort(() => Math.random() - 0.5);
-          const additionalCount = Math.min(TOP_K_LISTS - 1, shuffled.length);
-          popularList.push(...shuffled.slice(0, additionalCount));
-        }
-      }
-
-      const selectedLabels = popularList.map((list) => list.label);
-
-      if (selectedLabels.length === 0) {
-        return [];
-      }
-
-      // Fetch only items (visits not needed for frontend display)
-      const allItems = await db
-        .select({
-          id: items.id,
-          value: items.value,
-          listingLabel: items.listingLabel,
-        })
+    const missing = labels.filter((label) => !listsByLabel.has(label));
+    if (missing.length > 0) {
+      const rows = await useDb()
+        .select({ value: items.value, listingLabel: items.listingLabel })
         .from(items)
-        .where(inArray(items.listingLabel, selectedLabels));
+        .where(inArray(items.listingLabel, missing))
+        .orderBy(items.id);
+      for (const label of missing) {
+        const candidate = selected.find((list) => list.label === label)!;
+        const list = {
+          label,
+          title: candidate.title,
+          items: rows
+            .filter((row) => row.listingLabel === label)
+            .map(({ value }) => ({ value })),
+        };
+        listsByLabel.set(label, list);
+        ctx.waitUntil(
+          redisClient
+            .set(label, JSON.stringify(list), { ex: RedisExpireTime })
+            .catch((e) => {
+              console.error("Redis set error on featured lists:", e);
+            })
+        );
+      }
+    }
 
-      const itemsByLabel = allItems.reduce(
-        (acc, item) => {
-          if (!acc[item.listingLabel]) acc[item.listingLabel] = [];
-          acc[item.listingLabel].push({ id: item.id, value: item.value });
-          return acc;
-        },
-        {} as Record<string, { id: number; value: string }[]>
-      );
-
-      return popularList.map((listing) => ({
-        ...listing,
-        items: itemsByLabel[listing.label] || [],
-        visits: [],
-      }));
-    };
-
-    return await getFeatured(kDaysAgo);
+    return selected.map((candidate): FeaturedList => ({
+      ...candidate,
+      title: listsByLabel.get(candidate.label)!.title,
+      items: listsByLabel.get(candidate.label)!.items,
+      visits: [],
+    }));
   }),
   create: publicProcedure
     .input(CreateListSchema)
@@ -235,13 +325,26 @@ export const listingRouter = router({
 
       const db = getDb();
       const result = await db.transaction(async (tx) => {
-        const [listing] = await tx
-          .insert(listings)
-          .values({
-            label: newLabel,
-            title: input.title,
-          })
-          .returning({ label: listings.label, title: listings.title });
+        // The label is generated up front, so both inserts are pipelined on
+        // the transaction's connection in one round trip, in issue order.
+        const [[listing], insertedItems] = await Promise.all([
+          tx
+            .insert(listings)
+            .values({
+              label: newLabel,
+              title: input.title,
+            })
+            .returning({ label: listings.label, title: listings.title }),
+          tx
+            .insert(items)
+            .values(
+              input.items.map((item) => ({
+                value: item.value,
+                listingLabel: newLabel,
+              }))
+            )
+            .returning({ id: items.id, value: items.value }),
+        ]);
 
         if (!listing || listing.label !== newLabel) {
           throw new TRPCError({
@@ -249,16 +352,6 @@ export const listingRouter = router({
             message: "Failed to create listing",
           });
         }
-
-        const insertedItems = await tx
-          .insert(items)
-          .values(
-            input.items.map((item) => ({
-              value: item.value,
-              listingLabel: newLabel,
-            }))
-          )
-          .returning({ id: items.id, value: items.value });
 
         if (insertedItems.length !== input.items.length) {
           throw new TRPCError({
@@ -314,67 +407,58 @@ export const listingRouter = router({
     .mutation(async ({ input, ctx }) => {
       const db = getDb();
 
-      const [updated] = await db
-        .update(listings)
-        .set({ title: input.title })
-        .where(eq(listings.label, input.label))
-        .returning({ label: listings.label });
-
-      if (!updated) {
-        ctx.waitUntil(
-          getRedis()
-            .del(input.label)
-            .catch((error) => {
-              console.error("Redis cleanup error on updateTitle:", error);
-            })
-        );
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Listing not found",
-        });
-      }
-
-      // Read items for the response + cache refresh (post-write).
-      const listing = await db.query.listings.findFirst({
-        where: {
-          label: input.label,
-        },
-        columns: {
-          label: true,
-          title: true,
-        },
-        with: {
-          items: {
-            columns: { value: true },
-            orderBy: { id: "asc" },
+      // The update and the items read share one round trip (see db/client.ts).
+      // The response takes the title from the input, so it does not depend on
+      // the read observing the update.
+      const [[updated], listing] = await Promise.all([
+        db
+          .update(listings)
+          .set({ title: input.title })
+          .where(eq(listings.label, input.label))
+          .returning({ label: listings.label }),
+        db.query.listings.findFirst({
+          where: {
+            label: input.label,
           },
-        },
-      });
+          columns: {
+            label: true,
+            title: true,
+          },
+          with: {
+            items: {
+              columns: { value: true },
+              orderBy: { id: "asc" },
+            },
+          },
+        }),
+      ]);
 
-      if (!listing) {
-        ctx.waitUntil(
-          getRedis()
-            .del(input.label)
-            .catch((error) => {
-              console.error("Redis cleanup error on updateTitle:", error);
-            })
-        );
+      if (!updated || !listing) {
+        ctx.waitUntil(invalidateListCaches([input.label], "updateTitle"));
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "Listing not found",
         });
       }
-      const updatedList = listing;
+      const updatedList = { ...listing, title: input.title };
 
-      // Only the cache refresh stays in the background.
+      // Only the cache refreshes stay in the background. The featured pool
+      // carries titles too, so drop it rather than serve the old one.
       ctx.waitUntil(
-        getRedis()
-          .set(input.label, JSON.stringify(updatedList), {
-            keepTtl: true,
-          })
-          .catch((e) => {
-            console.error("Redis set error on updateTitle:", e);
-          })
+        Promise.all([
+          getRedis()
+            .set(input.label, JSON.stringify(updatedList), {
+              keepTtl: true,
+            })
+            .catch((e) => {
+              console.error("Redis set error on updateTitle:", e);
+            }),
+          getRedis()
+            .del(FEATURED_CANDIDATES_KEY)
+            .catch((e) => {
+              console.error("Redis del error on updateTitle:", e);
+            }),
+        ]).then(() => {})
       );
 
       // TODO: axiom log.info("update list title", { label: input.label, title: input.title });
@@ -497,31 +581,20 @@ export const listingRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       const db = getDb();
-      const redisClient = getRedis();
 
-      const deleteCachedListing = () =>
-        redisClient.del(input.label).catch((e) => {
-          console.error("Redis del error on listing delete:", e);
-        });
+      const [deleted] = await db
+        .delete(listings)
+        .where(eq(listings.label, input.label))
+        .returning({ label: listings.label });
 
-      const listing = await db.query.listings.findFirst({
-        where: {
-          label: input.label,
-        },
-        columns: { label: true },
-      });
+      ctx.waitUntil(invalidateListCaches([input.label], "listing delete"));
 
-      if (!listing) {
-        ctx.waitUntil(deleteCachedListing());
+      if (!deleted) {
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "Listing not found",
         });
       }
-
-      await db.delete(listings).where(eq(listings.label, input.label));
-
-      ctx.waitUntil(deleteCachedListing());
 
       ctx.waitUntil(
         db
@@ -548,38 +621,24 @@ export const listingRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       const db = getDb();
-      const redisClient = getRedis();
-
-      const deleteCachedListings = (labels: string[]) =>
-        Promise.all(
-          labels.map((label) =>
-            redisClient.del(label).catch((e) => {
-              console.error("Redis del error on bulk listing delete:", e);
-            })
-          )
-        );
 
       const existingListings = await db
-        .select({ label: listings.label })
-        .from(listings)
-        .where(inArray(listings.label, input.labels));
+        .delete(listings)
+        .where(inArray(listings.label, input.labels))
+        .returning({ label: listings.label });
 
       const existingLabels = new Set(existingListings.map((l) => l.label));
       const notFoundLabels = input.labels.filter((l) => !existingLabels.has(l));
 
+      // One multi-key DEL instead of one request per label.
+      ctx.waitUntil(invalidateListCaches(input.labels, "bulk listing delete"));
+
       if (existingListings.length === 0) {
-        ctx.waitUntil(deleteCachedListings(input.labels));
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "No listings found to delete",
         });
       }
-
-      await db
-        .delete(listings)
-        .where(inArray(listings.label, Array.from(existingLabels)));
-
-      ctx.waitUntil(deleteCachedListings(input.labels));
 
       ctx.waitUntil(
         db

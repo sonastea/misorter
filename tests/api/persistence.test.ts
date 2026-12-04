@@ -44,10 +44,18 @@ const cacheGet = mock(async (_label: string): Promise<string | null> => null);
 const cacheSet = mock(
   (_label: string, _value: string, _options: unknown) => cacheWrite
 );
-const cacheDelete = mock(async (_label: string) => 1);
+const cacheDelete = mock(async (..._labels: string[]) => 1);
+const cacheMget = mock(async (...labels: string[]): Promise<unknown[]> =>
+  labels.map(() => null)
+);
 mock.module("../../src/db/client", () => ({ getDb }));
 mock.module("../../src/utils/redis", () => ({
-  getRedis: () => ({ get: cacheGet, set: cacheSet, del: cacheDelete }),
+  getRedis: () => ({
+    get: cacheGet,
+    set: cacheSet,
+    del: cacheDelete,
+    mget: cacheMget,
+  }),
 }));
 const { listingRouter } = await import("../../src/backend/router/listing");
 const caller = listingRouter.createCaller({
@@ -68,6 +76,7 @@ beforeEach(() => {
     cacheGet,
     cacheSet,
     cacheDelete,
+    cacheMget,
   ])
     boundary.mockClear();
   returnedItems = [
@@ -190,10 +199,66 @@ test.each(["before update", "after update"])(
       caller.updateTitle({ label: "source", title: "Valid" })
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await Promise.all(background);
-    expect(cacheDelete).toHaveBeenCalledWith("source");
+    expect(cacheDelete).toHaveBeenCalledWith("source", "featured:candidates");
     expect(cacheSet).not.toHaveBeenCalled();
   }
 );
+
+test.each([
+  ["parsed object (Upstash default)", (list: List) => list],
+  ["raw JSON string", (list: List) => JSON.stringify(list)],
+])(
+  "a cached list stored as a %s is served without Postgres",
+  async (_, encode) => {
+    const cached = { label: "warm", title: "Warm", items: [{ value: "A" }] };
+    cacheGet.mockImplementationOnce(async () => encode(cached) as string);
+    await expect(caller.get({ label: "warm" })).resolves.toEqual(cached);
+    expect(getDb).not.toHaveBeenCalled();
+    expect(cacheDelete).not.toHaveBeenCalled();
+  }
+);
+
+test("a malformed cached list is evicted and reloaded from Postgres", async () => {
+  storedList = { label: "bad", title: "Fresh", items: [{ value: "B" }] };
+  cacheGet.mockImplementationOnce(async () => "{not json");
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(caller.get({ label: "bad" })).resolves.toEqual(storedList);
+    await Promise.all(background);
+    expect(cacheDelete).toHaveBeenCalledWith("bad");
+    expect(findFirst).toHaveBeenCalledTimes(1);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("warm featured caches answer without Postgres, keeping the top list first", async () => {
+  const candidates = Array.from({ length: 8 }, (_, i) => ({
+    id: i + 1,
+    label: `list${i}`,
+    title: `Stale ${i}`,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+  }));
+  cacheGet.mockImplementationOnce(async () => candidates as never);
+  cacheMget.mockImplementationOnce(async (...labels: string[]) =>
+    labels.map((label) => ({
+      label,
+      title: `Fresh ${label}`,
+      items: [{ value: label }],
+    }))
+  );
+  const featured = await caller.getFeatured();
+  expect(getDb).not.toHaveBeenCalled();
+  expect(featured).toHaveLength(5);
+  expect(featured[0].label).toBe("list0");
+  expect(new Set(featured.map(({ label }) => label)).size).toBe(5);
+  for (const list of featured) {
+    expect(list.title).toBe(`Fresh ${list.label}`);
+    expect(list.items).toEqual([{ value: list.label }]);
+    expect(list.createdAt).toBeInstanceOf(Date);
+  }
+});
 
 test("legacy values remain readable and export identifies incompatibility without truncating", async () => {
   storedList = {
