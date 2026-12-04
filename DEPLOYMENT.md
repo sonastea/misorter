@@ -66,21 +66,23 @@ counters live in Cloudflare D1 (binding `DB`). Cached lists live in Workers KV
 wrangler d1 create misorter
 wrangler kv namespace create misorter-cache
 
-# Preview: copy the ids into env.preview in wrangler.jsonc
-wrangler d1 create misorter-preview
-wrangler kv namespace create misorter-cache-preview
-
 # Create the tables
 bun run db:migrate:remote
-bun run db:migrate:preview
 ```
+
+The preview Worker shares the production database and cache, so
+`env.preview` repeats the same ids (bindings are not inherited by environments).
 
 Dashboard alternative: **Storage & Databases → D1 → Create** and
 **Storage & Databases → KV → Create namespace**, then copy the ids into
 `wrangler.jsonc`.
 
-For `wrangler dev`, both bindings are simulated locally under `.wrangler/`.
-Run `bun run db:migrate:local` once to create the local tables.
+Local development (`bun dev` → `wrangler dev --env dev`) uses the never-deployed
+`dev` environment, whose D1 and KV bindings are simulated locally under
+`.wrangler/`, so no Cloudflare resources are needed. Run `bun run db:migrate:local`
+once to create the local tables. To develop against a real dev database instead,
+create one with `wrangler d1 create misorter-dev`, put its id in
+`env.dev.d1_databases[0].database_id`, and add `"remote": true` to the binding.
 
 Schema changes: edit `src/db/schema.ts`, run `bun run db:generate` (writes
 `drizzle/` and the Wrangler copy in `migrations/`), then apply with the
@@ -380,9 +382,8 @@ Cloudflare Dashboard → **Workers & Pages** → Your Pages project → **Deploy
 
 ### Database connection issues
 
-- Ensure `DATABASE_URL` is set
-- Verify your database accepts connections from Cloudflare IPs
-- Consider using Cloudflare Workers database (D1) or connection pooling
+- Ensure the `DB` binding in `wrangler.jsonc` has the right `database_id` for the environment
+- Confirm migrations are applied: `wrangler d1 migrations list DB --remote`
 
 ---
 

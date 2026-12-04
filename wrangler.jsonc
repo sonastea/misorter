@@ -35,18 +35,42 @@
           "zone_name": "misorter.com",
         },
       ],
+      // Preview shares the prod database and cache.
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "misorter-preview",
-          "database_id": "<D1_PREVIEW_DATABASE_ID>",
+          "database_name": "misorter",
+          "database_id": "<D1_DATABASE_ID>",
           "migrations_dir": "migrations",
         },
       ],
       "kv_namespaces": [
         {
           "binding": "CACHE",
-          "id": "<KV_PREVIEW_NAMESPACE_ID>",
+          "id": "<KV_NAMESPACE_ID>",
+        },
+      ],
+    },
+    // Local development only (`bun dev` runs `wrangler dev --env dev`); never
+    // deployed. D1 and KV are simulated under .wrangler/, so the ids are
+    // placeholders. Add `"remote": true` to a binding (with a real id) to use
+    // a deployed dev resource instead.
+    "dev": {
+      "name": "misorter-api-dev",
+      "routes": [],
+      "workers_dev": false,
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "misorter-dev",
+          "database_id": "local-dev",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "CACHE",
+          "id": "local-dev",
         },
       ],
     },

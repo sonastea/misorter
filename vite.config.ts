@@ -62,10 +62,13 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   server: {
+    // Pin to IPv4 loopback: on macOS "localhost" resolves to ::1 only, which
+    // SSH port forwards to 127.0.0.1/0.0.0.0 cannot reach. Still loopback-only.
+    host: "127.0.0.1",
     port: 3000,
     proxy: {
       "/trpc": {
-        target: "http://localhost:8787",
+        target: "http://127.0.0.1:8787",
         changeOrigin: true,
       },
     },
