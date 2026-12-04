@@ -88,15 +88,7 @@ Schema changes: edit `src/db/schema.ts`, run `bun run db:generate` (writes
 `drizzle/` and the Wrangler copy in `migrations/`), then apply with the
 `db:migrate:*` scripts.
 
-**Moving existing data from Supabase Postgres**
-
-```bash
-source .env && bun scripts/export-postgres-to-d1.ts > d1-import.sql
-wrangler d1 execute misorter --remote --file=d1-import.sql
-```
-
-KV starts empty and fills itself on reads, so the Upstash cache does not need
-to be copied.
+KV starts empty and fills itself on reads.
 
 **Optional: `bun run db:studio`** needs `CLOUDFLARE_ACCOUNT_ID`,
 `CLOUDFLARE_DATABASE_ID` and `CLOUDFLARE_D1_TOKEN` (API token with D1 Edit) in

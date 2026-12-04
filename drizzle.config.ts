@@ -1,7 +1,7 @@
 import { defineConfig } from "drizzle-kit";
 
 // Migrations are generated here and applied with Wrangler
-// (`bun run db:migrate:local` / `db:migrate:remote`), which reads the flat
+// (`bun run db:migrate:dev` / `db:migrate:remote`), which reads the flat
 // copies in ./migrations. drizzle-kit only needs D1 credentials for
 // `db:studio`, which talks to the remote database over the D1 HTTP API.
 export default defineConfig({
