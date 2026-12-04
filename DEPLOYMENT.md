@@ -58,7 +58,7 @@ Edit `wrangler.toml` and update:
 
 The backend API requires:
 
-- `DATABASE_URL` - PostgreSQL connection string
+- `DATABASE_URL` - PostgreSQL connection string (fallback; production traffic uses the `HYPERDRIVE` binding below)
 - `UPSTASH_REDIS_REST_URL` - Upstash Redis REST URL
 - `UPSTASH_REDIS_REST_TOKEN` - Upstash Redis REST token
 - `RESEND_API_KEY` - Resend API key for email delivery
@@ -110,6 +110,49 @@ source .env && echo "$RESEND_API_KEY" | wrangler secret put RESEND_API_KEY
 source .env && echo "$SUPPORT_FROM_EMAIL" | wrangler secret put SUPPORT_FROM_EMAIL
 source .env && echo "$SUPPORT_TO_EMAIL" | wrangler secret put SUPPORT_TO_EMAIL
 ```
+
+**Hyperdrive (database connection pooling)**
+
+The Worker reaches Postgres through a Hyperdrive binding named `HYPERDRIVE`, which keeps
+pooled connections warm so requests skip the TCP/TLS/auth handshake. Use Supabase's
+**Direct connection** or **Session pooler** string (both port 5432), never the
+transaction pooler (port 6543).
+
+```bash
+# Production: use the PROD project's connection string (not the dev one in .env),
+# then copy the printed id into wrangler.jsonc → hyperdrive[0].id
+wrangler hyperdrive create misorter-db \
+  --connection-string="postgres://postgres:<PASSWORD>@db.<PROD_REF>.supabase.co:5432/postgres" \
+  --caching-disabled
+```
+
+The direct host is IPv6-only unless the Supabase IPv4 add-on is enabled, so if creation
+fails to connect, use the Session pooler string
+(`postgres.<REF>@aws-0-<region>.pooler.supabase.com:5432`).
+
+The preview Worker shares the prod database, so `env.preview.hyperdrive` uses the same
+id as production (bindings are not inherited by environments, so it is repeated).
+
+Local development (`bun dev` → `wrangler dev --env dev`) uses a separate config pointed
+at the dev database. The `dev` environment is never deployed; its binding sets
+`"remote": true` (Wrangler 4.152.0+), so local queries run through the deployed
+Hyperdrive config. Create it with the dev project's connection string and copy the id
+into `wrangler.jsonc` → `env.dev.hyperdrive[0].id`:
+
+```bash
+wrangler hyperdrive create misorter-db-dev \
+  --connection-string="postgres://postgres.<DEV_REF>:<PASSWORD>@aws-0-<region>.pooler.supabase.com:5432/postgres" \
+  --caching-disabled
+```
+
+Caching is disabled because list reads must reflect writes immediately; the app
+already caches hot reads in Redis.
+
+Dashboard alternative: **Workers & Pages → Hyperdrive → Create configuration**, paste the
+connection string, turn off caching, then copy the id into `wrangler.jsonc`.
+
+Remote bindings require being logged in (`wrangler login`). `DATABASE_URL` is still
+needed for drizzle-kit and as a fallback when the binding is absent.
 
 To view existing secrets:
 

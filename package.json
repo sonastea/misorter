@@ -10,7 +10,7 @@
     "test:profile": "playwright test --config playwright.profile.config.ts",
     "dev": "concurrently -n worker,vite -c blue,green \"bun run dev:worker\" \"bun run dev:client\"",
     "dev:client": "vite",
-    "dev:worker": "wrangler dev",
+    "dev:worker": "wrangler dev --env dev",
     "dev:pages": "wrangler pages dev",
     "build": "vite build",
     "build:analysis": "BUNDLE_ANALYSIS=1 vite build",
@@ -78,6 +78,6 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.70.1",
     "vite": "^8.3.1",
-    "wrangler": "^4.141.0"
+    "wrangler": "^4.171.0"
   }
 }

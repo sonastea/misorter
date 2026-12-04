@@ -10,6 +10,14 @@
       "zone_name": "misorter.com",
     },
   ],
+  // Pooled Postgres connections in front of the prod Supabase database
+  // (see DEPLOYMENT.md).
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "1ad2684a2e2941aba761867e865be76a",
+    },
+  ],
   "env": {
     "preview": {
       "name": "misorter-api-preview",
@@ -17,6 +25,29 @@
         {
           "pattern": "https://preview.misorter.com/trpc/*",
           "zone_name": "misorter.com",
+        },
+      ],
+      // Bindings are not inherited by environments. Preview shares the prod
+      // database and Hyperdrive config.
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "1ad2684a2e2941aba761867e865be76a",
+        },
+      ],
+    },
+    // Local development only (`bun dev` runs `wrangler dev --env dev`); never
+    // deployed. Queries go through the deployed dev Hyperdrive config, which
+    // points at the dev Supabase database.
+    "dev": {
+      "name": "misorter-api-dev",
+      "routes": [],
+      "workers_dev": false,
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "61503e030c8448c6be9922f43a39582a",
+          "remote": true,
         },
       ],
     },
