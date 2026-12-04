@@ -26,6 +26,12 @@ The whole app is **one** Cloudflare Worker, `misorter-api`:
 Because the frontend and API share one hostname, auth cookies and `/trpc`
 calls are same-origin; no CORS setup is needed.
 
+`www.misorter.com` never reaches the Worker: a zone Redirect Rule
+(**Rules → Redirect Rules**, "Redirect www.misorter.com to misorter.com")
+301s it to `https://misorter.com` with the same path. It runs before Worker
+routes and does not depend on Pages. The `www` DNS record must stay proxied
+(orange cloud) for the rule to apply.
+
 Routing (see `assets` in `wrangler.jsonc`):
 
 - Requests that match a file in `dist/` are served without running the Worker
