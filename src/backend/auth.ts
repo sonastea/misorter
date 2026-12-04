@@ -42,6 +42,10 @@ export async function getVerifiedUser(
         errorStatus: error?.status,
         errorMessage: error?.message,
         session: describeSessionCookie(parseCookieHeader(cookieHeader)),
+        // The cookie name the server client reads is derived from this host;
+        // it must match the browser's cookie name. The host is public.
+        supabaseHost: safeHostname(config.url),
+        expectedCookieName: `sb-${safeHostname(config.url)?.split(".")[0]}-auth-token`,
         // Set when the Supabase client cleared or rotated the cookie.
         setCookieNames: ctx.resHeaders
           .getSetCookie()
@@ -52,6 +56,14 @@ export async function getVerifiedUser(
   }
 
   return user;
+}
+
+function safeHostname(url: string): string | undefined {
+  try {
+    return new URL(url.trim()).hostname;
+  } catch {
+    return undefined;
+  }
 }
 
 function decodeBase64Url(value: string): string {
