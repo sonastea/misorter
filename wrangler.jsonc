@@ -16,14 +16,14 @@
     {
       "binding": "DB",
       "database_name": "misorter",
-      "database_id": "<D1_DATABASE_ID>",
+      "database_id": "75f53013-d10c-4e71-ae5e-3fcdc0157bba",
       "migrations_dir": "migrations",
     },
   ],
   "kv_namespaces": [
     {
       "binding": "CACHE",
-      "id": "<KV_NAMESPACE_ID>",
+      "id": "a087cebf18414b83ac2bba2b83b038ea",
     },
   ],
   "env": {
@@ -40,21 +40,21 @@
         {
           "binding": "DB",
           "database_name": "misorter",
-          "database_id": "<D1_DATABASE_ID>",
+          "database_id": "75f53013-d10c-4e71-ae5e-3fcdc0157bba",
           "migrations_dir": "migrations",
         },
       ],
       "kv_namespaces": [
         {
           "binding": "CACHE",
-          "id": "<KV_NAMESPACE_ID>",
+          "id": "a087cebf18414b83ac2bba2b83b038ea",
         },
       ],
     },
     // Local development only (`bun dev` runs `wrangler dev --env dev`); never
-    // deployed. D1 and KV are simulated under .wrangler/, so the ids are
-    // placeholders. Add `"remote": true` to a binding (with a real id) to use
-    // a deployed dev resource instead.
+    // deployed. Uses the deployed misorter-dev D1 database and
+    // misorter-cache-dev KV namespace via remote bindings. Remove
+    // `"remote": true` to simulate them under .wrangler/ instead.
     "dev": {
       "name": "misorter-api-dev",
       "routes": [],
@@ -63,14 +63,16 @@
         {
           "binding": "DB",
           "database_name": "misorter-dev",
-          "database_id": "local-dev",
+          "database_id": "35a99a7d-5d7e-4ba5-98c9-a51d1582e3c5",
           "migrations_dir": "migrations",
+          "remote": true,
         },
       ],
       "kv_namespaces": [
         {
           "binding": "CACHE",
-          "id": "local-dev",
+          "id": "9cdaf368aa5947ed98f0f745b8e368da",
+          "remote": true,
         },
       ],
     },

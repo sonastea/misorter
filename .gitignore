@@ -52,3 +52,6 @@ yarn-error.log*
 /public/worker-*.js.map
 /public/workbox-*.js
 /public/workbox-*.js.map
+
+# one-off Postgres exports (contain real data)
+d1-import*.sql

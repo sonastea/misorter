@@ -78,11 +78,11 @@ Dashboard alternative: **Storage & Databases → D1 → Create** and
 `wrangler.jsonc`.
 
 Local development (`bun dev` → `wrangler dev --env dev`) uses the never-deployed
-`dev` environment, whose D1 and KV bindings are simulated locally under
-`.wrangler/`, so no Cloudflare resources are needed. Run `bun run db:migrate:local`
-once to create the local tables. To develop against a real dev database instead,
-create one with `wrangler d1 create misorter-dev`, put its id in
-`env.dev.d1_databases[0].database_id`, and add `"remote": true` to the binding.
+`dev` environment, whose D1 (`misorter-dev`) and KV (`misorter-cache-dev`)
+bindings are remote (`"remote": true`), so local dev talks to real Cloudflare
+resources that are separate from production. Run `bun run db:migrate:dev` to
+apply migrations to it. To simulate them under `.wrangler/` instead, remove
+`"remote": true` and run `wrangler d1 migrations apply DB --local --env dev`.
 
 Schema changes: edit `src/db/schema.ts`, run `bun run db:generate` (writes
 `drizzle/` and the Wrangler copy in `migrations/`), then apply with the
