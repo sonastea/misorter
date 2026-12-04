@@ -41,10 +41,68 @@ export async function getVerifiedUser(
         errorName: error?.name,
         errorStatus: error?.status,
         errorMessage: error?.message,
+        session: describeSessionCookie(parseCookieHeader(cookieHeader)),
+        // Set when the Supabase client cleared or rotated the cookie.
+        setCookieNames: ctx.resHeaders
+          .getSetCookie()
+          .map((header) => header.slice(0, header.indexOf("="))),
       });
     }
     return null;
   }
 
   return user;
+}
+
+function decodeBase64Url(value: string): string {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+  return new TextDecoder().decode(
+    Uint8Array.from(binary, (char) => char.charCodeAt(0))
+  );
+}
+
+/**
+ * Describes the shape of the Supabase session cookie for diagnostics without
+ * exposing secrets: lengths, field names, expiry and token issuer only. Never
+ * returns cookie values, tokens or user identifiers.
+ */
+function describeSessionCookie(cookies: { name: string; value: string }[]) {
+  const parts = cookies
+    .filter(({ name }) => /^sb-[^-]+-auth-token(\.\d+)?$/.test(name))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+  const raw = parts.map(({ value }) => value).join("");
+  const shape: Record<string, unknown> = {
+    chunks: parts.length,
+    length: raw.length,
+    base64Prefix: raw.startsWith("base64-"),
+  };
+
+  try {
+    const json = raw.startsWith("base64-")
+      ? decodeBase64Url(raw.slice("base64-".length))
+      : raw;
+    const session = JSON.parse(json) as Record<string, unknown>;
+    shape.fields = Object.keys(session);
+    if (typeof session.expires_at === "number") {
+      shape.expiresInSeconds =
+        session.expires_at - Math.floor(Date.now() / 1000);
+    }
+    if (typeof session.access_token === "string") {
+      const payload = JSON.parse(
+        decodeBase64Url(session.access_token.split(".")[1] ?? "")
+      ) as Record<string, unknown>;
+      shape.tokenIssuer = payload.iss;
+      shape.tokenHasSessionId = typeof payload.session_id === "string";
+      if (typeof payload.exp === "number") {
+        shape.tokenExpiresInSeconds =
+          payload.exp - Math.floor(Date.now() / 1000);
+      }
+    }
+  } catch (parseError) {
+    shape.parseError =
+      parseError instanceof Error ? parseError.name : "unknown";
+  }
+
+  return shape;
 }
