@@ -118,7 +118,7 @@ Copy `.env.example` to `.env` and fill in the required values:
 
 ### Frontend (Client-side)
 
-- `VITE_API_URL` - (Optional) API endpoint URL for production. If not set, uses relative URLs
+- `VITE_API_URL` - Leave unset: the frontend calls same-origin `/trpc`. Only set it to point the browser at a different API host
 - `VITE_CLIENT_ID` - Twitch API client ID (public)
 
 ### Backend (Worker)
@@ -131,24 +131,21 @@ Copy `.env.example` to `.env` and fill in the required values:
 
 ### Production Options
 
-#### Option 1: Cloudflare Workers + Pages (Recommended)
+#### Option 1: Cloudflare Workers (Recommended)
 
-This project is configured for Cloudflare deployment.
+This project is configured for Cloudflare deployment. One Worker,
+`misorter-api`, serves the frontend as static assets and the tRPC API under
+`/trpc`.
 
 **Deploy to Cloudflare:**
 
 ```bash
-# Deploy production (worker + pages)
-npm run deploy
+# Build and deploy production (misorter.com)
+bun run deploy
 
-# Deploy preview/staging
-npm run deploy:preview
+# Build and deploy a branch Preview (<branch>.preview.misorter.com)
+bun run deploy:preview
 ```
-
-This deploys:
-
-- **Worker**: Your tRPC API to `misorter.com/trpc/*` (or `preview.misorter.com/trpc/*` for preview)
-- **Pages**: Your frontend to `misorter.com`
 
 **Benefits:**
 

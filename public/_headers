@@ -1,0 +1,4 @@
+# Branch Previews on custom domains are public; keep them out of search
+# indexes (Cloudflare adds this automatically only for workers.dev URLs).
+https://:branch.preview.misorter.com/*
+  X-Robots-Tag: noindex

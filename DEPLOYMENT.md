@@ -4,55 +4,51 @@ This guide explains how to deploy the misorter app to Cloudflare.
 
 ## Overview
 
-The app is split into **TWO** separate deployments:
+The whole app is **one** Cloudflare Worker, `misorter-api`:
 
-1. **Frontend** → Cloudflare Pages (static site)
-2. **Backend** → Cloudflare Worker (serverless API)
+- **Frontend**: the Vite build in `dist/`, served as Worker static assets
+- **Backend**: the tRPC API under `/trpc`, handled by `src/server/server.ts`
 
 ```
-┌─────────────────────┐
-│ Cloudflare Pages    │
-│ (Frontend)          │
-│ your-domain.com     │
-└──────────┬──────────┘
-           │
-           │ API calls to /api/trpc
-           ▼
-┌─────────────────────┐
-│ Cloudflare Worker   │
-│ (Backend tRPC)      │
-│ api.your-domain.com │
-└─────────────────────┘
+                 misorter.com/*  (zone route)
+                 <branch>.preview.misorter.com  (branch Previews)
+                          │
+                          ▼
+┌───────────────────────────────────────────────┐
+│ Worker: misorter-api                          │
+│                                               │
+│  /assets/*, /images/*, ...  → static assets   │
+│  browser navigations        → index.html      │
+│  /trpc/*                    → tRPC (D1 + KV)  │
+└───────────────────────────────────────────────┘
 ```
+
+Because the frontend and API share one hostname, auth cookies and `/trpc`
+calls are same-origin; no CORS setup is needed.
+
+Routing (see `assets` in `wrangler.jsonc`):
+
+- Requests that match a file in `dist/` are served without running the Worker
+  script (free, not billed as Worker requests).
+- Browser navigations to client-side routes (`/list/abc`, `/admin/...`) get
+  `index.html` without running the Worker script.
+- Anything else (tRPC fetches, missing chunks) runs the Worker. Non-`/trpc`
+  paths return a plain `404`.
 
 ---
 
 ## Prerequisites
 
-1. Install Wrangler CLI:
-
-   ```bash
-   npm install -g wrangler
-   ```
-
-2. Login to Cloudflare:
-
-   ```bash
-   wrangler login
-   ```
-
+1. Install dependencies (`bun install`); use the project's Wrangler through
+   `bun run` / `bunx wrangler`.
+2. Log in to Cloudflare: `bunx wrangler login`
 3. Create the D1 database and the KV cache namespace (see Part 1, Step 1)
 
 ---
 
-## Part 1: Deploy Backend (Cloudflare Worker)
+## Part 1: Deploy Backend (Worker)
 
 ### Step 1: Configure Wrangler
-
-Edit `wrangler.toml` and update:
-
-- `account_id` - Your Cloudflare account ID
-- `routes` - Your custom domain for the API
 
 **D1 database and KV cache**
 
@@ -70,19 +66,20 @@ wrangler kv namespace create misorter-cache
 bun run db:migrate:remote
 ```
 
-The preview Worker shares the production database and cache, so
-`env.preview` repeats the same ids (bindings are not inherited by environments).
+Bindings are not inherited by Previews or environments, so the `previews`
+block and `env.dev` repeat their own ids.
 
 Dashboard alternative: **Storage & Databases → D1 → Create** and
 **Storage & Databases → KV → Create namespace**, then copy the ids into
 `wrangler.jsonc`.
 
-Local development (`bun dev` → `wrangler dev --env dev`) uses the never-deployed
-`dev` environment, whose D1 (`misorter-dev`) and KV (`misorter-cache-dev`)
-bindings are remote (`"remote": true`), so local dev talks to real Cloudflare
-resources that are separate from production. Run `bun run db:migrate:dev` to
-apply migrations to it. To simulate them under `.wrangler/` instead, remove
-`"remote": true` and run `wrangler d1 migrations apply DB --local --env dev`.
+Local development (`bun dev` → Vite on :3000 proxying `/trpc` to
+`wrangler dev --env dev` on :8787) uses the never-deployed `dev` environment,
+whose D1 (`misorter-dev`) and KV (`misorter-cache-dev`) bindings are remote
+(`"remote": true`), so local dev talks to real Cloudflare resources that are
+separate from production. Run `bun run db:migrate:dev` to apply migrations to
+it. To simulate them under `.wrangler/` instead, remove `"remote": true` and
+run `wrangler d1 migrations apply DB --local --env dev`.
 
 Schema changes: edit `src/db/schema.ts`, run `bun run db:generate` (writes
 `drizzle/` and the Wrangler copy in `migrations/`), then apply with the
@@ -96,7 +93,7 @@ your local `.env`. These are local-only; do not upload them as Worker secrets.
 
 ### Step 2: Set Environment Variables
 
-The backend API requires:
+The Worker requires these secrets at runtime:
 
 - `RESEND_API_KEY` - Resend API key for email delivery
 - `SUPPORT_FROM_EMAIL` - Email address to send support emails from
@@ -106,29 +103,38 @@ The backend API requires:
 - `TWITCH_CLIENT_ID` - Twitch OAuth client ID (same value as frontend `VITE_CLIENT_ID`)
 - `TWITCH_CLIENT_SECRET` - Twitch OAuth client secret (server-only, never `VITE_`-prefixed)
 
-**Option A: Manual setup**
+Production and branch Previews keep **separate** secrets. Set each one for
+both.
 
-Set secrets one by one using Wrangler (you'll be prompted to paste each value):
+**Option A: Wrangler (prompts for each value)**
 
 ```bash
-# Supabase
+# Production
 wrangler secret put VITE_SUPABASE_URL
 wrangler secret put VITE_SUPABASE_KEY
-
-# Twitch (server-side code exchange; secret never ships to the browser)
 wrangler secret put TWITCH_CLIENT_ID
 wrangler secret put TWITCH_CLIENT_SECRET
-
-# Resend (email)
 wrangler secret put RESEND_API_KEY
 wrangler secret put SUPPORT_FROM_EMAIL
 wrangler secret put SUPPORT_TO_EMAIL
+
+# Previews Base: copied into every NEW branch Preview when it is created.
+# Changing a Base secret later does not update existing Previews.
+wrangler preview base-config secret put VITE_SUPABASE_URL
+wrangler preview base-config secret put VITE_SUPABASE_KEY
+wrangler preview base-config secret put TWITCH_CLIENT_ID
+wrangler preview base-config secret put TWITCH_CLIENT_SECRET
+wrangler preview base-config secret put RESEND_API_KEY
+wrangler preview base-config secret put SUPPORT_FROM_EMAIL
+wrangler preview base-config secret put SUPPORT_TO_EMAIL
+
+# One existing Preview only (defaults to the current git branch)
+wrangler preview secret put SECRET_NAME --name <preview>
 ```
 
 **Option B: From .env file (one-liners)**
 
 ```bash
-# Load from .env and pipe to wrangler
 source .env && echo "$VITE_SUPABASE_URL" | wrangler secret put VITE_SUPABASE_URL
 source .env && echo "$VITE_SUPABASE_KEY" | wrangler secret put VITE_SUPABASE_KEY
 source .env && echo "$TWITCH_CLIENT_ID" | wrangler secret put TWITCH_CLIENT_ID
@@ -136,279 +142,160 @@ source .env && echo "$TWITCH_CLIENT_SECRET" | wrangler secret put TWITCH_CLIENT_
 source .env && echo "$RESEND_API_KEY" | wrangler secret put RESEND_API_KEY
 source .env && echo "$SUPPORT_FROM_EMAIL" | wrangler secret put SUPPORT_FROM_EMAIL
 source .env && echo "$SUPPORT_TO_EMAIL" | wrangler secret put SUPPORT_TO_EMAIL
+# Repeat with `wrangler preview base-config secret put` for Previews.
 ```
 
-To view existing secrets:
+**Option C: Cloudflare Dashboard**
+
+**Workers & Pages** → `misorter-api` → **Settings** → **Variables and
+Secrets** for production. Preview secrets are managed on the same Worker's
+Previews settings.
+
+Note that `wrangler secret put` / `delete` deploys a new production version
+immediately.
 
 ```bash
-wrangler secret list
-```
-
-After switching to D1, remove the old secrets:
-
-```bash
-wrangler secret delete DATABASE_URL
-wrangler secret delete UPSTASH_REDIS_REST_URL
-wrangler secret delete UPSTASH_REDIS_REST_TOKEN
-```
-
-To delete a secret:
-
-```bash
-wrangler secret delete SECRET_NAME
-```
-
-### Step 3: Deploy the Worker
-
-```bash
-# Deploy to production
-wrangler deploy
-
-# Or deploy to staging
-wrangler deploy --env staging
-```
-
-Your API will be available at:
-
-- Development: `https://misorter-api.your-account.workers.dev`
-- Production: `https://api.your-domain.com` (with custom domain)
-
-### Step 4: Test the Worker
-
-```bash
-curl https://misorter-api.your-account.workers.dev/
+wrangler secret list          # view production secrets
+wrangler secret delete NAME   # delete a production secret
 ```
 
 ---
 
-## Part 2: Deploy Frontend (Cloudflare Pages)
+## Part 2: Deploy Frontend (static assets)
+
+The frontend ships inside the same Worker; there is no separate frontend
+deployment.
 
 ### Step 1: Configure Environment Variables
 
-The frontend requires:
+`VITE_*` variables are inlined by Vite at **build** time, so they must be
+present wherever `bun run build` runs:
 
-- `VITE_API_URL` - URL to your deployed backend API
 - `VITE_CLIENT_ID` - Twitch OAuth client ID (public; the secret stays server-side)
 - `VITE_SUPABASE_URL` - Supabase project URL
 - `VITE_SUPABASE_KEY` - Supabase anon/public key
+- `VITE_API_URL` - leave **unset or empty**. The app calls same-origin
+  `/trpc`; setting this points the browser at another host and breaks
+  cookie auth.
 
-**Option A: Via Cloudflare Dashboard**
+**Local builds (`bun run deploy`, `bun run deploy:preview`)**: put them in
+`.env` (see `.env.example`).
 
-1. Go to [Cloudflare Dashboard](https://dash.cloudflare.com/)
-2. Navigate to **Workers & Pages** → Your Pages project
-3. Go to **Settings** → **Environment variables**
-4. Add variables for **Production** environment:
-   - `VITE_API_URL` = `https://api.your-domain.com`
-   - `VITE_CLIENT_ID` = `your_client_id`
-   - `VITE_SUPABASE_URL` = `https://your-project.supabase.co`
-   - `VITE_SUPABASE_KEY` = `your_supabase_anon_key`
-5. Save
+**Workers Builds (Git integration)**: Cloudflare Dashboard → **Workers &
+Pages** → `misorter-api` → **Settings** → **Build** → **Variables and
+secrets**, add `VITE_CLIENT_ID`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`.
+These are build variables, separate from the runtime secrets in Part 1.
 
-**Option B: Via GitHub Integration**
-
-When setting up GitHub integration (see Step 3, Option C), add these environment variables during the setup process.
-
-**Option C: Local .env file (for local builds only)**
-
-Create a `.env.production` file (this won't be used by Pages deployments):
+### Step 2: Build and Deploy
 
 ```bash
-# Point to your deployed Cloudflare Worker
-VITE_API_URL=https://api.your-domain.com
+# Production: build dist/ and deploy the Worker (frontend + API)
+bun run deploy
 
-# OAuth for twitch integration with polls (client ID is public; the
-# code->token exchange runs server-side, so no secret here)
-VITE_CLIENT_ID=your_client_id
+# Branch Preview: build dist/ and create/update the Preview for the current
+# git branch at https://<branch>.preview.misorter.com
+bun run deploy:preview
 
-# Supabase for authentication
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_KEY=your_supabase_anon_key
+# Dry run (build + bundle, no upload)
+bun run build:worker
 ```
 
-### Step 2: Build the Frontend
+**Workers Builds settings** (if the repo is connected):
 
-```bash
-npm run build
-```
+- **Build command**: `bun run build`
+- **Deploy command**: `npx wrangler deploy`
+- **Preview command**: `npx wrangler preview`
+- **Preview Builds**: enabled for non-production branches
 
-This creates a `dist/` folder with your static files.
-
-### Step 3: Deploy to Cloudflare Pages
-
-**Option A: Via Wrangler CLI**
-
-```bash
-wrangler pages deploy dist --project-name=misorter
-```
-
-**Option B: Via Cloudflare Dashboard**
-
-1. Go to [Cloudflare Dashboard](https://dash.cloudflare.com/)
-2. Navigate to **Workers & Pages**
-3. Click **Create application** → **Pages**
-4. Connect your GitHub repo or upload the `dist/` folder
-5. Set build settings:
-   - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-6. Add environment variables in the Pages settings
-
-**Option C: Via GitHub Integration (Recommended)**
-
-1. Push your code to GitHub
-2. In Cloudflare Dashboard → **Workers & Pages**
-3. Click **Create application** → **Pages** → **Connect to Git**
-4. Select your repository
-5. Configure:
-   - **Framework preset**: Vite
-   - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-6. Add environment variables:
-   - `VITE_API_URL`
-   - `VITE_CLIENT_ID`
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_KEY`
-
-Your frontend will be available at:
-
-- `https://misorter.pages.dev` (Cloudflare subdomain)
-- `https://your-domain.com` (custom domain)
+Workers Builds names each Preview after its branch and comments the URL on
+GitHub pull requests.
 
 ---
 
-## Part 3: Connect Frontend to Backend
+## Branch Previews
 
-### Update CORS Settings
+Each branch gets its own Preview of `misorter-api` (frontend and API on the
+same host) at `https://<branch>.preview.misorter.com`. Several Previews can
+run at once (for example, one per agent branch).
 
-Edit `worker/index.ts` and update the `Access-Control-Allow-Origin` header:
-
-```typescript
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "https://your-domain.com", // Your frontend domain
-  // ...
-};
-```
-
-### Verify the Connection
-
-1. Open your frontend: `https://your-domain.com`
-2. Open browser DevTools → Network tab
-3. Interact with the app
-4. Verify API calls to `https://api.your-domain.com` are successful
-
----
-
-## Custom Domains
-
-### For the Frontend (Pages)
-
-1. Go to your Pages project
-2. Click **Custom domains**
-3. Add your domain (e.g., `your-domain.com`)
-4. Update your DNS records as instructed
-
-### For the Backend (Worker)
-
-1. Go to your Worker
-2. Click **Triggers** → **Custom domains**
-3. Add your API subdomain (e.g., `api.your-domain.com`)
-4. Update your DNS records as instructed
-
----
-
-## Environment-Specific Deployments
-
-### Staging Environment
-
-**Backend:**
+- **Data**: the `previews` block on `master` (the Previews Base) binds the
+  **production** D1 database and KV cache, for UI experiments against real
+  data. A branch with backend or schema changes should instead point its own
+  `previews` block at `misorter-dev` / `misorter-cache-dev` (the ids under
+  `env.dev`), run `bun run db:migrate:dev` first, and **revert that block
+  before merging** so `master` keeps the production Base.
+- **Domain**: `preview.misorter.com` is a Worker custom domain with
+  `previews_enabled: true, enabled: false`; Cloudflare issues a wildcard
+  record and certificate for `*.preview.misorter.com`. The bare
+  `preview.misorter.com` does not serve production traffic.
+- **Visibility**: Previews are public. `public/_headers` adds
+  `X-Robots-Tag: noindex` to assets on `*.preview.misorter.com`. Put
+  Cloudflare Access in front of `*.preview.misorter.com` if they need to be
+  private.
+- **Twitch polls**: Twitch only accepts exact, registered redirect URIs, and
+  the app uses the current origin. Twitch sign-in on a Preview works only if
+  that Preview's hostname is registered in the Twitch developer console.
+- **Cron Triggers and queue consumers** do not run on Previews.
 
 ```bash
-wrangler deploy --env staging
+bunx wrangler preview --name <name>   # Preview with an explicit name
+bunx wrangler preview delete --name <name>
 ```
-
-**Frontend:**
-
-```bash
-# Create .env.staging
-VITE_API_URL=https://misorter-api-staging.your-account.workers.dev
-
-# Build and deploy
-npm run build
-wrangler pages deploy dist --project-name=misorter-staging
-```
-
-### Production Environment
-
-Use the production steps above.
 
 ---
 
 ## Monitoring & Logs
 
-### View Worker Logs
-
 ```bash
 wrangler tail
 ```
 
-Or in the Cloudflare Dashboard → **Workers & Pages** → Your Worker → **Logs**
-
-### View Pages Deployment Logs
-
-Cloudflare Dashboard → **Workers & Pages** → Your Pages project → **Deployments**
+Or in the Cloudflare Dashboard → **Workers & Pages** → `misorter-api` → **Logs**.
 
 ---
 
 ## Troubleshooting
 
-### Frontend can't reach backend
+### Frontend can't reach the API
 
-1. Check `VITE_API_URL` is set correctly
-2. Verify CORS headers in `worker/index.ts`
-3. Check Worker logs: `wrangler tail`
+1. Make sure `VITE_API_URL` was empty at build time (requests should go to
+   `/trpc` on the same host).
+2. Check Worker logs: `wrangler tail`
+
+### Old tabs fail to load a chunk after a deploy
+
+Each Worker version serves only its own assets, so a tab opened before a
+deploy can request a chunk the new version no longer has. That request gets a
+plain `404` from the Worker. The deferred feature loaders
+(`src/utils/feature-loaders.ts`) retry the entry URL; other failures need a
+page refresh.
 
 ### Worker errors
 
-1. Check environment variables are set: `wrangler secret list`
+1. Check secrets are set: `wrangler secret list` (production) and the
+   Previews secrets for branch Previews
 2. View logs: `wrangler tail`
-3. Test locally: `wrangler dev worker/index.ts`
+3. Test locally: `bun dev`
 
 ### Database connection issues
 
-- Ensure the `DB` binding in `wrangler.jsonc` has the right `database_id` for the environment
+- Ensure the `DB` binding in `wrangler.jsonc` has the right `database_id` for
+  production, the `previews` block, or `env.dev`
 - Confirm migrations are applied: `wrangler d1 migrations list DB --remote`
 
 ---
 
-## Cost Estimate
+## Cost
 
-**Cloudflare Workers (Backend):**
-
-- Free tier: 100,000 requests/day
-- Paid: $5/month for 10M requests
-
-**Cloudflare Pages (Frontend):**
-
-- Free tier: 500 builds/month, unlimited requests
-- Paid: $20/month for unlimited builds
-
-**Total:** Likely **FREE** for small to medium traffic! 🎉
-
----
-
-## Alternative: Deploy Both on Same Domain
-
-If you want to serve both from the same domain (e.g., `your-domain.com`):
-
-1. Deploy Worker to handle API routes
-2. Configure Worker to serve static files from Pages
-3. Update `wrangler.toml` routes to handle both
-
-This avoids CORS issues but is more complex.
+- Static asset requests (JS, CSS, images, `index.html` for navigations) are
+  free and unlimited, and do not count as Worker requests.
+- `/trpc` requests are billed as Worker requests (free tier: 100,000/day;
+  Workers Paid: $5/month base).
 
 ---
 
 ## Need Help?
 
-- [Cloudflare Workers Docs](https://developers.cloudflare.com/workers/)
-- [Cloudflare Pages Docs](https://developers.cloudflare.com/pages/)
+- [Workers static assets](https://developers.cloudflare.com/workers/static-assets/)
+- [Workers Previews](https://developers.cloudflare.com/workers/previews/)
 - [tRPC Fetch Adapter](https://trpc.io/docs/server/adapters/fetch)

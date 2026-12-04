@@ -4,14 +4,32 @@
   "main": "./src/server/server.ts",
   "compatibility_date": "2026-09-08",
   "compatibility_flags": ["nodejs_compat"],
+  // The Worker serves the whole app: the Vite build from ./dist plus the tRPC
+  // API under /trpc. Run `bun run build` before deploying or previewing.
+  // Matching assets and browser navigations (index.html for client-side
+  // routes) never invoke the Worker script, so they are free. Other unmatched
+  // requests (tRPC fetches, missing chunks) reach the Worker. Avoid
+  // `run_worker_first` here: it makes missing chunks fall back to index.html.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+  },
   "routes": [
     {
-      "pattern": "https://misorter.com/trpc/*",
+      "pattern": "misorter.com/*",
       "zone_name": "misorter.com",
     },
+    // Branch Previews only: each `wrangler preview` gets
+    // <branch>.preview.misorter.com (frontend and /trpc on one host).
+    {
+      "pattern": "preview.misorter.com",
+      "custom_domain": true,
+      "previews_enabled": true,
+      "enabled": false,
+    },
   ],
-  // Bindings are not inherited by environments, so each one declares its own.
-  // Create the resources with the commands in DEPLOYMENT.md and paste the ids.
+  // Bindings are not inherited by environments or Previews, so each one
+  // declares its own. Create the resources with the commands in DEPLOYMENT.md.
   "d1_databases": [
     {
       "binding": "DB",
@@ -26,35 +44,31 @@
       "id": "a087cebf18414b83ac2bba2b83b038ea",
     },
   ],
+  // Previews Base: settings for every branch Preview created from this branch.
+  // UI previews share the prod database and cache on purpose. A branch with
+  // backend/database changes should point these at misorter-dev and
+  // misorter-cache-dev (ids under env.dev) and revert that before merging.
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "misorter",
+        "database_id": "75f53013-d10c-4e71-ae5e-3fcdc0157bba",
+        "migrations_dir": "migrations",
+      },
+    ],
+    "kv_namespaces": [
+      {
+        "binding": "CACHE",
+        "id": "a087cebf18414b83ac2bba2b83b038ea",
+      },
+    ],
+  },
   "env": {
-    "preview": {
-      "name": "misorter-api-preview",
-      "routes": [
-        {
-          "pattern": "https://preview.misorter.com/trpc/*",
-          "zone_name": "misorter.com",
-        },
-      ],
-      // Preview shares the prod database and cache.
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "misorter",
-          "database_id": "75f53013-d10c-4e71-ae5e-3fcdc0157bba",
-          "migrations_dir": "migrations",
-        },
-      ],
-      "kv_namespaces": [
-        {
-          "binding": "CACHE",
-          "id": "a087cebf18414b83ac2bba2b83b038ea",
-        },
-      ],
-    },
-    // Local development only (`bun dev` runs `wrangler dev --env dev`); never
-    // deployed. Uses the deployed misorter-dev D1 database and
-    // misorter-cache-dev KV namespace via remote bindings. Remove
-    // `"remote": true` to simulate them under .wrangler/ instead.
+    // Local development only (`bun dev` runs `wrangler dev --env dev` behind
+    // Vite, which serves the frontend); never deployed. Uses the deployed
+    // misorter-dev D1 database and misorter-cache-dev KV namespace via remote
+    // bindings. Remove `"remote": true` to simulate them under .wrangler/.
     "dev": {
       "name": "misorter-api-dev",
       "routes": [],
