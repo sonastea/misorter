@@ -16,7 +16,7 @@ limits, and examples, and the [v3.1.0 release notes](CHANGELOG.md).
 
 - **Frontend**: React 19, Vite, TanStack Router
 - **Backend**: tRPC, Prisma
-- **Database**: PostgreSQL
+- **Database**: Cloudflare D1 (SQLite), with Workers KV as the cache
 - **Styling**: TailwindCSS
 - **State Management**: TanStack Query (React Query)
 
@@ -123,10 +123,7 @@ Copy `.env.example` to `.env` and fill in the required values:
 
 ### Backend (Worker)
 
-- `DATABASE_URL` - PostgreSQL database URL
-- `REDIS_URL` - Redis connection URL
-- `UPSTASH_REDIS_REST_URL` - Upstash Redis REST URL
-- `UPSTASH_REDIS_REST_TOKEN` - Upstash Redis token
+- D1 (`DB`) and KV (`CACHE`) are Worker bindings configured in `wrangler.jsonc`; see `DEPLOYMENT.md`
 - `TWITCH_CLIENT_ID` - Twitch API client ID (same value as `VITE_CLIENT_ID`)
 - `TWITCH_CLIENT_SECRET` - Twitch API client secret (server-only)
 

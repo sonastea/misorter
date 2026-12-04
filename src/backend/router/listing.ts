@@ -1,9 +1,19 @@
 import { publicProcedure, protectedProcedure, router } from "@/backend/trpc";
-import { getDb } from "@/db/client";
+import { DbClient, getDb } from "@/db/client";
 import { activityLogs, items, listings, visits } from "@/db/schema";
-import { getRedis } from "@/utils/redis";
+import { getCache } from "@/utils/cache";
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, exists, gte, inArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import * as v from "valibot";
 import {
@@ -16,14 +26,26 @@ const nanoid = customAlphabet(
   16
 );
 
-const escapeIlikePattern = (value: string): string =>
+const escapeLikePattern = (value: string): string =>
   value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 
 const TOP_K_LISTS = 5;
 const CANDIDATE_POOL_SIZE = 40;
 const DAYS_AGO = 5;
 
-const RedisExpireTime: number = 7 * (60 * 60 * 24); // expire time in days from seconds
+const LIST_CACHE_TTL: number = 7 * (60 * 60 * 24); // seconds
+
+// D1 binds at most 100 parameters per statement and each item row binds two
+// (value, listingLabel), so large lists are inserted in chunks.
+const ITEM_INSERT_CHUNK = 50;
+
+const chunk = <T>(source: T[], size: number): T[][] => {
+  const chunks: T[][] = [];
+  for (let i = 0; i < source.length; i += size) {
+    chunks.push(source.slice(i, i + size));
+  }
+  return chunks;
+};
 
 export type List = {
   label: string;
@@ -70,7 +92,10 @@ const CachedCandidatesSchema = v.array(
   })
 );
 
-/** Upstash returns JSON strings already parsed, so accept either encoding. */
+/**
+ * The KV cache returns parsed JSON, but entries double-encoded as strings
+ * (as the Upstash-era code wrote them) are accepted too.
+ */
 const decodeCached = (cached: unknown): unknown => {
   if (typeof cached !== "string") return cached;
   try {
@@ -103,7 +128,7 @@ const sample = <T>(source: T[], count: number): T[] => {
 };
 
 const loadFeaturedCandidates = async (
-  db: ReturnType<typeof getDb>,
+  db: DbClient,
   ctx: { waitUntil: (promise: Promise<unknown>) => void }
 ): Promise<FeaturedCandidate[]> => {
   const kDaysAgo = new Date();
@@ -112,7 +137,7 @@ const loadFeaturedCandidates = async (
   const recentVisits = db
     .select({
       listingLabel: visits.listingLabel,
-      visitCount: sql<number>`count(*)::int`.as("visitCount"),
+      visitCount: count().as("visitCount"),
     })
     .from(visits)
     .where(gte(visits.createdAt, kDaysAgo))
@@ -134,12 +159,10 @@ const loadFeaturedCandidates = async (
     .limit(CANDIDATE_POOL_SIZE);
 
   ctx.waitUntil(
-    getRedis()
-      .set(FEATURED_CANDIDATES_KEY, JSON.stringify(candidates), {
-        ex: FEATURED_CANDIDATES_TTL,
-      })
+    getCache()
+      .set(FEATURED_CANDIDATES_KEY, candidates, FEATURED_CANDIDATES_TTL)
       .catch((e) => {
-        console.error("Redis set error on featured candidates:", e);
+        console.error("Cache set error on featured candidates:", e);
       })
   );
 
@@ -148,10 +171,10 @@ const loadFeaturedCandidates = async (
 
 /** Drop list caches and the featured pool, which may name these lists. */
 const invalidateListCaches = (labels: string[], context: string) =>
-  getRedis()
+  getCache()
     .del(...labels, FEATURED_CANDIDATES_KEY)
     .catch((e) => {
-      console.error(`Redis del error on ${context}:`, e);
+      console.error(`Cache del error on ${context}:`, e);
     });
 
 const VisitSourceSchema = v.picklist(["URL", "FEATURED", "NEW"]);
@@ -163,21 +186,19 @@ const updateListingVisited = async (listingId: string, source: VisitSource) => {
   try {
     const db = getDb();
 
-    const result = await db.transaction(async (tx) => {
-      await tx
+    // D1 has no interactive transactions; a batch runs atomically instead.
+    const [, visitResult] = await db.batch([
+      db
         .update(listings)
         .set({ updatedAt: date })
-        .where(eq(listings.label, listingId));
-
-      const visitResult = await tx
+        .where(eq(listings.label, listingId)),
+      db
         .insert(visits)
         .values({ createdAt: date, listingLabel: listingId, source })
-        .returning({ id: visits.id });
+        .returning({ id: visits.id }),
+    ]);
 
-      return visitResult[0] || { id: -1 };
-    });
-
-    return result;
+    return visitResult[0] || { id: -1 };
   } catch (e) {
     console.error("Database Error:", e);
     return { id: -1 };
@@ -192,13 +213,11 @@ export const listingRouter = router({
       })
     )
     .query(async ({ input, ctx }) => {
-      const redisClient = getRedis();
-      const cachedResult = await redisClient
-        .get<unknown>(input.label)
-        .catch((e) => {
-          console.error("Redis get error:", e);
-          return null;
-        });
+      const cache = getCache();
+      const cachedResult = await cache.get(input.label).catch((e) => {
+        console.error("Cache get error:", e);
+        return null;
+      });
 
       let list: List | null = null;
       if (cachedResult != null) {
@@ -206,8 +225,8 @@ export const listingRouter = router({
         if (!list) {
           console.error("Invalid cached list", input.label, cachedResult);
           ctx.waitUntil(
-            redisClient.del(input.label).catch((delError) => {
-              console.error("Redis del error:", delError);
+            cache.del(input.label).catch((delError) => {
+              console.error("Cache del error:", delError);
             })
           );
         }
@@ -235,13 +254,9 @@ export const listingRouter = router({
 
         if (listing) {
           ctx.waitUntil(
-            redisClient
-              .set(input.label, JSON.stringify(list), {
-                ex: RedisExpireTime,
-              })
-              .catch((e) => {
-                console.error("Redis set error:", e);
-              })
+            cache.set(input.label, list, LIST_CACHE_TTL).catch((e) => {
+              console.error("Cache set error:", e);
+            })
           );
         }
       }
@@ -249,15 +264,15 @@ export const listingRouter = router({
       return list;
     }),
   getFeatured: publicProcedure.query(async ({ ctx }) => {
-    const redisClient = getRedis();
-    // Lazily opened: a warm cache answers without touching Postgres.
-    let db: ReturnType<typeof getDb> | undefined;
+    const cache = getCache();
+    // Lazily resolved: a warm cache answers without touching D1.
+    let db: DbClient | undefined;
     const useDb = () => (db ??= getDb());
 
     const candidates =
       parseCandidates(
-        await redisClient.get<unknown>(FEATURED_CANDIDATES_KEY).catch((e) => {
-          console.error("Redis get error on featured candidates:", e);
+        await cache.get(FEATURED_CANDIDATES_KEY).catch((e) => {
+          console.error("Cache get error on featured candidates:", e);
           return null;
         })
       ) ?? (await loadFeaturedCandidates(useDb(), ctx));
@@ -272,12 +287,10 @@ export const listingRouter = router({
     const labels = selected.map(({ label }) => label);
 
     // Reuse the per-list cache that `get` maintains for the items.
-    const cachedLists = await redisClient
-      .mget<(string | List | null)[]>(...labels)
-      .catch((e) => {
-        console.error("Redis mget error on featured lists:", e);
-        return labels.map(() => null);
-      });
+    const cachedLists = await cache.getMany(labels).catch((e) => {
+      console.error("Cache bulk get error on featured lists:", e);
+      return labels.map(() => null);
+    });
     const listsByLabel = new Map<string, Pick<List, "title" | "items">>();
     cachedLists.forEach((cached, index) => {
       const list = parseCachedList(cached);
@@ -302,11 +315,9 @@ export const listingRouter = router({
         };
         listsByLabel.set(label, list);
         ctx.waitUntil(
-          redisClient
-            .set(label, JSON.stringify(list), { ex: RedisExpireTime })
-            .catch((e) => {
-              console.error("Redis set error on featured lists:", e);
-            })
+          cache.set(label, list, LIST_CACHE_TTL).catch((e) => {
+            console.error("Cache set error on featured lists:", e);
+          })
         );
       }
     }
@@ -324,49 +335,54 @@ export const listingRouter = router({
       const newLabel = nanoid();
 
       const db = getDb();
-      const result = await db.transaction(async (tx) => {
-        // The label is generated up front, so both inserts are pipelined on
-        // the transaction's connection in one round trip, in issue order.
-        const [[listing], insertedItems] = await Promise.all([
-          tx
-            .insert(listings)
-            .values({
-              label: newLabel,
-              title: input.title,
-            })
-            .returning({ label: listings.label, title: listings.title }),
-          tx
+      const itemChunks = chunk(
+        input.items.map((item) => ({
+          value: item.value,
+          listingLabel: newLabel,
+        })),
+        ITEM_INSERT_CHUNK
+      );
+
+      // D1 has no interactive transactions. A batch runs its statements in
+      // order inside one implicit transaction and one round trip, so a failed
+      // item insert rolls back the listing too.
+      const [[listing], ...itemResults] = await db.batch([
+        db
+          .insert(listings)
+          .values({
+            label: newLabel,
+            title: input.title,
+          })
+          .returning({ label: listings.label, title: listings.title }),
+        ...itemChunks.map((rows) =>
+          db
             .insert(items)
-            .values(
-              input.items.map((item) => ({
-                value: item.value,
-                listingLabel: newLabel,
-              }))
-            )
-            .returning({ id: items.id, value: items.value }),
-        ]);
+            .values(rows)
+            .returning({ id: items.id, value: items.value })
+        ),
+      ]);
+      const insertedItems = itemResults.flat();
 
-        if (!listing || listing.label !== newLabel) {
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Failed to create listing",
-          });
-        }
+      if (!listing || listing.label !== newLabel) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to create listing",
+        });
+      }
 
-        if (insertedItems.length !== input.items.length) {
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Failed to create listing items",
-          });
-        }
+      if (insertedItems.length !== input.items.length) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to create listing items",
+        });
+      }
 
-        return {
-          ...listing,
-          items: insertedItems
-            .sort((a, b) => a.id - b.id)
-            .map(({ value }) => ({ value })),
-        };
-      });
+      const result = {
+        ...listing,
+        items: insertedItems
+          .sort((a, b) => a.id - b.id)
+          .map(({ value }) => ({ value })),
+      };
 
       // TODO: axiom log.info("created list", { label: newLabel, title: input.title });
 
@@ -407,10 +423,10 @@ export const listingRouter = router({
     .mutation(async ({ input, ctx }) => {
       const db = getDb();
 
-      // The update and the items read share one round trip (see db/client.ts).
-      // The response takes the title from the input, so it does not depend on
-      // the read observing the update.
-      const [[updated], listing] = await Promise.all([
+      // The update and the items read share one round trip. The response
+      // takes the title from the input, so it does not depend on the read
+      // observing the update.
+      const [[updated], listing] = await db.batch([
         db
           .update(listings)
           .set({ title: input.title })
@@ -446,17 +462,15 @@ export const listingRouter = router({
       // carries titles too, so drop it rather than serve the old one.
       ctx.waitUntil(
         Promise.all([
-          getRedis()
-            .set(input.label, JSON.stringify(updatedList), {
-              keepTtl: true,
-            })
+          getCache()
+            .set(input.label, updatedList, LIST_CACHE_TTL)
             .catch((e) => {
-              console.error("Redis set error on updateTitle:", e);
+              console.error("Cache set error on updateTitle:", e);
             }),
-          getRedis()
+          getCache()
             .del(FEATURED_CANDIDATES_KEY)
             .catch((e) => {
-              console.error("Redis del error on updateTitle:", e);
+              console.error("Cache del error on updateTitle:", e);
             }),
         ]).then(() => {})
       );
@@ -482,10 +496,12 @@ export const listingRouter = router({
 
       const whereClause = searchQuery
         ? (() => {
-            const pattern = `%${escapeIlikePattern(searchQuery)}%`;
+            // SQLite LIKE is case-insensitive for ASCII, like Postgres ILIKE
+            // (but unlike ILIKE, not for other scripts).
+            const pattern = `%${escapeLikePattern(searchQuery)}%`;
             return or(
-              sql`${listings.label} ILIKE ${pattern} ESCAPE '\\'`,
-              sql`${listings.title} ILIKE ${pattern} ESCAPE '\\'`,
+              sql`${listings.label} LIKE ${pattern} ESCAPE '\\'`,
+              sql`${listings.title} LIKE ${pattern} ESCAPE '\\'`,
               exists(
                 db
                   .select()
@@ -493,7 +509,7 @@ export const listingRouter = router({
                   .where(
                     and(
                       eq(items.listingLabel, listings.label),
-                      sql`${items.value} ILIKE ${pattern} ESCAPE '\\'`
+                      sql`${items.value} LIKE ${pattern} ESCAPE '\\'`
                     )
                   )
               )
@@ -516,7 +532,7 @@ export const listingRouter = router({
           .limit(input.limit)
           .offset(input.offset),
         db
-          .select({ count: sql<number>`count(*)::int` })
+          .select({ count: count() })
           .from(listings)
           .where(whereClause)
           .then((result) => result[0]?.count ?? 0),
@@ -538,7 +554,7 @@ export const listingRouter = router({
             db
               .select({
                 listingLabel: visits.listingLabel,
-                count: sql<number>`count(*)::int`,
+                count: count(),
               })
               .from(visits)
               .where(inArray(visits.listingLabel, listingLabels))

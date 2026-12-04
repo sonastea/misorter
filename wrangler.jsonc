@@ -10,6 +10,22 @@
       "zone_name": "misorter.com",
     },
   ],
+  // Bindings are not inherited by environments, so each one declares its own.
+  // Create the resources with the commands in DEPLOYMENT.md and paste the ids.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "misorter",
+      "database_id": "<D1_DATABASE_ID>",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "<KV_NAMESPACE_ID>",
+    },
+  ],
   "env": {
     "preview": {
       "name": "misorter-api-preview",
@@ -17,6 +33,20 @@
         {
           "pattern": "https://preview.misorter.com/trpc/*",
           "zone_name": "misorter.com",
+        },
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "misorter-preview",
+          "database_id": "<D1_PREVIEW_DATABASE_ID>",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "CACHE",
+          "id": "<KV_PREVIEW_NAMESPACE_ID>",
         },
       ],
     },

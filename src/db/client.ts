@@ -1,44 +1,24 @@
-import { drizzle, PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import { drizzle, DrizzleD1Database } from "drizzle-orm/d1";
+import { getBinding } from "@/utils/bindings";
 import * as schema from "./schema";
 
-export type PostgresDbClient = PostgresJsDatabase<typeof schema.relations>;
+export type DbClient = DrizzleD1Database<typeof schema.relations>;
 
-const createDb = (): PostgresDbClient => {
-  const connectionString = process.env.DATABASE_URL;
+let database: DbClient | undefined;
+let databaseBinding: unknown;
 
-  if (!connectionString) {
-    throw new Error("ENV var DATABASE_URL is not set!");
+/**
+ * D1 is reached through a binding rather than a socket, so there is no
+ * connection to set up per request: the Drizzle wrapper is cheap and is reused
+ * for as long as the isolate keeps the same binding.
+ */
+export const getDb = (): DbClient => {
+  const binding = getBinding("DB");
+
+  if (!database || databaseBinding !== binding) {
+    database = drizzle(binding, { relations: schema.relations });
+    databaseBinding = binding;
   }
 
-  // Each Worker request builds its own client, so connection setup dominates
-  // latency. One connection pipelines concurrent queries in issue order rather
-  // than paying for extra handshakes, and the schema uses no array types, so
-  // the extra pg_type lookup on connect is skipped.
-  const client = postgres(connectionString, {
-    prepare: false,
-    max: 1,
-    fetch_types: false,
-  });
-
-  return drizzle({
-    client,
-    relations: schema.relations,
-  });
-};
-
-declare global {
-  var database: PostgresDbClient | undefined;
-}
-
-export const getDb = (reuse = false): PostgresDbClient => {
-  if (!reuse) {
-    return createDb();
-  }
-
-  if (!globalThis.database) {
-    globalThis.database = createDb();
-  }
-
-  return globalThis.database;
+  return database;
 };

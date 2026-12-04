@@ -1,23 +1,13 @@
 import { publicProcedure, router } from "@/backend/trpc";
-import { getRedis } from "@/utils/redis";
-import { Ratelimit } from "@upstash/ratelimit";
+import { createRateLimit } from "@/utils/rate-limit";
 import { TRPCError } from "@trpc/server";
 import * as v from "valibot";
 
-let twitchRateLimit: Ratelimit | null = null;
-
-const getTwitchRateLimit = () => {
-  if (!twitchRateLimit) {
-    twitchRateLimit = new Ratelimit({
-      redis: getRedis(),
-      limiter: Ratelimit.slidingWindow(10, "10 m"),
-      analytics: true,
-      prefix: "ratelimit:twitch",
-    });
-  }
-
-  return twitchRateLimit;
-};
+const twitchRateLimit = createRateLimit({
+  limit: 10,
+  windowSeconds: 10 * 60,
+  prefix: "ratelimit:twitch",
+});
 
 const getTwitchCredentials = () => {
   // Server-only env vars (no VITE_ prefix so Vite never embeds them).
@@ -66,7 +56,7 @@ export const twitchRouter = router({
       })
     )
     .mutation(async ({ input, ctx }) => {
-      const ratelimitResult = await getTwitchRateLimit().limit(
+      const ratelimitResult = await twitchRateLimit.limit(
         `twitch:ip:${getRequestIp(ctx.req)}`
       );
 

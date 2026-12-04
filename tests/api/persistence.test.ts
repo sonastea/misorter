@@ -5,12 +5,12 @@ import type { List } from "../../src/backend/router/listing";
 import { serializeNativeJson } from "../../src/utils/list-transfer/serialize";
 
 // Mock external storage only. The real tRPC validation and handlers run below.
-// In particular, this callback stub makes no claim about PostgreSQL rollback.
+// In particular, this batch stub makes no claim about D1 rollback.
 let returnedItems: { id: number; value: string }[];
 let insertFailure: Error | undefined;
 let storedList: List | undefined;
 let updatedRows: { label: string }[];
-let cacheWrite: Promise<string>;
+let cacheWrite: Promise<void>;
 const background: Promise<unknown>[] = [];
 const insertListing = mock((row: { label: string; title: string }) => ({
   returning: async () => [row],
@@ -23,38 +23,36 @@ const insertItems = mock(
     },
   })
 );
-const tx = {
-  insert: (table: unknown) => {
-    if (table === listings) return { values: insertListing };
-    if (table === items) return { values: insertItems };
-    throw new Error("Unexpected insertion table");
-  },
-};
 const setTitle = mock((_row: { title: string }) => ({
   where: () => ({ returning: async () => updatedRows }),
 }));
 const findFirst = mock(async () => storedList);
 const getDb = mock(() => ({
-  transaction: async (callback: (transaction: typeof tx) => Promise<unknown>) =>
-    callback(tx),
+  // Statements are built eagerly by the mocks, so a batch just awaits them.
+  batch: async (queries: Promise<unknown>[]) => Promise.all(queries),
+  insert: (table: unknown) => {
+    if (table === listings) return { values: insertListing };
+    if (table === items) return { values: insertItems };
+    throw new Error("Unexpected insertion table");
+  },
   update: () => ({ set: setTitle }),
   query: { listings: { findFirst } },
 }));
-const cacheGet = mock(async (_label: string): Promise<string | null> => null);
+const cacheGet = mock(async (_label: string): Promise<unknown> => null);
 const cacheSet = mock(
-  (_label: string, _value: string, _options: unknown) => cacheWrite
+  (_label: string, _value: unknown, _ttlSeconds: number) => cacheWrite
 );
-const cacheDelete = mock(async (..._labels: string[]) => 1);
-const cacheMget = mock(async (...labels: string[]): Promise<unknown[]> =>
+const cacheDelete = mock(async (..._labels: string[]) => {});
+const cacheGetMany = mock(async (labels: string[]): Promise<unknown[]> =>
   labels.map(() => null)
 );
 mock.module("../../src/db/client", () => ({ getDb }));
-mock.module("../../src/utils/redis", () => ({
-  getRedis: () => ({
+mock.module("../../src/utils/cache", () => ({
+  getCache: () => ({
     get: cacheGet,
     set: cacheSet,
     del: cacheDelete,
-    mget: cacheMget,
+    getMany: cacheGetMany,
   }),
 }));
 const { listingRouter } = await import("../../src/backend/router/listing");
@@ -76,7 +74,7 @@ beforeEach(() => {
     cacheGet,
     cacheSet,
     cacheDelete,
-    cacheMget,
+    cacheGetMany,
   ])
     boundary.mockClear();
   returnedItems = [
@@ -87,7 +85,7 @@ beforeEach(() => {
   insertFailure = undefined;
   storedList = undefined;
   updatedRows = [{ label: "source" }];
-  cacheWrite = Promise.resolve("OK");
+  cacheWrite = Promise.resolve();
   background.length = 0;
 });
 
@@ -175,11 +173,7 @@ test("title update preserves exact text and schedules a nonblocking, failure-con
     });
     expect(result).toEqual(storedList);
     expect(setTitle).toHaveBeenCalledWith({ title: "  New 🎵  " });
-    expect(cacheSet).toHaveBeenCalledWith(
-      "source",
-      JSON.stringify(storedList),
-      { keepTtl: true }
-    );
+    expect(cacheSet).toHaveBeenCalledWith("source", storedList, 7 * 86_400);
     expect(background).toHaveLength(1);
     rejectCache(new Error("Controlled cache outage"));
     await expect(Promise.all(background)).resolves.toEqual([undefined]);
@@ -205,20 +199,17 @@ test.each(["before update", "after update"])(
 );
 
 test.each([
-  ["parsed object (Upstash default)", (list: List) => list],
-  ["raw JSON string", (list: List) => JSON.stringify(list)],
-])(
-  "a cached list stored as a %s is served without Postgres",
-  async (_, encode) => {
-    const cached = { label: "warm", title: "Warm", items: [{ value: "A" }] };
-    cacheGet.mockImplementationOnce(async () => encode(cached) as string);
-    await expect(caller.get({ label: "warm" })).resolves.toEqual(cached);
-    expect(getDb).not.toHaveBeenCalled();
-    expect(cacheDelete).not.toHaveBeenCalled();
-  }
-);
+  ["parsed object (KV json default)", (list: List) => list],
+  ["double-encoded JSON string", (list: List) => JSON.stringify(list)],
+])("a cached list stored as a %s is served without D1", async (_, encode) => {
+  const cached = { label: "warm", title: "Warm", items: [{ value: "A" }] };
+  cacheGet.mockImplementationOnce(async () => encode(cached));
+  await expect(caller.get({ label: "warm" })).resolves.toEqual(cached);
+  expect(getDb).not.toHaveBeenCalled();
+  expect(cacheDelete).not.toHaveBeenCalled();
+});
 
-test("a malformed cached list is evicted and reloaded from Postgres", async () => {
+test("a malformed cached list is evicted and reloaded from D1", async () => {
   storedList = { label: "bad", title: "Fresh", items: [{ value: "B" }] };
   cacheGet.mockImplementationOnce(async () => "{not json");
   const log = spyOn(console, "error").mockImplementation(() => {});
@@ -232,7 +223,7 @@ test("a malformed cached list is evicted and reloaded from Postgres", async () =
   }
 });
 
-test("warm featured caches answer without Postgres, keeping the top list first", async () => {
+test("warm featured caches answer without D1, keeping the top list first", async () => {
   const candidates = Array.from({ length: 8 }, (_, i) => ({
     id: i + 1,
     label: `list${i}`,
@@ -240,8 +231,8 @@ test("warm featured caches answer without Postgres, keeping the top list first",
     createdAt: new Date(0).toISOString(),
     updatedAt: new Date(0).toISOString(),
   }));
-  cacheGet.mockImplementationOnce(async () => candidates as never);
-  cacheMget.mockImplementationOnce(async (...labels: string[]) =>
+  cacheGet.mockImplementationOnce(async () => candidates);
+  cacheGetMany.mockImplementationOnce(async (labels: string[]) =>
     labels.map((label) => ({
       label,
       title: `Fresh ${label}`,

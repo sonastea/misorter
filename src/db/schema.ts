@@ -1,52 +1,53 @@
-import {
-  pgTable,
-  serial,
-  integer,
-  varchar,
-  text,
-  timestamp,
-  index,
-  pgEnum,
-} from "drizzle-orm/pg-core";
-import { defineRelations } from "drizzle-orm";
+import { sqliteTable, integer, text, index } from "drizzle-orm/sqlite-core";
+import { defineRelations, sql } from "drizzle-orm";
 
 export const noticeTypes = ["info", "warning", "error", "success"] as const;
 export type NoticeType = (typeof noticeTypes)[number];
-export const noticeTypeEnum = pgEnum("notice_type", noticeTypes);
 
 export const supportSubmissionTypes = ["help", "feedback"] as const;
 export type SupportSubmissionType = (typeof supportSubmissionTypes)[number];
-export const supportSubmissionTypeEnum = pgEnum(
-  "support_submission_type",
-  supportSubmissionTypes
-);
 
-export const listings = pgTable("Listing", {
-  id: serial("id").primaryKey(),
-  label: varchar("label", { length: 16 }).unique().notNull(),
-  title: varchar("title", { length: 255 }).default("misorter").notNull(),
-  createdAt: timestamp("createdAt", { mode: "date" }).defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt", { mode: "date" }).defaultNow().notNull(),
+export const activityLogActions = [
+  "listing_delete",
+  "listing_delete_many",
+  "listing_create",
+  "listing_update",
+] as const;
+export type ActivityLogAction = (typeof activityLogActions)[number];
+
+// SQLite has no native timestamp type. Dates are stored as Unix epoch
+// milliseconds so they keep the precision Postgres `timestamp` had, and the
+// default is computed by the database so inserts don't spend a bound
+// parameter on it (D1 allows at most 100 per statement).
+const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
+const now = sql`(cast(unixepoch('subsec') * 1000 as integer))`;
+
+export const listings = sqliteTable("Listing", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  label: text("label", { length: 16 }).unique().notNull(),
+  title: text("title", { length: 255 }).default("misorter").notNull(),
+  createdAt: timestamp("createdAt").default(now).notNull(),
+  updatedAt: timestamp("updatedAt").default(now).notNull(),
 });
 
-export const items = pgTable(
+export const items = sqliteTable(
   "Item",
   {
-    id: serial("id").primaryKey(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
     value: text("value").notNull(),
-    createdAt: timestamp("createdAt", { mode: "date" }).defaultNow().notNull(),
-    listingLabel: varchar("listingLabel", { length: 255 }).notNull(),
+    createdAt: timestamp("createdAt").default(now).notNull(),
+    listingLabel: text("listingLabel", { length: 255 }).notNull(),
   },
   (table) => [index("Item_listingLabel_idx").on(table.listingLabel)]
 );
 
-export const visits = pgTable(
+export const visits = sqliteTable(
   "Visit",
   {
-    id: serial("id").primaryKey(),
-    createdAt: timestamp("createdAt", { mode: "date" }).defaultNow().notNull(),
-    listingLabel: varchar("listingLabel", { length: 255 }).notNull(),
-    source: varchar("source", { length: 255 }),
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    createdAt: timestamp("createdAt").default(now).notNull(),
+    listingLabel: text("listingLabel", { length: 255 }).notNull(),
+    source: text("source", { length: 255 }),
   },
   (table) => [
     index("Visit_listingLabel_idx").on(table.listingLabel),
@@ -57,49 +58,48 @@ export const visits = pgTable(
   ]
 );
 
-export const notices = pgTable("Notice", {
-  id: serial("id").primaryKey(),
+export const notices = sqliteTable("Notice", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
   message: text("message").notNull(),
-  type: noticeTypeEnum("type").default("info").notNull(),
-  isActive: timestamp("isActive", { mode: "date" }),
-  expiresAt: timestamp("expiresAt", { mode: "date" }),
-  createdAt: timestamp("createdAt", { mode: "date" }).defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt", { mode: "date" }).defaultNow().notNull(),
+  type: text("type", { enum: noticeTypes }).default("info").notNull(),
+  isActive: timestamp("isActive"),
+  expiresAt: timestamp("expiresAt"),
+  createdAt: timestamp("createdAt").default(now).notNull(),
+  updatedAt: timestamp("updatedAt").default(now).notNull(),
 });
 
-export const supportSubmissions = pgTable("SupportSubmission", {
-  id: serial("id").primaryKey(),
-  type: supportSubmissionTypeEnum("type").notNull(),
-  topic: varchar("topic", { length: 255 }).notNull(),
+export const supportSubmissions = sqliteTable("SupportSubmission", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  type: text("type", { enum: supportSubmissionTypes }).notNull(),
+  topic: text("topic", { length: 255 }).notNull(),
   message: text("message").notNull(),
-  email: varchar("email", { length: 255 }),
-  createdAt: timestamp("createdAt", { mode: "date" }).defaultNow().notNull(),
+  email: text("email", { length: 255 }),
+  createdAt: timestamp("createdAt").default(now).notNull(),
 });
 
-export const activityLogActions = [
-  "listing_delete",
-  "listing_delete_many",
-  "listing_create",
-  "listing_update",
-] as const;
-export type ActivityLogAction = (typeof activityLogActions)[number];
-export const activityLogActionEnum = pgEnum(
-  "activity_log_action",
-  activityLogActions
-);
-
-export const activityLogs = pgTable(
+export const activityLogs = sqliteTable(
   "ActivityLog",
   {
-    id: serial("id").primaryKey(),
-    action: activityLogActionEnum("action").notNull(),
-    targetLabel: varchar("targetLabel", { length: 16 }),
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    action: text("action", { enum: activityLogActions }).notNull(),
+    targetLabel: text("targetLabel", { length: 16 }),
     targetCount: integer("targetCount").default(1).notNull(),
     details: text("details"),
-    createdAt: timestamp("createdAt", { mode: "date" }).defaultNow().notNull(),
+    createdAt: timestamp("createdAt").default(now).notNull(),
   },
   (table) => [index("ActivityLog_createdAt_idx").on(table.createdAt)]
 );
+
+/**
+ * Fixed-window rate limit counters (replaces @upstash/ratelimit). D1 has a
+ * single primary, so the upsert that bumps a counter is atomic, unlike
+ * Workers KV, whose writes are eventually consistent.
+ */
+export const rateLimits = sqliteTable("RateLimit", {
+  key: text("key").primaryKey(),
+  windowStart: integer("windowStart").notNull(),
+  count: integer("count").notNull(),
+});
 
 export const relations = defineRelations(
   { listings, items, visits, notices, supportSubmissions, activityLogs },

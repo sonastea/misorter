@@ -41,7 +41,7 @@ The app is split into **TWO** separate deployments:
    wrangler login
    ```
 
-3. Set up your database (PostgreSQL) and Redis (Upstash recommended)
+3. Create the D1 database and the KV cache namespace (see Part 1, Step 1)
 
 ---
 
@@ -54,13 +54,56 @@ Edit `wrangler.toml` and update:
 - `account_id` - Your Cloudflare account ID
 - `routes` - Your custom domain for the API
 
+**D1 database and KV cache**
+
+Lists, visits, notices, support submissions, activity logs and rate-limit
+counters live in Cloudflare D1 (binding `DB`). Cached lists live in Workers KV
+(binding `CACHE`). Supabase is still used for auth only.
+
+```bash
+# Production: copy the printed ids into wrangler.jsonc
+# (d1_databases[0].database_id and kv_namespaces[0].id)
+wrangler d1 create misorter
+wrangler kv namespace create misorter-cache
+
+# Preview: copy the ids into env.preview in wrangler.jsonc
+wrangler d1 create misorter-preview
+wrangler kv namespace create misorter-cache-preview
+
+# Create the tables
+bun run db:migrate:remote
+bun run db:migrate:preview
+```
+
+Dashboard alternative: **Storage & Databases → D1 → Create** and
+**Storage & Databases → KV → Create namespace**, then copy the ids into
+`wrangler.jsonc`.
+
+For `wrangler dev`, both bindings are simulated locally under `.wrangler/`.
+Run `bun run db:migrate:local` once to create the local tables.
+
+Schema changes: edit `src/db/schema.ts`, run `bun run db:generate` (writes
+`drizzle/` and the Wrangler copy in `migrations/`), then apply with the
+`db:migrate:*` scripts.
+
+**Moving existing data from Supabase Postgres**
+
+```bash
+source .env && bun scripts/export-postgres-to-d1.ts > d1-import.sql
+wrangler d1 execute misorter --remote --file=d1-import.sql
+```
+
+KV starts empty and fills itself on reads, so the Upstash cache does not need
+to be copied.
+
+**Optional: `bun run db:studio`** needs `CLOUDFLARE_ACCOUNT_ID`,
+`CLOUDFLARE_DATABASE_ID` and `CLOUDFLARE_D1_TOKEN` (API token with D1 Edit) in
+your local `.env`. These are local-only; do not upload them as Worker secrets.
+
 ### Step 2: Set Environment Variables
 
 The backend API requires:
 
-- `DATABASE_URL` - PostgreSQL connection string
-- `UPSTASH_REDIS_REST_URL` - Upstash Redis REST URL
-- `UPSTASH_REDIS_REST_TOKEN` - Upstash Redis REST token
 - `RESEND_API_KEY` - Resend API key for email delivery
 - `SUPPORT_FROM_EMAIL` - Email address to send support emails from
 - `SUPPORT_TO_EMAIL` - Email address to receive support emails
@@ -74,13 +117,6 @@ The backend API requires:
 Set secrets one by one using Wrangler (you'll be prompted to paste each value):
 
 ```bash
-# Database
-wrangler secret put DATABASE_URL
-
-# Redis
-wrangler secret put UPSTASH_REDIS_REST_URL
-wrangler secret put UPSTASH_REDIS_REST_TOKEN
-
 # Supabase
 wrangler secret put VITE_SUPABASE_URL
 wrangler secret put VITE_SUPABASE_KEY
@@ -99,9 +135,6 @@ wrangler secret put SUPPORT_TO_EMAIL
 
 ```bash
 # Load from .env and pipe to wrangler
-source .env && echo "$DATABASE_URL" | wrangler secret put DATABASE_URL
-source .env && echo "$UPSTASH_REDIS_REST_URL" | wrangler secret put UPSTASH_REDIS_REST_URL
-source .env && echo "$UPSTASH_REDIS_REST_TOKEN" | wrangler secret put UPSTASH_REDIS_REST_TOKEN
 source .env && echo "$VITE_SUPABASE_URL" | wrangler secret put VITE_SUPABASE_URL
 source .env && echo "$VITE_SUPABASE_KEY" | wrangler secret put VITE_SUPABASE_KEY
 source .env && echo "$TWITCH_CLIENT_ID" | wrangler secret put TWITCH_CLIENT_ID
@@ -115,6 +148,14 @@ To view existing secrets:
 
 ```bash
 wrangler secret list
+```
+
+After switching to D1, remove the old secrets:
+
+```bash
+wrangler secret delete DATABASE_URL
+wrangler secret delete UPSTASH_REDIS_REST_URL
+wrangler secret delete UPSTASH_REDIS_REST_TOKEN
 ```
 
 To delete a secret:

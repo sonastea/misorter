@@ -1,0 +1,47 @@
+import { getBinding } from "@/utils/bindings";
+
+/**
+ * Thin wrapper over the Workers KV `CACHE` binding (replaces Upstash Redis).
+ *
+ * KV is eventually consistent: a write or delete is visible immediately in
+ * the location that made it and propagates to other locations within about
+ * 60 seconds. Values are JSON encoded.
+ */
+export type Cache = {
+  get: (key: string) => Promise<unknown>;
+  /** Reads up to 100 keys in one call, preserving key order. */
+  getMany: (keys: string[]) => Promise<unknown[]>;
+  /** KV rejects TTLs below 60 seconds. */
+  set: (key: string, value: unknown, ttlSeconds: number) => Promise<void>;
+  del: (...keys: string[]) => Promise<void>;
+};
+
+const MIN_KV_TTL = 60;
+
+let cache: Cache | null = null;
+let cacheBinding: unknown;
+
+export const getCache = (): Cache => {
+  const kv = getBinding("CACHE");
+
+  if (!cache || cacheBinding !== kv) {
+    cacheBinding = kv;
+    cache = {
+      get: (key) => kv.get(key, "json"),
+      getMany: async (keys) => {
+        if (keys.length === 0) return [];
+        const found = await kv.get(keys, "json");
+        return keys.map((key) => found.get(key) ?? null);
+      },
+      set: (key, value, ttlSeconds) =>
+        kv.put(key, JSON.stringify(value), {
+          expirationTtl: Math.max(MIN_KV_TTL, ttlSeconds),
+        }),
+      del: async (...keys) => {
+        await Promise.all(keys.map((key) => kv.delete(key)));
+      },
+    };
+  }
+
+  return cache;
+};

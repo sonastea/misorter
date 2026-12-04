@@ -1,8 +1,7 @@
 import { publicProcedure, router } from "@/backend/trpc";
 import { getDb } from "@/db/client";
 import { supportSubmissions } from "@/db/schema";
-import { getRedis } from "@/utils/redis";
-import { Ratelimit } from "@upstash/ratelimit";
+import { createRateLimit } from "@/utils/rate-limit";
 import { TRPCError } from "@trpc/server";
 import { createInsertSchema } from "drizzle-orm/valibot";
 import { Resend } from "resend";
@@ -10,21 +9,13 @@ import { Resend } from "resend";
 const supportSubmissionsInputSchema = createInsertSchema(supportSubmissions);
 type SubmissionEmailPayload = typeof supportSubmissions.$inferInsert;
 
-let supportRateLimit: Ratelimit | null = null;
+const supportRateLimit = createRateLimit({
+  limit: 5,
+  windowSeconds: 3 * 60,
+  prefix: "ratelimit:support",
+});
+
 let resend: Resend | null = null;
-
-const getSupportRateLimit = () => {
-  if (!supportRateLimit) {
-    supportRateLimit = new Ratelimit({
-      redis: getRedis(),
-      limiter: Ratelimit.slidingWindow(5, "3 m"),
-      analytics: true,
-      prefix: "ratelimit:support",
-    });
-  }
-
-  return supportRateLimit;
-};
 
 const getResend = () => {
   const resendApiKey = process.env.RESEND_API_KEY;
@@ -108,9 +99,7 @@ export const supportRouter = router({
     .input(supportSubmissionsInputSchema)
     .mutation(async ({ input, ctx }) => {
       const ip = getRequestIp(ctx.req);
-      const ratelimitResult = await getSupportRateLimit().limit(
-        `support:ip:${ip}`
-      );
+      const ratelimitResult = await supportRateLimit.limit(`support:ip:${ip}`);
 
       if (!ratelimitResult.success) {
         throw new TRPCError({
