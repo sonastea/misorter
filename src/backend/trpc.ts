@@ -10,5 +10,5 @@ const isAuthed = t.middleware(async ({ ctx, next }) => {
     throw new TRPCError({ code: "UNAUTHORIZED", message: "Not authenticated" });
   return next({ ctx: { user } });
 });
-export const { middleware, router, procedure: publicProcedure } = t;
+export const { router, procedure: publicProcedure } = t;
 export const protectedProcedure = t.procedure.use(isAuthed);

@@ -27,7 +27,7 @@ const SkeletonRow = () => (
   </tr>
 );
 
-export const ListingSkeleton = () => {
+const ListingSkeleton = () => {
   return (
     <div
       className="adminDashboard-tableScrollRegion"

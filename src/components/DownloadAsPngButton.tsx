@@ -1,7 +1,7 @@
 import { Button } from "@headlessui/react";
 import { toast } from "sonner";
 
-export const DownloadAsPngButton = () => {
+const DownloadAsPngButton = () => {
   const exportToPng = async () => {
     const node = document.getElementById("ResultsContainer");
     if (!node) {

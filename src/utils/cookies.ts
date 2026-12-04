@@ -62,25 +62,3 @@ export function deleteCookie(name: string, options: CookieOptions = {}): void {
     expires: new Date(0),
   });
 }
-
-/**
- * Check if a cookie exists
- */
-export function hasCookie(name: string): boolean {
-  return getCookie(name) !== undefined;
-}
-
-/**
- * Get all cookies as an object
- */
-export function getAllCookies(): Record<string, string> {
-  if (typeof document === "undefined") return {};
-
-  return parseCookieHeader(document.cookie).reduce<Record<string, string>>(
-    (cookies, cookie) => {
-      cookies[cookie.name] = cookie.value;
-      return cookies;
-    },
-    {}
-  );
-}
