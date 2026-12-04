@@ -15,9 +15,10 @@
     "not_found_handling": "single-page-application",
   },
   "routes": [
+    // Production: the Worker owns the apex (Cloudflare manages its DNS record).
     {
-      "pattern": "misorter.com/*",
-      "zone_name": "misorter.com",
+      "pattern": "misorter.com",
+      "custom_domain": true,
     },
     // Branch Previews only: each `wrangler preview` gets
     // <branch>.preview.misorter.com (frontend and /trpc on one host).
