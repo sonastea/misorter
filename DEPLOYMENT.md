@@ -4,7 +4,7 @@ This guide explains how to deploy the misorter app to Cloudflare.
 
 ## Overview
 
-The whole app is **one** Cloudflare Worker, `misorter-api`:
+The whole app is **one** Cloudflare Worker, `misorter`:
 
 - **Frontend**: the Vite build in `dist/`, served as Worker static assets
 - **Backend**: the tRPC API under `/trpc`, handled by `src/server/server.ts`
@@ -15,7 +15,7 @@ The whole app is **one** Cloudflare Worker, `misorter-api`:
                           │
                           ▼
 ┌───────────────────────────────────────────────┐
-│ Worker: misorter-api                          │
+│ Worker: misorter                              │
 │                                               │
 │  /assets/*, /images/*, ...  → static assets   │
 │  browser navigations        → index.html      │
@@ -153,7 +153,7 @@ source .env && echo "$SUPPORT_TO_EMAIL" | wrangler secret put SUPPORT_TO_EMAIL
 
 **Option C: Cloudflare Dashboard**
 
-**Workers & Pages** → `misorter-api` → **Settings** → **Variables and
+**Workers & Pages** → `misorter` → **Settings** → **Variables and
 Secrets** for production. Preview secrets are managed on the same Worker's
 Previews settings.
 
@@ -188,7 +188,7 @@ present wherever `bun run build` runs:
 `.env` (see `.env.example`).
 
 **Workers Builds (Git integration)**: Cloudflare Dashboard → **Workers &
-Pages** → `misorter-api` → **Settings** → **Build** → **Variables and
+Pages** → `misorter` → **Settings** → **Build** → **Variables and
 secrets**, add `VITE_CLIENT_ID`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`.
 These are build variables, separate from the runtime secrets in Part 1.
 
@@ -220,7 +220,7 @@ GitHub pull requests.
 
 ## Branch Previews
 
-Each branch gets its own Preview of `misorter-api` (frontend and API on the
+Each branch gets its own Preview of `misorter` (frontend and API on the
 same host) at `https://<branch>.preview.misorter.com`. Several Previews can
 run at once (for example, one per agent branch).
 
@@ -256,7 +256,7 @@ bunx wrangler preview delete --name <name>
 wrangler tail
 ```
 
-Or in the Cloudflare Dashboard → **Workers & Pages** → `misorter-api` → **Logs**.
+Or in the Cloudflare Dashboard → **Workers & Pages** → `misorter` → **Logs**.
 
 ---
 

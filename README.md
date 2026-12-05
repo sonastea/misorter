@@ -134,7 +134,7 @@ Copy `.env.example` to `.env` and fill in the required values:
 #### Option 1: Cloudflare Workers (Recommended)
 
 This project is configured for Cloudflare deployment. One Worker,
-`misorter-api`, serves the frontend as static assets and the tRPC API under
+`misorter`, serves the frontend as static assets and the tRPC API under
 `/trpc`.
 
 **Deploy to Cloudflare:**
