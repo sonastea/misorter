@@ -18,6 +18,7 @@ type Listing = {
 };
 
 const ROW_INTERACTIVE_SELECTOR = "[data-row-interactive='true']";
+const numberFormatter = new Intl.NumberFormat();
 
 const ListingExpandedContent = ({ listing }: { listing: Listing }) => {
   if (listing.items.length === 0) {
@@ -74,14 +75,18 @@ const ListingRow = ({
             onClick={handleRowClick}
           >
             <td role="cell" className="adminDashboard-selectCell">
-              <input
-                type="checkbox"
-                checked={isSelected}
-                onChange={() => onToggleSelection(listing.label)}
-                className="adminDashboard-checkbox"
+              <label
+                className="adminDashboard-checkboxHit"
                 data-row-interactive="true"
-                aria-label={`Select ${listing.label}`}
-              />
+              >
+                <input
+                  type="checkbox"
+                  checked={isSelected}
+                  onChange={() => onToggleSelection(listing.label)}
+                  className="adminDashboard-checkbox"
+                  aria-label={`Select ${listing.label}`}
+                />
+              </label>
             </td>
             <td role="cell" className="adminDashboard-expandCell">
               <DisclosureButton
@@ -109,7 +114,11 @@ const ListingRow = ({
             <td role="cell" className="adminDashboard-labelCell">
               <Label label={listing.label} />
             </td>
-            <td role="cell" className="adminDashboard-titleCell">
+            <td
+              role="cell"
+              className="adminDashboard-titleCell"
+              title={listing.title || undefined}
+            >
               {listing.title}
             </td>
             <td role="cell" className="adminDashboard-itemsCell">
@@ -122,7 +131,7 @@ const ListingRow = ({
               <span className="adminDashboard-cellCaption" aria-hidden="true">
                 Visits
               </span>
-              {listing.visitCount}
+              {numberFormatter.format(listing.visitCount)}
             </td>
             <td role="cell" className="adminDashboard-createdCell">
               <span className="adminDashboard-cellCaption" aria-hidden="true">
@@ -144,6 +153,11 @@ const ListingRow = ({
               <DisclosurePanel className="adminDashboard-expandedPanel">
                 <div className="adminDashboard-expandedContent">
                   <div className="adminDashboard-expandedSection">
+                    {listing.title ? (
+                      <p className="adminDashboard-expandedTitle">
+                        {listing.title}
+                      </p>
+                    ) : null}
                     <ListingExpandedContent listing={listing} />
                   </div>
                 </div>
@@ -179,6 +193,7 @@ const ListingTable = ({
   return (
     <div
       className="adminDashboard-tableScrollRegion"
+      data-anchor-clip=""
       role="region"
       aria-label="Listings results"
     >

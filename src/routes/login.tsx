@@ -83,20 +83,17 @@ function RouteComponent() {
   return (
     <main className="adminAuth-shell">
       <section className="adminAuth-card">
-        <div className="adminAuth-header">
+        <header className="adminAuth-header">
           <div className="adminAuth-headerCopy">
             <h1 className="adminAuth-title">Admin Login</h1>
             <p className="adminAuth-subtitle">
               Sign in to access your dashboard.
             </p>
           </div>
-
           <div className="adminAuth-headerActions">
-            <div className="adminAuth-themeToggle">
-              <AdminThemeToggle />
-            </div>
+            <AdminThemeToggle />
           </div>
-        </div>
+        </header>
 
         <form className="adminAuth-form" onSubmit={handleSubmit}>
           <Fieldset className="adminAuth-fieldset" disabled={isSubmitting}>
@@ -104,11 +101,15 @@ function RouteComponent() {
               <Label className="adminAuth-label">Email</Label>
               <Input
                 type="email"
+                name="email"
                 className="adminAuth-input"
                 value={email}
                 onChange={(event) => setEmail(event.currentTarget.value)}
                 required
-                autoComplete="email"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                inputMode="email"
               />
             </Field>
 
@@ -116,6 +117,7 @@ function RouteComponent() {
               <Label className="adminAuth-label">Password</Label>
               <Input
                 type="password"
+                name="password"
                 className="adminAuth-input"
                 value={password}
                 onChange={(event) => setPassword(event.currentTarget.value)}

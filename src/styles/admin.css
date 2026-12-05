@@ -1,10 +1,57 @@
+/*
+ * Admin (login + dashboard) styles.
+ *
+ * Section order: shell/header -> auth -> feedback -> search/filters/KPIs/bulk
+ * -> listings table -> compact listing cards -> details/popovers -> skeleton
+ * -> pagination -> activity log. Each section keeps its dark-theme overrides
+ * and responsive rules next to the base styles.
+ *
+ * Breakpoints:
+ * - 600px: compact chrome (gutters, header, controls, bulk bar)
+ * - 52rem: listings switch from table to cards (the table needs ~48rem)
+ * - 400px: narrow phones (filter chips grid)
+ */
+
+/* ---------------------------------------------------------------- Shell */
+
 .adminAuth-shell,
 .adminDashboard-shell {
   --admin-cta-bg: var(--color-text-once);
   --admin-cta-border: var(--color-text-once);
   --admin-cta-hover: var(--color-once-hover);
+  --admin-cta-text: var(--color-text-primary);
+  --admin-danger-bg: var(--color-red-600, #dc2626);
+  --admin-danger-hover: var(--color-red-700, #b91c1c);
+  --admin-error-text: var(--color-red-700, #b91c1c);
+  --admin-error-accent: #cd7e81;
+  --admin-input-border: color-mix(
+    in srgb,
+    var(--color-text-secondary) 60%,
+    var(--color-bg-secondary)
+  );
+  --admin-focus-ring: var(--color-text-once-light);
+  --admin-focus-glow: color-mix(
+    in srgb,
+    var(--color-text-once) 25%,
+    transparent
+  );
+  --admin-selected-bg: color-mix(
+    in srgb,
+    var(--color-text-once) 8%,
+    transparent
+  );
+  --admin-selected-hover: color-mix(
+    in srgb,
+    var(--color-text-once) 13%,
+    transparent
+  );
+  --admin-hit: 2.75rem;
+  --admin-mono:
+    "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas,
+    "Liberation Mono", monospace;
   width: 100%;
   min-height: calc(100vh - 2rem);
+  min-height: calc(100dvh - 2rem);
   overflow-x: clip;
   box-sizing: border-box;
   display: flex;
@@ -12,12 +59,42 @@
   align-items: flex-start;
   padding: clamp(1.5rem, 4vw, 3rem) 1rem 2rem;
   padding-top: calc(clamp(1.5rem, 4vw, 3rem) + env(safe-area-inset-top, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
   color: var(--color-text-primary);
+}
+
+html[data-theme="dark"] .adminAuth-shell,
+html[data-theme="dark"] .adminDashboard-shell {
+  /* Darker pink keeps the light CTA label above 4.5:1. */
+  --admin-cta-bg: var(--color-text-once-light);
+  --admin-cta-border: var(--color-text-once-light);
+  --admin-cta-hover: color-mix(
+    in srgb,
+    var(--color-text-once-light) 85%,
+    black
+  );
+  --admin-error-text: var(--color-red-400, #f87171);
+  --admin-focus-ring: var(--color-text-once-dark);
+  --admin-error-accent: #e8a0a3;
+}
+
+.adminAuth-shell *,
+.adminDashboard-shell * {
+  box-sizing: border-box;
+}
+
+.adminAuth-shell :is(button, input, a, [tabindex]):focus-visible,
+.adminDashboard-shell :is(button, input, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--admin-focus-ring);
+  outline-offset: 2px;
 }
 
 .adminAuth-card,
 .adminDashboard-card {
   width: min(100%, 30rem);
+  min-width: 0;
   border: 1px solid var(--color-bg-tertiary);
   background: var(--color-bg-secondary);
   border-radius: 0.85rem;
@@ -29,39 +106,54 @@
   width: min(100%, 60rem);
 }
 
-.adminAuth-header,
-.adminDashboard-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1rem;
+/*
+ * Last-resort containment: anything that still cannot fit scrolls inside the
+ * card instead of spilling past its border. (overflow-clip-margin is avoided:
+ * it lets clipped content paint outside the card.) Fixed-position popovers
+ * are unaffected; the shared confirm dialog is portaled.
+ */
+.adminAuth-card,
+.adminDashboard-card {
+  overflow: auto;
 }
 
-.adminAuth-headerCopy,
+.adminDashboard-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
 .adminDashboard-headerCopy {
   min-width: 0;
+  flex: 1 1 12rem;
 }
 
 .adminAuth-headerActions,
 .adminDashboard-headerActions {
   margin-left: auto;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
   gap: 0.55rem;
+  max-width: 100%;
 }
 
-.adminAuth-themeToggle,
 .adminDashboard-themeToggle {
   display: inline-flex;
 }
 
-.adminAuth-themeToggle .toggle,
 .adminDashboard-themeToggle .toggle {
   position: static;
   right: auto;
   width: auto;
+  min-width: var(--admin-hit);
+  min-height: var(--admin-hit);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 0.55rem;
   padding: 0.35rem 0.55rem;
   z-index: auto;
@@ -71,6 +163,7 @@
 .adminDashboard-title {
   margin: 0;
   color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .adminDashboard-title {
@@ -91,59 +184,49 @@
   line-height: 1.3;
 }
 
-.adminAuth-form {
-  margin-top: 1rem;
+@media (max-width: 600px) {
+  .adminAuth-shell {
+    padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .adminDashboard-shell {
+    padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+    padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .adminAuth-card,
+  .adminDashboard-card {
+    border-radius: 0.7rem;
+    padding: 1rem;
+  }
+
+  .adminDashboard-card {
+    padding: 0.875rem;
+  }
 }
 
-.adminAuth-fieldset {
-  border: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.8rem;
+@media (prefers-reduced-motion: reduce) {
+  .adminAuth-shell *,
+  .adminDashboard-shell * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
-.adminAuth-field {
-  display: grid;
-  gap: 0.4rem;
-}
-
-.adminAuth-label {
-  color: var(--color-text-secondary);
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-.adminAuth-input {
-  border: 1px solid var(--color-bg-tertiary);
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  border-radius: 0.55rem;
-  width: 100%;
-  padding: 0.62rem 0.72rem;
-  font-size: 0.95rem;
-  font-family: inherit;
-}
-
-.adminAuth-input:focus {
-  border-color: var(--color-text-once);
-  outline: 2px solid rgba(255, 95, 162, 0.25);
-  outline-offset: 1px;
-}
-
-.adminAuth-error {
-  margin: 0.85rem 0 0;
-  color: #cd7e81;
-  font-size: 0.85rem;
-}
+/* ---------------------------------------------------------- Shared CTA */
 
 .adminAuth-submit,
 .adminDashboard-signOut {
   margin-top: 1rem;
   width: 100%;
+  min-height: var(--admin-hit);
   border: 1px solid var(--admin-cta-border);
   background: var(--admin-cta-bg);
-  color: var(--color-text-primary);
+  color: var(--admin-cta-text);
   border-radius: 0.55rem;
   padding: 0.65rem 0.75rem;
   font-size: 0.95rem;
@@ -159,23 +242,18 @@
     opacity 0.15s ease;
 }
 
+html[data-theme="dark"] .adminAuth-submit,
+html[data-theme="dark"] .adminDashboard-signOut {
+  --admin-cta-text: #fff;
+}
+
 .adminDashboard-signOut {
   margin-top: 0;
   width: auto;
+  min-height: 2.25rem;
   font-size: 0.8rem;
   padding: 0.45rem 0.85rem;
   white-space: nowrap;
-}
-
-.adminDashboard-signOut:focus-visible,
-.adminDashboard-stateAction:focus-visible,
-.adminDashboard-expandButton:focus-visible,
-.adminDashboard-labelCopyButton:focus-visible,
-.adminDashboard-copyButton:focus-visible,
-.adminDashboard-deleteButton:focus-visible,
-.adminDashboard-paginationButton:focus-visible {
-  outline: 2px solid var(--color-text-once);
-  outline-offset: 2px;
 }
 
 .adminAuth-submit:hover:not(:disabled),
@@ -190,10 +268,329 @@
   opacity: 0.75;
 }
 
-.adminDashboard-listingsSection {
-  margin-top: 1rem;
-  padding-top: 1rem;
+@media (pointer: coarse) {
+  .adminDashboard-signOut {
+    min-height: var(--admin-hit);
+  }
 }
+
+/* ----------------------------------------------------------------- Auth */
+
+.adminAuth-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.adminAuth-card {
+  /* Centred when there is room; top-aligned (and scrollable) when not. */
+  margin-block: auto;
+}
+
+.adminAuth-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.adminAuth-headerCopy {
+  min-width: 0;
+  flex: 1 1 10rem;
+  overflow-wrap: anywhere;
+}
+
+.adminAuth-headerActions {
+  align-self: center;
+}
+
+.adminAuth-form {
+  margin-top: 1rem;
+}
+
+.adminAuth-fieldset {
+  border: none;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.8rem;
+}
+
+.adminAuth-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  min-inline-size: 0;
+}
+
+.adminAuth-label {
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.adminAuth-input {
+  border: 1px solid var(--admin-input-border);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  border-radius: 0.55rem;
+  width: 100%;
+  min-inline-size: 0;
+  min-height: var(--admin-hit);
+  padding: 0.62rem 0.72rem;
+  /* 16px minimum prevents iOS focus zoom. */
+  font-size: max(1rem, 16px);
+  font-family: inherit;
+}
+
+.adminAuth-shell .adminAuth-input:focus {
+  border-color: var(--admin-focus-ring);
+  outline: 2px solid var(--admin-focus-ring);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 5px var(--admin-focus-glow);
+}
+
+.adminAuth-error {
+  margin: 0.85rem 0 0;
+  color: var(--admin-error-text);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------- Feedback */
+
+.adminDashboard-errorBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0.85rem 0 0;
+  padding: 0.85rem 1rem;
+  border-radius: 0.65rem;
+  background: rgba(205, 126, 129, 0.15);
+  border: 1px solid rgba(205, 126, 129, 0.3);
+  animation: adminFadeInSlide 0.2s ease-out;
+}
+
+html[data-theme="dark"] .adminDashboard-errorBanner {
+  background: rgba(205, 126, 129, 0.12);
+  border-color: rgba(205, 126, 129, 0.25);
+}
+
+@keyframes adminFadeInSlide {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.adminDashboard-errorBannerIcon {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--admin-error-accent);
+  margin-top: 0.1rem;
+}
+
+.adminDashboard-errorBannerContent {
+  flex: 1;
+  min-width: 0;
+}
+
+.adminDashboard-errorBannerTitle {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.adminDashboard-errorBannerMessage {
+  margin: 0.25rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.adminDashboard-errorBannerDismiss {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  margin: -0.25rem -0.25rem -0.25rem 0;
+  padding: 0;
+  border: none;
+  border-radius: 0.35rem;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.adminDashboard-errorBannerDismiss:hover {
+  background: rgba(205, 126, 129, 0.2);
+  color: var(--admin-error-accent);
+}
+
+html[data-theme="dark"] .adminDashboard-errorBannerDismiss:hover {
+  background: rgba(205, 126, 129, 0.25);
+}
+
+.adminDashboard-errorBannerDismiss svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.adminDashboard-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 3rem 1.5rem;
+  border: 1px dashed var(--color-bg-tertiary);
+  border-radius: 0.85rem;
+  background: var(--color-bg-primary);
+  min-height: 16rem;
+  animation: adminFadeInScale 0.25s ease-out;
+}
+
+html[data-theme="dark"] .adminDashboard-state {
+  background: var(--color-bg-secondary);
+}
+
+@keyframes adminFadeInScale {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.adminDashboard-stateIcon {
+  width: 3rem;
+  height: 3rem;
+  color: var(--color-text-secondary);
+  opacity: 0.6;
+  margin-bottom: 1rem;
+}
+
+html[data-theme="dark"] .adminDashboard-stateIcon {
+  opacity: 0.5;
+}
+
+.adminDashboard-stateTitle {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.adminDashboard-stateDescription {
+  margin: 0.4rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  max-width: 24rem;
+  overflow-wrap: anywhere;
+}
+
+.adminDashboard-stateDescription strong {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.adminDashboard-stateAction {
+  margin-top: 1.25rem;
+  min-height: 2.5rem;
+  padding: 0.55rem 1.1rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
+  border-radius: 0.55rem;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.1s ease;
+}
+
+.adminDashboard-stateAction:hover {
+  background: var(--color-bg-quaternary, var(--color-bg-tertiary));
+  border-color: var(--color-text-secondary);
+}
+
+.adminDashboard-stateAction:active {
+  transform: scale(0.98);
+}
+
+@media (max-width: 600px) {
+  .adminDashboard-errorBanner {
+    padding: 0.75rem;
+    gap: 0.6rem;
+  }
+
+  .adminDashboard-errorBannerIcon {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+
+  .adminDashboard-errorBannerTitle {
+    font-size: 0.85rem;
+  }
+
+  .adminDashboard-errorBannerMessage {
+    font-size: 0.8rem;
+  }
+
+  .adminDashboard-errorBannerDismiss {
+    width: var(--admin-hit);
+    height: var(--admin-hit);
+    margin: -0.6rem -0.6rem -0.6rem 0;
+  }
+
+  .adminDashboard-state {
+    padding: 2.5rem 1.25rem;
+    min-height: 14rem;
+  }
+
+  .adminDashboard-stateIcon {
+    width: 2.5rem;
+    height: 2.5rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .adminDashboard-stateTitle {
+    font-size: 0.95rem;
+  }
+
+  .adminDashboard-stateDescription {
+    font-size: 0.85rem;
+  }
+
+  .adminDashboard-stateAction {
+    min-height: var(--admin-hit);
+    padding: 0.5rem 0.95rem;
+    font-size: 0.85rem;
+  }
+}
+
+/* --------------------------------------------------------------- Search */
 
 .adminDashboard-searchRow {
   display: grid;
@@ -208,34 +605,6 @@
   min-width: 0;
 }
 
-.adminDashboard-searchStatus {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(1rem, auto) 1rem;
-  align-items: center;
-  gap: 0.2rem;
-  min-width: 0;
-  min-height: 1.5rem;
-  font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 600px) {
-  .adminDashboard-searchRow {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.25rem;
-  }
-
-  .adminDashboard-searchStatus {
-    grid-template-columns: minmax(0, 1fr) 5rem;
-    grid-template-rows: minmax(1.5rem, auto);
-    gap: 0.5rem;
-  }
-
-  .adminDashboard-searchStatus .adminDashboard-searchUpdating {
-    text-align: right;
-  }
-}
-
 .adminDashboard-searchIcon {
   position: absolute;
   left: 0.7rem;
@@ -248,6 +617,31 @@
   pointer-events: none;
 }
 
+html[data-theme="dark"] .adminDashboard-searchIcon {
+  opacity: 0.92;
+}
+
+.adminDashboard-searchInput {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  border-radius: 0.7rem;
+  padding: 0.48rem 2.25rem 0.48rem 2rem;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  font-family: inherit;
+  text-overflow: ellipsis;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+html[data-theme="dark"] .adminDashboard-searchInput {
+  border-color: var(--color-bg-icon);
+}
+
 .adminDashboard-searchInput::placeholder {
   color: var(--color-text-secondary);
   opacity: 0.9;
@@ -257,10 +651,12 @@
   border-color: var(--color-bg-quaternary, var(--color-bg-tertiary));
 }
 
-.adminDashboard-searchInput:focus {
-  border-color: var(--color-text-once);
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(255, 95, 162, 0.2);
+.adminDashboard-shell .adminDashboard-searchInput:focus,
+.adminDashboard-shell .adminDashboard-searchInput:focus-visible {
+  border-color: var(--admin-focus-ring);
+  outline: 2px solid var(--admin-focus-ring);
+  outline-offset: 0;
+  box-shadow: 0 0 0 5px var(--admin-focus-glow);
 }
 
 .adminDashboard-searchClear {
@@ -270,6 +666,7 @@
   transform: translateY(-50%);
   width: 1.45rem;
   height: 1.45rem;
+  padding: 0;
   border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
   border-radius: 999px;
   display: inline-flex;
@@ -285,6 +682,18 @@
     transform 0.15s ease;
 }
 
+/* Invisible 44px hit area around the small clear button. */
+.adminDashboard-searchClear::before {
+  content: "";
+  position: absolute;
+  inset: -0.65rem;
+}
+
+html[data-theme="dark"] .adminDashboard-searchClear {
+  background: var(--color-bg-primary);
+  border-color: var(--color-bg-icon);
+}
+
 .adminDashboard-searchClear svg {
   width: 0.85rem;
   height: 0.85rem;
@@ -296,21 +705,19 @@
   color: var(--color-text-primary);
 }
 
-.adminDashboard-searchClear:focus-visible,
-.adminDashboard-filterChip:focus-visible,
-.adminDashboard-errorBannerDismiss:focus-visible {
-  outline: 2px solid var(--color-text-once);
-  outline-offset: 1px;
+html[data-theme="dark"] .adminDashboard-searchClear:hover {
+  background: var(--color-bg-secondary);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .adminDashboard-searchClear {
-    transition: none;
-  }
-
-  .adminDashboard-searchClear:hover {
-    transform: translateY(-50%);
-  }
+.adminDashboard-searchStatus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(1rem, auto) 1rem;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+  min-height: 1.5rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .adminDashboard-searchMeta {
@@ -328,6 +735,31 @@
   line-height: 1;
 }
 
+@media (max-width: 600px) {
+  .adminDashboard-searchRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+
+  .adminDashboard-searchInput {
+    /* 16px avoids iOS focus zoom. */
+    font-size: max(1rem, 16px);
+    min-height: var(--admin-hit);
+  }
+
+  .adminDashboard-searchStatus {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(1.5rem, auto);
+    gap: 0.5rem;
+  }
+
+  .adminDashboard-searchStatus .adminDashboard-searchUpdating {
+    text-align: right;
+  }
+}
+
+/* -------------------------------------------------------------- Filters */
+
 .adminDashboard-filterChips {
   margin-top: 0.75rem;
   display: flex;
@@ -342,10 +774,13 @@
   color: var(--color-text-secondary);
   font-size: 0.76rem;
   font-weight: 600;
+  min-height: 2rem;
   padding: 0.35rem 0.68rem;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.38rem;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 0.16s ease,
@@ -353,33 +788,132 @@
     color 0.16s ease;
 }
 
+html[data-theme="dark"] .adminDashboard-filterChip {
+  border-color: var(--color-bg-icon);
+}
+
 .adminDashboard-filterChip:hover {
   border-color: var(--color-bg-icon);
   color: var(--color-text-primary);
 }
 
-.adminDashboard-filterChip--active {
+html[data-theme="dark"] .adminDashboard-filterChip:hover {
+  background: var(--color-bg-secondary);
+}
+
+.adminDashboard-filterChip--active,
+html[data-theme="dark"] .adminDashboard-filterChip--active {
   background: var(--color-bg-tertiary);
   border-color: var(--color-bg-icon);
   color: var(--color-text-primary);
+}
+
+html[data-theme="dark"] .adminDashboard-filterChip--active {
+  border-color: var(--color-bg-quaternary, var(--color-bg-tertiary));
 }
 
 .adminDashboard-filterChipCount {
   font-size: 0.7rem;
   line-height: 1;
   color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .adminDashboard-filterChip--active .adminDashboard-filterChipCount {
   color: var(--color-text-primary);
 }
 
+@media (max-width: 600px) {
+  .adminDashboard-filterChips {
+    margin-top: 0.65rem;
+    gap: 0.4rem;
+  }
+
+  .adminDashboard-filterChip {
+    font-size: 0.72rem;
+    padding: 0.32rem 0.7rem;
+  }
+}
+
+@media (pointer: coarse) {
+  .adminDashboard-filterChip {
+    min-height: 2.5rem;
+  }
+}
+
+@media (max-width: 400px) {
+  .adminDashboard-filterChips {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+  }
+
+  .adminDashboard-filterChip {
+    justify-content: space-between;
+  }
+}
+
+/* ----------------------------------------------------------------- KPIs */
+
 .adminDashboard-kpiStrip {
   margin-top: 0.9rem;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* As many columns as fit: 4-up on desktop/tablet, 2-up on phones, 1-up
+     on very narrow or large-text layouts. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 0.65rem;
 }
+
+.adminDashboard-kpiCard {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 0.75rem;
+  background: var(--color-bg-primary);
+  padding: 0.7rem 0.8rem;
+  display: grid;
+  align-content: start;
+  gap: 0.22rem;
+}
+
+.adminDashboard-kpiLabel {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+}
+
+.adminDashboard-kpiValue {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 1.15rem;
+  line-height: 1.1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  /* Numbers break only as a last resort (never at the thousands separator). */
+  overflow-wrap: break-word;
+}
+
+.adminDashboard-kpiMeta {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+
+@media (max-width: 600px) {
+  .adminDashboard-kpiStrip {
+    gap: 0.5rem;
+  }
+
+  .adminDashboard-kpiCard {
+    padding: 0.65rem 0.7rem;
+  }
+}
+
+/* --------------------------------------------------------- Bulk actions */
 
 .adminDashboard-bulkActions {
   margin-top: 1rem;
@@ -388,14 +922,21 @@
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-bg-tertiary);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem 1rem;
+}
+
+html[data-theme="dark"] .adminDashboard-bulkActions {
+  background: var(--color-bg-primary);
 }
 
 .adminDashboard-bulkActionsInfo {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  align-items: baseline;
   gap: 0.35rem;
 }
 
@@ -403,6 +944,7 @@
   font-size: 1.1rem;
   font-weight: 700;
   color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .adminDashboard-bulkActionsLabel {
@@ -412,6 +954,7 @@
 
 .adminDashboard-bulkActionsButtons {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -420,6 +963,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
+  min-height: 2.25rem;
   padding: 0.5rem 1rem;
   border-radius: 0.5rem;
   font-size: 0.875rem;
@@ -450,233 +994,170 @@
   border-color: var(--color-bg-tertiary);
 }
 
-.adminDashboard-bulkActionBtn--secondary:hover:not(:disabled) {
+html[data-theme="dark"] .adminDashboard-bulkActionBtn--secondary {
+  background: var(--color-bg-secondary);
+}
+
+.adminDashboard-bulkActionBtn--secondary:hover:not(:disabled),
+html[data-theme="dark"]
+  .adminDashboard-bulkActionBtn--secondary:hover:not(:disabled) {
   background: var(--color-bg-tertiary);
 }
 
 .adminDashboard-bulkActionBtn--danger {
-  background: #dc2626;
-  color: white;
-  border-color: #b91c1c;
-  padding-top: 0.44rem;
-  padding-bottom: 0.44rem;
+  background: var(--admin-danger-bg);
+  color: #fff;
+  border-color: var(--admin-danger-hover);
 }
 
 .adminDashboard-bulkActionBtn--danger:hover:not(:disabled) {
-  background: #b91c1c;
+  background: var(--admin-danger-hover);
 }
 
-.adminDashboard-kpiCard {
-  border: 1px solid var(--color-bg-tertiary);
-  border-radius: 0.75rem;
-  background: var(--color-bg-primary);
-  padding: 0.7rem 0.8rem;
-  display: grid;
-  gap: 0.22rem;
+@media (max-width: 600px) {
+  .adminDashboard-bulkActions {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    padding: 0.75rem;
+  }
+
+  .adminDashboard-bulkActionsButtons {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  }
+
+  .adminDashboard-bulkActionBtn {
+    min-height: var(--admin-hit);
+    padding: 0.6rem 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .adminDashboard-bulkActionBtn--danger {
+    grid-column: 1 / -1;
+  }
 }
 
-.adminDashboard-kpiLabel {
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-}
+/* ------------------------------------------------------- Listings table */
 
-.adminDashboard-kpiValue {
-  margin: 0;
-  color: var(--color-text-primary);
-  font-size: 1.15rem;
-  line-height: 1.1;
-  font-weight: 700;
-}
-
-.adminDashboard-kpiMeta {
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: 0.72rem;
-  line-height: 1.3;
-}
-
-.adminDashboard-activityLog {
-  margin-top: 1.5rem;
-  border-radius: 0.75rem;
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-bg-tertiary);
-  overflow: hidden;
-}
-
-.adminDashboard-activityLogHeader {
-  margin: 0;
-  padding: 0.65rem 0.85rem;
-  border-bottom: 1px solid var(--color-bg-tertiary);
-  background: var(--color-bg-secondary);
-  color: var(--color-text-primary);
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  font-family:
-    "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas,
-    "Liberation Mono", monospace;
-}
-
-.adminDashboard-activityLogLoading,
-.adminDashboard-activityLogEmpty {
-  color: var(--color-text-secondary);
-  font-size: 0.76rem;
-  text-align: left;
-  padding: 0.15rem 0;
-}
-
-.adminDashboard-activityLogList {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  list-style: none;
-  margin: 0;
-  padding: 0.65rem 0.85rem 0.8rem;
-  font-family:
-    "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas,
-    "Liberation Mono", monospace;
-}
-
-.adminDashboard-activityLogItem {
-  display: grid;
-  grid-template-columns: 0.85rem auto minmax(0, 1fr);
-  align-items: flex-start;
-  column-gap: 0.55rem;
-  padding: 0.35rem 0.4rem;
-  border-radius: 0.45rem;
-  border: 1px solid transparent;
-}
-
-.adminDashboard-activityLogItem:hover {
-  border-color: var(--color-bg-tertiary);
-  background: var(--color-bg-secondary);
-}
-
-.adminDashboard-activityLogContent {
-  display: grid;
-  gap: 0.2rem;
-  flex: 1;
+.adminDashboard-listingsSection {
+  margin-top: 1rem;
+  padding-top: 1rem;
   min-width: 0;
 }
 
-.adminDashboard-activityLogPrompt {
-  display: inline-block;
-  width: 0.85rem;
-  text-align: center;
-  color: var(--color-text-once);
-  font-size: 0.82rem;
-  font-weight: 700;
-  line-height: 1.35;
-  transform: translateY(0.01rem);
+.adminDashboard-tableScrollRegion {
+  overflow: auto;
+  max-height: min(68vh, 52rem);
+  max-height: min(68svh, 52rem);
+  margin-bottom: 1rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--color-bg-tertiary);
+  background: var(--color-bg-primary);
 }
 
-.adminDashboard-activityLogTimestamp {
+.adminDashboard-tableWrapper {
+  min-width: 44rem;
+}
+
+.adminDashboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.adminDashboard-table th,
+.adminDashboard-table td {
+  padding: 0.65rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  vertical-align: middle;
+}
+
+.adminDashboard-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-bg-primary);
   color: var(--color-text-secondary);
-  font-size: 0.72rem;
-  line-height: 1.35;
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 0.75rem;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
-.adminDashboard-activityLogActionLine {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  line-height: 1.35;
-}
-
-.adminDashboard-activityLogAction {
-  margin: 0;
-  font-size: 0.78rem;
+.adminDashboard-table td {
   color: var(--color-text-primary);
-  font-weight: 600;
-  text-transform: lowercase;
 }
 
-.adminDashboard-activityLogRelative {
-  color: var(--color-text-secondary);
-  font-size: 0.72rem;
+.adminDashboard-tableRow {
+  transition: background-color 0.15s ease;
+  cursor: pointer;
 }
 
-.adminDashboard-activityLogTarget {
+.adminDashboard-tableRow:hover {
+  background: var(--color-bg-secondary);
+}
+
+html[data-theme="dark"] .adminDashboard-tableRow:hover {
+  background-color: var(--color-bg-secondary);
+}
+
+.adminDashboard-tableRow--selected,
+html[data-theme="dark"] .adminDashboard-tableRow--selected {
+  background-color: var(--admin-selected-bg);
+}
+
+.adminDashboard-tableRow--selected:hover,
+html[data-theme="dark"] .adminDashboard-tableRow--selected:hover {
+  background-color: var(--admin-selected-hover);
+}
+
+.adminDashboard-selectHeader,
+.adminDashboard-selectCell {
+  width: 2.5rem;
+  min-width: 2.5rem;
+  padding: 0.5rem 0.6rem;
+  text-align: center;
+}
+
+.adminDashboard-table .adminDashboard-selectCell {
+  padding: 0;
+}
+
+.adminDashboard-checkboxHit,
+.adminDashboard-selectAllLabel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.adminDashboard-checkboxHit {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+}
+
+.adminDashboard-checkbox {
+  width: 1rem;
+  height: 1rem;
   margin: 0;
-  font-size: 0.74rem;
-  color: var(--color-text-secondary);
-  line-height: 1.4;
-  word-break: break-word;
+  accent-color: var(--color-text-once);
+  cursor: pointer;
 }
 
-.adminDashboard-activityLogTarget code {
-  background: var(--color-bg-tertiary);
-  padding: 0.1rem 0.35rem;
-  border-radius: 0.25rem;
-  font-size: 0.72rem;
+.adminDashboard-cellCaption {
+  display: none;
 }
 
-html[data-theme="dark"] .adminDashboard-activityLogItem:hover {
-  background: rgba(var(--color-accent-rgb, 96 165 250), 0.1);
-  border-color: var(--color-bg-icon);
+.adminDashboard-table .adminDashboard-expandCell {
+  width: 2rem;
+  padding: 0.5rem 0.25rem;
 }
 
-.adminDashboard-errorBanner {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  margin: 0.85rem 0 0;
-  padding: 0.85rem 1rem;
-  border-radius: 0.65rem;
-  background: rgba(205, 126, 129, 0.15);
-  border: 1px solid rgba(205, 126, 129, 0.3);
-  animation: fadeInSlide 0.2s ease-out;
-}
-
-@keyframes fadeInSlide {
-  from {
-    opacity: 0;
-    transform: translateY(-0.5rem);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.adminDashboard-errorBannerIcon {
-  flex-shrink: 0;
-  width: 1.25rem;
-  height: 1.25rem;
-  color: #cd7e81;
-  margin-top: 0.1rem;
-}
-
-.adminDashboard-errorBannerContent {
-  flex: 1;
-  min-width: 0;
-}
-
-.adminDashboard-errorBannerTitle {
-  margin: 0;
-  color: var(--color-text-primary);
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-.adminDashboard-errorBannerMessage {
-  margin: 0.25rem 0 0;
-  color: var(--color-text-secondary);
-  font-size: 0.85rem;
-  line-height: 1.4;
-}
-
-.adminDashboard-errorBannerDismiss {
-  flex-shrink: 0;
+.adminDashboard-expandButton {
+  transition: color 0.15s ease;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -686,147 +1167,606 @@ html[data-theme="dark"] .adminDashboard-activityLogItem:hover {
   border: none;
   border-radius: 0.35rem;
   background: transparent;
-  color: var(--color-text-secondary);
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease;
+  color: var(--color-text-secondary);
 }
 
-.adminDashboard-errorBannerDismiss:hover {
-  background: rgba(205, 126, 129, 0.2);
-  color: #cd7e81;
+.adminDashboard-expandButton:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
 }
 
-.adminDashboard-errorBannerDismiss svg {
+.adminDashboard-expandIcon {
+  transition: transform 0.2s ease;
   width: 1rem;
   height: 1rem;
 }
 
-.adminDashboard-state {
-  display: flex;
-  flex-direction: column;
+.adminDashboard-expandIcon--open {
+  transform: rotate(180deg);
+}
+
+.adminDashboard-labelCell,
+.adminDashboard-labelText {
+  font-family: monospace;
+  font-size: 0.8rem;
+}
+
+.adminDashboard-labelCell {
+  max-width: 14rem;
+}
+
+.adminDashboard-labelText {
+  overflow-wrap: anywhere;
+}
+
+.adminDashboard-labelTrigger {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.adminDashboard-titleCell {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adminDashboard-visitsCell,
+.adminDashboard-itemsCell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adminDashboard-createdCell {
+  white-space: nowrap;
+}
+
+.adminDashboard-actionsCell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.adminDashboard-actionButtons {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+
+.adminDashboard-copyButton,
+.adminDashboard-deleteButton {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  text-align: center;
-  padding: 3rem 1.5rem;
-  border: 1px dashed var(--color-bg-tertiary);
-  border-radius: 0.85rem;
-  background: var(--color-bg-primary);
-  min-height: 16rem;
-  animation: fadeInScale 0.25s ease-out;
-}
-
-@keyframes fadeInScale {
-  from {
-    opacity: 0;
-    transform: scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.adminDashboard-stateIcon {
-  width: 3rem;
-  height: 3rem;
+  transition:
+    opacity 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
+  background: transparent;
+  border: none;
   color: var(--color-text-secondary);
+  padding: 0.3rem;
+  border-radius: 0.3rem;
+  cursor: pointer;
   opacity: 0.6;
-  margin-bottom: 1rem;
 }
 
-.adminDashboard-stateTitle {
-  margin: 0;
+.adminDashboard-copyButton:hover:not(:disabled) {
+  opacity: 1;
   color: var(--color-text-primary);
-  font-size: 1.05rem;
+  background: var(--color-bg-tertiary);
+}
+
+.adminDashboard-deleteButton:hover:not(:disabled) {
+  opacity: 1;
+  color: #e24b59;
+  background: rgba(205, 126, 129, 0.1);
+}
+
+html[data-theme="dark"] .adminDashboard-deleteButton:hover:not(:disabled) {
+  color: #ff6a78;
+  background: rgba(232, 160, 163, 0.15);
+}
+
+.adminDashboard-copyButton:focus-visible,
+.adminDashboard-deleteButton:focus-visible {
+  opacity: 1;
+}
+
+.adminDashboard-copyButton:active:not(:disabled),
+.adminDashboard-deleteButton:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.adminDashboard-copyButton:disabled,
+.adminDashboard-deleteButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.3;
+}
+
+.adminDashboard-copyIcon,
+.adminDashboard-deleteIcon {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+@media (pointer: coarse) {
+  /* Touch tablets in table mode get the same 44px targets as cards. */
+  .adminDashboard-expandButton,
+  .adminDashboard-copyButton,
+  .adminDashboard-deleteButton {
+    width: var(--admin-hit);
+    height: var(--admin-hit);
+  }
+
+  .adminDashboard-checkboxHit {
+    min-width: var(--admin-hit);
+    min-height: var(--admin-hit);
+  }
+
+  .adminDashboard-table .adminDashboard-expandCell {
+    width: auto;
+  }
+}
+
+/* --------------------------------------------- Compact listings (cards) */
+
+@media (max-width: 52rem) {
+  .adminDashboard-tableScrollRegion {
+    overflow: visible;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .adminDashboard-tableWrapper {
+    min-width: 0;
+  }
+
+  .adminDashboard-responsiveTable {
+    display: block;
+    width: 100%;
+  }
+
+  .adminDashboard-responsiveTable thead,
+  .adminDashboard-responsiveTable thead tr {
+    display: block;
+    position: static;
+  }
+
+  .adminDashboard-responsiveTable thead th:not(.adminDashboard-selectHeader) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-selectHeader {
+    display: block;
+    position: static;
+    width: auto;
+    text-align: left;
+    border: 0;
+    padding: 0 0 0.5rem;
+    background: transparent;
+  }
+
+  .adminDashboard-selectAllLabel {
+    max-width: 100%;
+    min-height: var(--admin-hit);
+    padding-inline: 0.75rem 0.9rem;
+    margin-left: 0.125rem;
+    border-radius: 0.55rem;
+  }
+
+  .adminDashboard-selectAllLabel:hover {
+    background: var(--color-bg-tertiary);
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-rowGroup,
+  .adminDashboard-responsiveTable .adminDashboard-skeletonBody {
+    display: block;
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--color-bg-tertiary);
+    border-radius: 0.65rem;
+    background: var(--color-bg-primary);
+    overflow: hidden;
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-skeletonBody {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-tableRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.25rem;
+    row-gap: 0.15rem;
+    padding: 0.35rem 0.5rem 0.6rem 0.25rem;
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-tableRow--skeleton {
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--color-bg-tertiary);
+    border-radius: 0.65rem;
+    background: var(--color-bg-primary);
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-tableRow > td {
+    display: block;
+    min-width: 0;
+    width: auto;
+    max-width: none;
+    border: 0;
+    padding: 0.25rem 0.35rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-selectCell,
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-expandCell {
+    flex: 0 0 auto;
+    padding: 0;
+  }
+
+  .adminDashboard-checkboxHit,
+  .adminDashboard-expandButton {
+    width: var(--admin-hit);
+    height: var(--admin-hit);
+  }
+
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-labelCell {
+    flex: 1 1 0;
+  }
+
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-actionsCell {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 0;
+  }
+
+  .adminDashboard-copyButton,
+  .adminDashboard-deleteButton {
+    width: var(--admin-hit);
+    height: var(--admin-hit);
+    padding: 0;
+    border-radius: 0.5rem;
+    opacity: 0.75;
+  }
+
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-titleCell {
+    flex: 1 1 100%;
+    order: 1;
+    font-weight: 600;
+    line-height: 1.4;
+    padding-inline: 0.6rem;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-titleCell:empty {
+    /* Keep the full-width line break so actions/metadata stay aligned. */
+    padding-block: 0;
+    height: 0;
+  }
+
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-itemsCell,
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-visitsCell,
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-createdCell {
+    flex: 1 1 4.5rem;
+    /* Never narrower than the value: wrap to the next line instead of spilling. */
+    min-width: max-content;
+    order: 2;
+    align-self: start;
+    padding-inline: 0.6rem;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+
+  .adminDashboard-cellCaption {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    margin-bottom: 0.15rem;
+  }
+
+  .adminDashboard-selectAllLabel .adminDashboard-cellCaption {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-detailsRow:not([hidden]),
+  .adminDashboard-responsiveTable .adminDashboard-expandedCell {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-expandedCell {
+    border-bottom: 0;
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-expandedItems {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .adminDashboard-responsiveTable .adminDashboard-skeleton {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 22.5rem) {
+  /* Very narrow phones: 16-char labels get their own full-width line, and
+     slightly smaller (40px) row controls keep the toolbar on one line. */
+  .adminDashboard-responsiveTable .adminDashboard-tableRow {
+    --admin-hit: 2.5rem;
+    column-gap: 0;
+  }
+
+  /* Values size to their content and wrap as a whole; a value wider than the
+     card (huge text settings) breaks rather than spilling. */
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > :is(
+      .adminDashboard-itemsCell,
+      .adminDashboard-visitsCell,
+      .adminDashboard-createdCell
+    ) {
+    flex: 1 1 max-content;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .adminDashboard-responsiveTable
+    .adminDashboard-tableRow
+    > .adminDashboard-labelCell {
+    flex-basis: 100%;
+    order: 1;
+    padding-inline: 0.6rem;
+  }
+}
+
+/* ------------------------------------------------------ Expanded details */
+
+.adminDashboard-table .adminDashboard-expandedCell {
+  padding: 0;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+}
+
+.adminDashboard-expandedPanel {
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+  padding: 0.75rem 1rem;
+  background: var(--color-bg-tertiary);
+  box-shadow:
+    inset 0 1px 0 var(--color-bg-quaternary, var(--color-bg-tertiary)),
+    inset 0 -1px 0 var(--color-bg-quaternary, var(--color-bg-tertiary));
+}
+
+.adminDashboard-expandedContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.adminDashboard-expandedSection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.adminDashboard-expandedItems {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
+  gap: 0.25rem 1rem;
+}
+
+.adminDashboard-expandedItem {
+  display: flex;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.2rem 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--color-text-primary);
+}
+
+.adminDashboard-expandedTitle {
+  margin: 0;
+  font-size: 0.85rem;
   font-weight: 600;
   line-height: 1.4;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
-.adminDashboard-stateDescription {
-  margin: 0.4rem 0 0;
+@media (max-width: 52rem) {
+  /* Cards already show the full title. */
+  .adminDashboard-expandedTitle {
+    display: none;
+  }
+}
+
+.adminDashboard-expandedEmpty {
+  margin: 0;
+  font-size: 0.8rem;
   color: var(--color-text-secondary);
-  font-size: 0.9rem;
-  line-height: 1.5;
-  max-width: 24rem;
+  font-style: italic;
 }
 
-.adminDashboard-stateDescription strong {
-  color: var(--color-text-primary);
-  font-weight: 600;
+.adminDashboard-itemIndex {
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+  min-width: 1.5rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.adminDashboard-stateAction {
-  margin-top: 1.25rem;
-  padding: 0.55rem 1.1rem;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  background: var(--color-bg-tertiary);
+.adminDashboard-itemValue {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* -------------------------------------------------------------- Popovers */
+
+/*
+ * Positioned by useAnchoredPosition (fixed, viewport-clamped) so they escape
+ * the table's scroll container. Hidden until the first measurement lands.
+ */
+.adminDashboard-popover {
+  position: fixed;
+  top: var(--anchor-top, 0);
+  left: var(--anchor-left, 0);
+  z-index: 50;
+  padding-top: 0.35rem;
+  font-family: inherit;
+  white-space: normal;
+  text-align: left;
+}
+
+.adminDashboard-popover:not([data-placement]),
+.adminDashboard-popover[data-anchor-hidden] {
+  visibility: hidden;
+}
+
+.adminDashboard-popover[data-placement="above"] {
+  transform: translateY(-100%);
+  padding-top: 0;
+  padding-bottom: 0.35rem;
+}
+
+.adminDashboard-labelCopyButton {
+  min-height: 2rem;
+  background: var(--color-bg-secondary);
   border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
-  border-radius: 0.55rem;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    transform 0.1s ease;
-}
-
-.adminDashboard-stateAction:hover {
-  background: var(--color-bg-quaternary, var(--color-bg-tertiary));
-  border-color: var(--color-text-secondary);
-}
-
-.adminDashboard-stateAction:active {
-  transform: scale(0.98);
-}
-
-html[data-theme="dark"] .adminDashboard-errorBanner {
-  background: rgba(205, 126, 129, 0.12);
-  border-color: rgba(205, 126, 129, 0.25);
-}
-
-html[data-theme="dark"] .adminDashboard-errorBannerIcon {
-  color: #e8a0a3;
-}
-
-html[data-theme="dark"] .adminDashboard-errorBannerDismiss:hover {
-  background: rgba(205, 126, 129, 0.25);
-  color: #e8a0a3;
-}
-
-html[data-theme="dark"] .adminDashboard-state {
-  background: var(--color-bg-secondary);
-}
-
-html[data-theme="dark"] .adminDashboard-stateIcon {
-  opacity: 0.5;
-}
-
-html[data-theme="dark"] .adminDashboard-stateAction {
-  background: var(--color-bg-tertiary);
-  border-color: var(--color-bg-quaternary, var(--color-bg-tertiary));
+  border-radius: 0.35rem;
+  padding: 0.3rem 0.7rem;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
   color: var(--color-text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--md-shadow-dp1);
 }
 
-html[data-theme="dark"] .adminDashboard-stateAction:hover {
-  background: var(--color-bg-quaternary, var(--color-bg-tertiary));
+.adminDashboard-labelCopyButton:hover {
+  background: var(--color-bg-tertiary);
 }
 
-html[data-theme="dark"] .adminDashboard-filterChip {
+@media (pointer: coarse) {
+  .adminDashboard-labelCopyButton {
+    min-height: var(--admin-hit);
+    padding-inline: 1rem;
+  }
+}
+
+.adminDashboard-itemsTrigger {
+  position: relative;
+  display: inline-block;
+  cursor: default;
+}
+
+.adminDashboard-itemsCount {
+  cursor: pointer;
+  text-decoration: underline dotted var(--color-text-secondary);
+  text-underline-offset: 0.2em;
+}
+
+.adminDashboard-itemsDropdown {
+  padding-top: 0.5rem;
+}
+
+.adminDashboard-itemsDropdown[data-placement="above"] {
+  padding-bottom: 0.5rem;
+}
+
+.adminDashboard-itemsDropdownContent {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
+  border-radius: 0.5rem;
+  box-shadow: var(--md-shadow-dp2, var(--md-shadow-dp1));
+  padding: 0.5rem 0.75rem;
+  width: max-content;
+  min-width: 10rem;
+  max-width: min(18rem, calc(100vw - 1rem));
+  max-height: min(18.75rem, calc(var(--anchor-max-height, 18.75rem) - 0.5rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html[data-theme="dark"] .adminDashboard-itemsDropdownContent {
+  background: var(--color-bg-tertiary);
+}
+
+.adminDashboard-itemRow {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.3rem 0.4rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--color-text-primary);
+  border-radius: 0.35rem;
+}
+
+.adminDashboard-itemRow:nth-child(odd) {
   background: var(--color-bg-primary);
-  border-color: var(--color-bg-icon);
 }
 
-html[data-theme="dark"] .adminDashboard-filterChip:hover {
+html[data-theme="dark"] .adminDashboard-itemRow:nth-child(odd) {
   background: var(--color-bg-secondary);
 }
 
-html[data-theme="dark"] .adminDashboard-filterChip--active {
-  background: var(--color-bg-tertiary);
-  border-color: var(--color-bg-quaternary, var(--color-bg-tertiary));
+.adminDashboard-itemRow + .adminDashboard-itemRow {
+  margin-top: 0.15rem;
 }
+
+.adminDashboard-itemsMore {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  text-align: center;
+  padding-top: 0.35rem;
+  font-style: italic;
+}
+
+/* -------------------------------------------------------------- Skeleton */
 
 .adminDashboard-skeleton {
   background: linear-gradient(
@@ -836,11 +1776,20 @@ html[data-theme="dark"] .adminDashboard-filterChip--active {
     var(--color-bg-tertiary) 75%
   );
   background-size: 200% 100%;
-  animation: skeletonShimmer 1.5s ease-in-out infinite;
+  animation: adminSkeletonShimmer 1.5s ease-in-out infinite;
   border-radius: 0.35rem;
 }
 
-@keyframes skeletonShimmer {
+html[data-theme="dark"] .adminDashboard-skeleton {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-bg-tertiary) 25%,
+    var(--color-bg-quaternary, var(--color-bg-secondary)) 50%,
+    var(--color-bg-tertiary) 75%
+  );
+}
+
+@keyframes adminSkeletonShimmer {
   0% {
     background-position: 200% 0;
   }
@@ -887,10 +1836,6 @@ html[data-theme="dark"] .adminDashboard-filterChip--active {
   border-radius: 0.4rem;
 }
 
-.adminDashboard-skeletonBody tr:nth-child(1) .adminDashboard-skeleton {
-  animation-delay: 0s;
-}
-
 .adminDashboard-skeletonBody tr:nth-child(2) .adminDashboard-skeleton {
   animation-delay: 0.1s;
 }
@@ -907,505 +1852,19 @@ html[data-theme="dark"] .adminDashboard-filterChip--active {
   animation-delay: 0.4s;
 }
 
-.adminDashboard-tableRow {
-  transition: background-color 0.15s ease;
-  cursor: pointer;
-}
+/* ------------------------------------------------------------ Pagination */
 
-.adminDashboard-tableRow--selected {
-  background-color: rgba(var(--color-accent-rgb, 59 130 246), 0.08);
-}
-
-.adminDashboard-tableRow--selected:hover {
-  background-color: rgba(var(--color-accent-rgb, 59 130 246), 0.12);
-}
-
-.adminDashboard-selectHeader,
-.adminDashboard-selectCell {
-  width: 2.5rem;
-  min-width: 2.5rem;
-  padding: 0.5rem 0.6rem;
-  text-align: center;
-}
-
-.adminDashboard-selectCell {
-  vertical-align: middle;
-}
-
-.adminDashboard-checkbox {
-  width: 1rem;
-  height: 1rem;
-  accent-color: var(--color-text-once);
-  cursor: pointer;
-}
-
-.adminDashboard-copyButton:active:not(:disabled),
-.adminDashboard-deleteButton:active:not(:disabled) {
-  transform: scale(0.95);
-}
-
-.adminDashboard-searchInput {
-  width: 100%;
-  border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-  border-radius: 0.7rem;
-  padding: 0.48rem 2.15rem 0.48rem 2rem;
-  font-size: 0.84rem;
-  line-height: 1.35;
-  font-family: inherit;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-html[data-theme="dark"] .adminDashboard-skeleton {
-  background: linear-gradient(
-    90deg,
-    var(--color-bg-tertiary) 25%,
-    var(--color-bg-quaternary, var(--color-bg-secondary)) 50%,
-    var(--color-bg-tertiary) 75%
-  );
-  background-size: 200% 100%;
-}
-
-html[data-theme="dark"] .adminDashboard-tableRow:hover {
-  background-color: var(--color-bg-primary);
-}
-
-html[data-theme="dark"] .adminDashboard-tableRow--selected {
-  background-color: rgba(var(--color-accent-rgb, 96 165 250), 0.12);
-}
-
-html[data-theme="dark"] .adminDashboard-tableRow--selected:hover {
-  background-color: rgba(var(--color-accent-rgb, 96 165 250), 0.18);
-}
-
-html[data-theme="dark"] .adminDashboard-bulkActions {
-  background: var(--color-bg-primary);
-}
-
-html[data-theme="dark"] .adminDashboard-bulkActionBtn--secondary {
-  background: var(--color-bg-secondary);
-}
-
-html[data-theme="dark"]
-  .adminDashboard-bulkActionBtn--secondary:hover:not(:disabled) {
-  background: var(--color-bg-tertiary);
-}
-
-html[data-theme="dark"] .adminDashboard-bulkActionBtn--danger {
-  background: #ef4444;
-  border-color: #dc2626;
-}
-
-html[data-theme="dark"]
-  .adminDashboard-bulkActionBtn--danger:hover:not(:disabled) {
-  background: #dc2626;
-}
-
-.adminDashboard-tableScrollRegion {
-  overflow: auto;
-  max-height: min(68vh, 52rem);
-  margin-bottom: 1rem;
-  border-radius: 0.65rem;
-  border: 1px solid var(--color-bg-tertiary);
-  background: var(--color-bg-primary);
-}
-
-.adminDashboard-tableWrapper {
-  min-width: 44rem;
-}
-
-.adminDashboard-cellCaption {
-  display: none;
-}
-
-.adminDashboard-selectAllLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-@media (max-width: 600px) {
-  .adminDashboard-tableScrollRegion {
-    overflow: visible;
-    max-height: none;
-    border: 0;
-    background: transparent;
-  }
-
-  .adminDashboard-tableWrapper {
-    min-width: 0;
-  }
-
-  .adminDashboard-responsiveTable {
-    display: block;
-    width: 100%;
-  }
-
-  .adminDashboard-responsiveTable thead,
-  .adminDashboard-responsiveTable thead tr {
-    display: block;
-    position: static;
-  }
-  .adminDashboard-responsiveTable thead th:not(.adminDashboard-selectHeader) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-  }
-
-  .adminDashboard-responsiveTable .adminDashboard-selectHeader {
-    display: block;
-    width: auto;
-    text-align: left;
-    border: 0;
-    padding: 0.5rem 0;
-  }
-
-  .adminDashboard-responsiveTable .adminDashboard-rowGroup,
-  .adminDashboard-responsiveTable .adminDashboard-tableRow--skeleton {
-    display: block;
-    margin-bottom: 0.75rem;
-    border: 1px solid var(--color-bg-tertiary);
-    border-radius: 0.65rem;
-    background: var(--color-bg-primary);
-  }
-
-  .adminDashboard-responsiveTable .adminDashboard-tableRow {
-    display: grid;
-    grid-template-columns:
-      2.25rem 2.25rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)
-      2.5rem;
-    align-items: center;
-    padding: 0.5rem;
-    border-radius: 0.65rem;
-  }
-
-  .adminDashboard-responsiveTable .adminDashboard-tableRow > td {
-    display: block;
-    min-width: 0;
-    width: auto;
-    max-width: none;
-    border: 0;
-    padding: 0.35rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .adminDashboard-responsiveTable .adminDashboard-selectCell {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .adminDashboard-responsiveTable .adminDashboard-expandCell {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .adminDashboard-responsiveTable .adminDashboard-labelCell {
-    grid-column: 3 / 6;
-    grid-row: 1;
-  }
-  .adminDashboard-responsiveTable .adminDashboard-actionsCell {
-    grid-column: 6;
-    grid-row: 1;
-  }
-  .adminDashboard-responsiveTable .adminDashboard-titleCell {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    font-weight: 600;
-  }
-  .adminDashboard-responsiveTable .adminDashboard-itemsCell {
-    grid-column: 1 / 4;
-    grid-row: 3;
-  }
-  .adminDashboard-responsiveTable .adminDashboard-visitsCell {
-    grid-column: 4;
-    grid-row: 3;
-  }
-  .adminDashboard-responsiveTable .adminDashboard-createdCell {
-    grid-column: 5 / 7;
-    grid-row: 3;
-  }
-
-  .adminDashboard-cellCaption {
-    display: block;
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: var(--color-text-secondary);
-    margin-bottom: 0.2rem;
-  }
-
-  .adminDashboard-selectAllLabel .adminDashboard-cellCaption {
-    margin: 0;
-  }
-
-  .adminDashboard-responsiveTable .adminDashboard-detailsRow:not([hidden]),
-  .adminDashboard-responsiveTable .adminDashboard-expandedCell,
-  .adminDashboard-responsiveTable .adminDashboard-skeletonBody {
-    display: block;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .adminDashboard-responsiveTable .adminDashboard-expandedItem,
-  .adminDashboard-responsiveTable .adminDashboard-itemValue {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .adminDashboard-responsiveTable .adminDashboard-expandedItems {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .adminDashboard-responsiveTable .adminDashboard-skeleton {
-    max-width: 100%;
-  }
-}
-.adminDashboard-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.85rem;
-}
-.adminDashboard-table th,
-.adminDashboard-table td {
-  padding: 0.65rem 0.5rem;
-  text-align: left;
-  border-bottom: 1px solid var(--color-bg-tertiary);
-}
-.adminDashboard-table th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--color-bg-primary);
-  color: var(--color-text-secondary);
-  font-weight: 600;
-  font-size: 0.75rem;
-  text-transform: uppercase;
-}
-.adminDashboard-table td {
-  color: var(--color-text-primary);
-}
-.adminDashboard-tableRow:hover {
-  background: var(--color-bg-secondary);
-}
-.adminDashboard-expandCell {
-  width: 2rem;
-  padding: 0.5rem 0.25rem !important;
-}
-.adminDashboard-expandButton {
-  transition: color 0.15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  color: var(--color-text-secondary);
-}
-.adminDashboard-expandButton:hover {
-  opacity: 0.7;
-  color: var(--color-text-primary);
-}
-.adminDashboard-expandIcon {
-  transition: transform 0.2s ease;
-  width: 1rem;
-  height: 1rem;
-}
-.adminDashboard-expandIcon--open {
-  transform: rotate(180deg);
-}
-.adminDashboard-labelCell,
-.adminDashboard-labelText {
-  font-family: monospace;
-  font-size: 0.8rem;
-}
-.adminDashboard-labelTrigger {
-  position: relative;
-  display: inline-block;
-  cursor: pointer;
-}
-.adminDashboard-labelTooltip {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 50;
-  padding-top: 0.35rem;
-}
-.adminDashboard-labelCopyButton {
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
-  border-radius: 0.35rem;
-  padding: 0.3rem 0.6rem;
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  cursor: pointer;
-  white-space: nowrap;
-  box-shadow: var(--md-shadow-dp1);
-}
-.adminDashboard-labelCopyButton:hover {
-  background: var(--color-bg-tertiary);
-}
-.adminDashboard-titleCell {
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.adminDashboard-itemsTrigger {
-  position: relative;
-  display: inline-block;
-  cursor: default;
-}
-.adminDashboard-itemsCount {
-  cursor: pointer;
-}
-.adminDashboard-itemsDropdown {
-  position: absolute;
-  top: 100%;
-  left: -0.5rem;
-  z-index: 50;
-  padding-top: 0.5rem;
-}
-.adminDashboard-itemsDropdownContent {
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
-  border-radius: 0.5rem;
-  box-shadow: var(--md-shadow-dp2);
-  padding: 0.5rem 0.75rem;
-  max-width: 280px;
-  max-height: 300px;
-  overflow-y: auto;
-}
-.adminDashboard-itemRow {
-  display: flex;
-  gap: 0.4rem;
-  padding: 0.3rem 0.4rem;
-  font-size: 0.8rem;
-  color: var(--color-text-primary);
-  border-radius: 0.35rem;
-}
-.adminDashboard-itemRow:nth-child(odd) {
-  background: var(--color-bg-primary);
-}
-.adminDashboard-itemRow + .adminDashboard-itemRow {
-  margin-top: 0.15rem;
-}
-.adminDashboard-itemIndex {
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-  width: 1.5rem;
-}
-.adminDashboard-itemValue {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.adminDashboard-itemsMore {
-  font-size: 0.75rem;
-  color: var(--color-text-secondary);
-  text-align: center;
-  padding-top: 0.35rem;
-  font-style: italic;
-}
-.adminDashboard-actionsCell {
-  text-align: right;
-}
-.adminDashboard-actionButtons {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-  flex-shrink: 0;
-}
-.adminDashboard-expandedCell {
-  padding: 0 !important;
-  border-bottom: 1px solid var(--color-bg-tertiary);
-}
-.adminDashboard-expandedPanel {
-  transition:
-    opacity 0.2s ease,
-    transform 0.2s ease;
-  padding: 0.75rem 1rem;
-  background: var(--color-bg-tertiary);
-  box-shadow:
-    inset 0 1px 0 var(--color-bg-quaternary, var(--color-bg-tertiary)),
-    inset 0 -1px 0 var(--color-bg-quaternary, var(--color-bg-tertiary));
-}
-.adminDashboard-expandedContent {
-  display: grid;
-  gap: 1rem;
-}
-.adminDashboard-expandedSection {
-  display: grid;
-  gap: 0.5rem;
-}
-.adminDashboard-expandedItems {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 0.25rem 1rem;
-}
-.adminDashboard-expandedItem {
-  display: flex;
-  gap: 0.4rem;
-  padding: 0.2rem 0;
-  font-size: 0.8rem;
-  color: var(--color-text-primary);
-}
-.adminDashboard-expandedEmpty {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--color-text-secondary);
-  font-style: italic;
-}
-.adminDashboard-copyButton,
-.adminDashboard-deleteButton {
-  transition:
-    opacity 0.15s ease,
-    color 0.15s ease,
-    background 0.15s ease;
-  background: transparent;
-  border: none;
-  color: var(--color-text-secondary);
-  padding: 0.3rem;
-  border-radius: 0.3rem;
-  cursor: pointer;
-  opacity: 0.5;
-}
-.adminDashboard-copyButton:hover:not(:disabled) {
-  opacity: 1;
-  color: var(--color-text-primary);
-  background: var(--color-bg-tertiary);
-}
-.adminDashboard-copyButton:disabled,
-.adminDashboard-deleteButton:disabled {
-  cursor: not-allowed;
-  opacity: 0.3;
-}
-.adminDashboard-copyIcon,
-.adminDashboard-deleteIcon {
-  width: 1.1rem;
-  height: 1.1rem;
-}
-.adminDashboard-deleteButton:hover:not(:disabled) {
-  opacity: 1;
-  color: #e24b59;
-  background: rgba(205, 126, 129, 0.1);
-}
 .adminDashboard-pagination {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 1rem;
+  gap: 0.75rem 1rem;
   padding-top: 0.75rem;
 }
+
 .adminDashboard-paginationButton {
+  min-height: 2.25rem;
   transition:
     background 0.15s ease,
     border-color 0.15s ease;
@@ -1418,158 +1877,168 @@ html[data-theme="dark"]
   font-weight: 600;
   cursor: pointer;
 }
+
 .adminDashboard-paginationButton:hover:not(:disabled) {
   background: var(--color-bg-tertiary);
   border-color: var(--color-text-secondary);
 }
+
 .adminDashboard-paginationButton:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
+
 .adminDashboard-paginationInfo {
   color: var(--color-text-secondary);
   font-size: 0.8rem;
-}
-html[data-theme="dark"] .adminDashboard-copyButton:hover:not(:disabled) {
-  background: var(--color-bg-secondary);
-}
-html[data-theme="dark"] .adminDashboard-deleteButton:hover:not(:disabled) {
-  color: #ff6a78;
-  background: rgba(232, 160, 163, 0.15);
-}
-html[data-theme="dark"] .adminDashboard-itemsDropdownContent {
-  background: var(--color-bg-tertiary);
-}
-html[data-theme="dark"] .adminDashboard-itemRow:nth-child(odd) {
-  background: var(--color-bg-secondary);
-}
-html[data-theme="dark"] .adminDashboard-tableScrollRegion {
-  border-color: var(--color-bg-tertiary);
-  background: var(--color-bg-primary);
-}
-html[data-theme="dark"] .adminDashboard-searchInput {
-  background: var(--color-bg-tertiary);
-  border-color: var(--color-bg-icon);
-}
-html[data-theme="dark"] .adminDashboard-searchClear {
-  background: var(--color-bg-primary);
-  border-color: var(--color-bg-icon);
-}
-html[data-theme="dark"] .adminDashboard-searchClear:hover {
-  background: var(--color-bg-secondary);
-}
-html[data-theme="dark"] .adminDashboard-searchIcon {
-  opacity: 0.92;
-}
-html[data-theme="dark"] .adminAuth-shell,
-html[data-theme="dark"] .adminDashboard-shell {
-  --admin-cta-bg: var(--color-bg-once-dark-hover);
-  --admin-cta-border: var(--color-bg-once-dark-hover);
-  --admin-cta-hover: var(--color-text-once-light);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 @media (max-width: 600px) {
-  .adminAuth-shell,
-  .adminDashboard-shell {
-    padding: 1rem;
-    padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+  .adminDashboard-pagination {
+    gap: 0.5rem;
   }
 
-  .adminAuth-card,
-  .adminDashboard-card {
-    border-radius: 0.7rem;
-    padding: 1rem;
+  .adminDashboard-paginationInfo {
+    order: -1;
+    flex: 1 1 100%;
+    text-align: center;
   }
 
-  .adminAuth-header,
-  .adminDashboard-header {
-    flex-direction: column;
-    align-items: stretch;
+  .adminDashboard-paginationButton {
+    flex: 1 1 0;
+    min-height: var(--admin-hit);
   }
+}
 
-  .adminAuth-headerActions,
-  .adminDashboard-headerActions {
-    width: 100%;
-    justify-content: space-between;
-  }
+/* ---------------------------------------------------------- Activity log */
 
-  .adminDashboard-filterChips {
-    margin-top: 0.65rem;
-    gap: 0.4rem;
-  }
+.adminDashboard-activityLog {
+  margin-top: 1.5rem;
+  border-radius: 0.75rem;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-bg-tertiary);
+  overflow: hidden;
+}
 
-  .adminDashboard-filterChip {
-    font-size: 0.72rem;
-    padding: 0.32rem 0.6rem;
-  }
+.adminDashboard-activityLogHeader {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-family: var(--admin-mono);
+}
 
-  .adminDashboard-kpiStrip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.adminDashboard-activityLogLoading,
+.adminDashboard-activityLogEmpty {
+  color: var(--color-text-secondary);
+  font-size: 0.76rem;
+  text-align: left;
+  padding: 0.15rem 0;
+}
 
-  .adminDashboard-bulkActions {
-    flex-direction: column;
-    gap: 0.75rem;
-    padding: 0.75rem;
-  }
+.adminDashboard-activityLogEmpty {
+  margin: 0;
+  padding: 0.75rem 0.85rem 0.85rem;
+  font-family: var(--admin-mono);
+}
 
-  .adminDashboard-bulkActionsButtons {
-    width: 100%;
-  }
+.adminDashboard-activityLogList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0.65rem 0.85rem 0.8rem;
+  font-family: var(--admin-mono);
+}
 
-  .adminDashboard-bulkActionBtn {
-    flex: 1;
-    padding: 0.6rem 0.75rem;
-    font-size: 0.8125rem;
-  }
+.adminDashboard-activityLogItem {
+  display: grid;
+  grid-template-columns: 0.85rem auto minmax(0, 1fr);
+  align-items: flex-start;
+  column-gap: 0.55rem;
+  padding: 0.35rem 0.4rem;
+  border-radius: 0.45rem;
+  border: 1px solid transparent;
+}
 
-  .adminDashboard-bulkActionBtn--danger {
-    padding-top: 0.54rem;
-    padding-bottom: 0.54rem;
-  }
+.adminDashboard-activityLogItem:hover {
+  border-color: var(--color-bg-tertiary);
+  background: var(--color-bg-secondary);
+}
 
-  .adminDashboard-errorBanner {
-    flex-wrap: wrap;
-    padding: 0.75rem;
-    gap: 0.6rem;
-  }
+html[data-theme="dark"] .adminDashboard-activityLogItem:hover {
+  background: var(--color-bg-secondary);
+  border-color: var(--color-bg-icon);
+}
 
-  .adminDashboard-errorBannerIcon {
-    width: 1.1rem;
-    height: 1.1rem;
-  }
+.adminDashboard-activityLogContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.2rem;
+  min-width: 0;
+}
 
-  .adminDashboard-errorBannerTitle {
-    font-size: 0.85rem;
-  }
+.adminDashboard-activityLogPrompt {
+  display: inline-block;
+  width: 0.85rem;
+  text-align: center;
+  color: var(--color-text-once);
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
 
-  .adminDashboard-errorBannerMessage {
-    font-size: 0.8rem;
-  }
+.adminDashboard-activityLogTimestamp {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
-  .adminDashboard-errorBannerDismiss {
-    margin-left: auto;
-  }
+.adminDashboard-activityLogActionLine {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.45rem;
+  line-height: 1.35;
+  min-width: 0;
+}
 
-  .adminDashboard-state {
-    padding: 2.5rem 1.25rem;
-    min-height: 14rem;
-  }
+.adminDashboard-activityLogAction {
+  margin: 0;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: var(--color-text-primary);
+  font-weight: 600;
+  text-transform: lowercase;
+  overflow-wrap: anywhere;
+}
 
-  .adminDashboard-stateIcon {
-    width: 2.5rem;
-    height: 2.5rem;
-    margin-bottom: 0.85rem;
-  }
+.adminDashboard-activityLogRelative {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
 
-  .adminDashboard-stateTitle {
-    font-size: 0.95rem;
-  }
+.adminDashboard-activityLogTarget {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 
-  .adminDashboard-stateDescription {
-    font-size: 0.85rem;
-  }
-
+@media (max-width: 600px) {
   .adminDashboard-activityLog {
     margin-top: 1rem;
     border-radius: 0.65rem;
@@ -1581,7 +2050,7 @@ html[data-theme="dark"] .adminDashboard-shell {
   }
 
   .adminDashboard-activityLogList {
-    padding: 0.55rem 0.65rem 0.65rem;
+    padding: 0.55rem 0.5rem 0.65rem;
     gap: 0.3rem;
   }
 
@@ -1601,10 +2070,6 @@ html[data-theme="dark"] .adminDashboard-shell {
     grid-column: 2;
   }
 
-  .adminDashboard-activityLogActionLine {
-    gap: 0.35rem;
-  }
-
   .adminDashboard-activityLogAction {
     font-size: 0.72rem;
   }
@@ -1615,9 +2080,21 @@ html[data-theme="dark"] .adminDashboard-shell {
   .adminDashboard-activityLogEmpty {
     font-size: 0.68rem;
   }
+}
 
-  .adminDashboard-stateAction {
-    padding: 0.5rem 0.95rem;
-    font-size: 0.85rem;
+/* ------------------------------------------------- Narrow-width safety */
+
+/*
+ * Last in the file so it wins over each control's nowrap base rule: on very
+ * narrow viewports (or with enlarged text) labels wrap instead of spilling.
+ */
+@media (max-width: 400px) {
+  .adminDashboard-filterChip,
+  .adminDashboard-bulkActionBtn,
+  .adminDashboard-signOut,
+  .adminDashboard-paginationButton {
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
   }
 }

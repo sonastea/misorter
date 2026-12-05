@@ -115,6 +115,55 @@ test("admin disclosures own delayed mouse, touch, cancellation and row timers", 
   ).toHaveCount(0);
 });
 
+test("admin popovers stay open for taps inside, escape the table and dismiss outside", async ({
+  page,
+  context,
+}) => {
+  await adminFixture(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/dashboard");
+  const label = page.locator(".adminDashboard-labelTrigger").first();
+  await expect(label).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await label.dispatchEvent("touchstart");
+  await page.clock.runFor(500);
+  await label.dispatchEvent("touchend");
+  const copy = label.getByRole("button", { name: "Copy label" });
+  await expect(copy).toBeVisible();
+  // A touch inside the panel must not bubble to the trigger and close it.
+  await copy.dispatchEvent("touchstart");
+  await copy.dispatchEvent("touchend");
+  await expect(copy).toBeVisible();
+  const tooltip = label.locator(".adminDashboard-labelTooltip");
+  expect(
+    await tooltip.evaluate((element) => getComputedStyle(element).position)
+  ).toBe("fixed");
+  await copy.click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "first"
+  );
+  await expect(copy).toHaveCount(0);
+
+  const items = page.locator(".adminDashboard-itemsTrigger").first();
+  await items.dispatchEvent("touchstart");
+  await page.clock.runFor(500);
+  await items.dispatchEvent("touchend");
+  const dropdown = items.locator(".adminDashboard-itemsDropdown");
+  await expect(dropdown).toBeVisible();
+  const box = await dropdown.boundingBox();
+  expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dropdown).toHaveCount(0);
+  await items.dispatchEvent("touchstart");
+  await page.clock.runFor(500);
+  await items.dispatchEvent("touchend");
+  await expect(dropdown).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(dropdown).toHaveCount(0);
+});
+
 test("featured owner completes pending open, refreshes empty data and applies one visit", async ({
   page,
 }) => {

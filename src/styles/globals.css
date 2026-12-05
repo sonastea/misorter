@@ -1114,6 +1114,7 @@ html[data-theme="dark"] {
 
 .confirmModal-deleteWarning {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .confirmModal-deleteItemsTitle {
