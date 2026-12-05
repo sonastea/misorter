@@ -1,17 +1,17 @@
+import eslintReact from "@eslint-react/eslint-plugin";
 import eslint from "@eslint/js";
 import prettier from "eslint-plugin-prettier/recommended";
-import react from "eslint-plugin-react";
 import reactHooks from "eslint-plugin-react-hooks";
+import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
-export default [
+export default defineConfig([
   eslint.configs.recommended,
-  ...tseslint.configs.recommended,
+  tseslint.configs.recommended,
   prettier,
   {
     files: ["**/*.{js,jsx,ts,tsx}"],
     plugins: {
-      react,
       "react-hooks": reactHooks,
     },
     languageOptions: {
@@ -22,18 +22,22 @@ export default [
       },
     },
     rules: {
-      ...react.configs.recommended.rules,
       ...reactHooks.configs.recommended.rules,
-      "react/react-in-jsx-scope": "off",
-      "react/no-unknown-property": [
-        1,
+    },
+  },
+  {
+    files: ["**/*.{ts,tsx}"],
+    extends: [eslintReact.configs["recommended-typescript"]],
+    rules: {
+      // Covered by eslint-plugin-react-hooks; avoid double reporting.
+      "@eslint-react/exhaustive-deps": "off",
+      "@eslint-react/purity": "off",
+      "@eslint-react/rules-of-hooks": "off",
+      "@eslint-react/set-state-in-effect": "off",
+      "@eslint-react/dom-no-unknown-property": [
+        "warn",
         { ignore: ["key", "xmlns", "viewBox", "fill", "d"] },
       ],
-    },
-    settings: {
-      react: {
-        version: "detect",
-      },
     },
   },
   {
@@ -69,4 +73,4 @@ export default [
       "public/workbox-*.js.map",
     ],
   },
-];
+]);
