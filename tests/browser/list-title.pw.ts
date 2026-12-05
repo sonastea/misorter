@@ -331,3 +331,31 @@ test.describe("touch editing", () => {
     }
   });
 });
+
+test("Enter that confirms an IME candidate does not add the item", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const input = page.getByRole("textbox", { name: "Add an item to the list" });
+  await input.fill("寿司");
+  await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(input).toHaveValue("寿司");
+  await input.press("Enter");
+  await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
+    "寿司"
+  );
+});
+
+test("Twitch sign-in warns before leaving an active ranking", async ({
+  page,
+}) => {
+  await page.goto("/?list=source");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Sign in through twitch to create polls" })
+    .click();
+  await expect(page.getByText(/ranking progress will be lost/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel Button" }).click();
+  await expect(page).toHaveURL(/list=source/);
+  await expect(page.locator(".sort-gridHeader")).toContainText("Battle #1");
+});

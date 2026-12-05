@@ -67,7 +67,12 @@ const AddItemInput = memo(function AddItemInput({
         value={value}
         onChange={(event) => updateDraft(event.target.value)}
         onKeyDown={(event) => {
-          if (event.code === "Enter") {
+          // Confirming an IME candidate must not add the item.
+          if (
+            event.key === "Enter" &&
+            !event.nativeEvent.isComposing &&
+            event.keyCode !== 229
+          ) {
             event.preventDefault();
             event.stopPropagation();
             add();
