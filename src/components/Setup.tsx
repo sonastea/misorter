@@ -164,15 +164,15 @@ const Setup = ({
     () => ({ title, items: list.map(({ value }) => ({ value })) }),
     [title, list]
   );
-  const exportSnapshot = useRef<ListDraft>(undefined);
-  const latestStart = useRef<
+  const exportSnapshotRef = useRef<ListDraft>(undefined);
+  const latestStartRef = useRef<
     (module: Awaited<ReturnType<typeof loadSort>>) => void
   >(() => {});
   const openImport = () => {
     void importer.request(() => setImportOpen(true));
   };
   const openExport = () => {
-    void exporter.request(() => setExportDraft(exportSnapshot.current));
+    void exporter.request(() => setExportDraft(exportSnapshotRef.current));
   };
 
   const checkList = () => {
@@ -196,7 +196,7 @@ const Setup = ({
   };
   // Read the latest editor state after a delayed download, then repeat preflight.
   useLayoutEffect(() => {
-    latestStart.current = (module) => {
+    latestStartRef.current = (module) => {
       if (!checkList()) return;
       onStartSort(module, currentDraft);
       window.scrollTo({ top: 0 });
@@ -205,7 +205,7 @@ const Setup = ({
   const start = () => {
     if (!checkList()) return;
     void sorter.request((module) => {
-      latestStart.current(module);
+      latestStartRef.current(module);
     });
   };
 
@@ -277,7 +277,7 @@ const Setup = ({
               document.activeElement.matches("input, textarea")
             )
               document.activeElement.blur();
-            exportSnapshot.current = currentDraft;
+            exportSnapshotRef.current = currentDraft;
             openExport();
           }}
         >

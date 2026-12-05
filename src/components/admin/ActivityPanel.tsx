@@ -44,6 +44,12 @@ const formatTimeAgo = (date: Date | string) => {
   return then.toLocaleDateString();
 };
 
+const SKELETON_ROW_KEYS = [
+  "skeleton-row-1",
+  "skeleton-row-2",
+  "skeleton-row-3",
+];
+
 const ActivityPanel = () => {
   const { data, isLoading } = useQuery(
     trpc.activity.getRecent.queryOptions({ limit: 10 })
@@ -57,8 +63,8 @@ const ActivityPanel = () => {
       >
         <h3 className="adminDashboard-activityLogHeader">Recent Activity</h3>
         <div className="adminDashboard-activityLogList">
-          {[...Array(3)].map((_, i) => (
-            <div key={i} className="adminDashboard-activityLogItem">
+          {SKELETON_ROW_KEYS.map((key) => (
+            <div key={key} className="adminDashboard-activityLogItem">
               <span className="adminDashboard-activityLogPrompt">&gt;</span>
               <span className="adminDashboard-activityLogTimestamp">
                 --:--:--

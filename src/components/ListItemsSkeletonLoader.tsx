@@ -1,6 +1,9 @@
 import ListItemSkeleton from "./ListItemSkeleton";
 
-const ListOfItems = new Array(9).fill(null);
+const SKELETON_ITEM_KEYS = Array.from(
+  { length: 9 },
+  (_, n) => `skeleton-item-${n + 1}`
+);
 
 const ListItemsSkeletonLoader = () => {
   return (
@@ -27,9 +30,9 @@ const ListItemsSkeletonLoader = () => {
         </button>
       </div>
       <ul className="home-listTable pulse">
-        {ListOfItems.map((_, index) => {
-          return <ListItemSkeleton key={index} />;
-        })}
+        {SKELETON_ITEM_KEYS.map((key) => (
+          <ListItemSkeleton key={key} />
+        ))}
       </ul>
       <div className="home-listButtons pulse">
         <button className="home-reset" type="button">

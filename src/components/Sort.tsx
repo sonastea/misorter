@@ -71,7 +71,7 @@ const Sort = ({
   shareLabel?: string;
   sharePending: boolean;
 }) => {
-  const [isLoggedIn, setLoggedIn] = useState<boolean>(false);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   // Reset sort state on list replacement without remounting authentication.
   const [session, setSession] = useState({ list: ogList, version: 0 });
   if (session.list !== ogList) {
@@ -111,7 +111,7 @@ const Sort = ({
     if (!isLoggedIn && !sessionStorage.getItem("twitch_auth_code")) {
       let active = true;
       void validate().then((loggedIn) => {
-        if (active && loggedIn !== null) setLoggedIn(loggedIn);
+        if (active && loggedIn !== null) setIsLoggedIn(loggedIn);
       });
       return () => {
         active = false;
@@ -131,9 +131,9 @@ const Sort = ({
           sameSite: "strict",
         });
         sessionStorage.removeItem("twitch_auth_code");
-        setLoggedIn(true);
+        setIsLoggedIn(true);
         void validate().then((loggedIn) => {
-          if (loggedIn !== null) setLoggedIn(loggedIn);
+          if (loggedIn !== null) setIsLoggedIn(loggedIn);
         });
       },
       onError: (error) => {

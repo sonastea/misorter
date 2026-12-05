@@ -12,6 +12,7 @@ import {
 import { List } from "@router/listing";
 import { useNavigate } from "@tanstack/react-router";
 import { Dispatch, Fragment, SetStateAction } from "react";
+import { withContentKeys } from "@/utils/react-keys";
 
 const FeaturedLists = ({
   data,
@@ -168,10 +169,10 @@ const FeaturedLists = ({
                   >
                     {list.title}
                     <Description className="text-[0.55rem] sm:text-xs text-light-text-secondary/85 dark:text-dark-text-primary/85 space-x-2 whitespace-nowrap overflow-hidden text-ellipsis">
-                      {list.items.map(
-                        (item: { value: string }, index: number) => (
+                      {withContentKeys(list.items, (item) => item.value).map(
+                        ({ key, item }) => (
                           <span
-                            key={index}
+                            key={key}
                             className="dark:text-dark-text-primary/80"
                           >
                             {item.value}

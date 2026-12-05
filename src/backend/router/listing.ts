@@ -267,7 +267,7 @@ export const listingRouter = router({
     const cache = getCache();
     // Lazily resolved: a warm cache answers without touching D1.
     let db: DbClient | undefined;
-    const useDb = () => (db ??= getDb());
+    const lazyDb = () => (db ??= getDb());
 
     const candidates =
       parseCandidates(
@@ -275,7 +275,7 @@ export const listingRouter = router({
           console.error("Cache get error on featured candidates:", e);
           return null;
         })
-      ) ?? (await loadFeaturedCandidates(useDb(), ctx));
+      ) ?? (await loadFeaturedCandidates(lazyDb(), ctx));
 
     if (candidates.length === 0) return [];
 
@@ -299,7 +299,7 @@ export const listingRouter = router({
 
     const missing = labels.filter((label) => !listsByLabel.has(label));
     if (missing.length > 0) {
-      const rows = await useDb()
+      const rows = await lazyDb()
         .select({ value: items.value, listingLabel: items.listingLabel })
         .from(items)
         .where(inArray(items.listingLabel, missing))

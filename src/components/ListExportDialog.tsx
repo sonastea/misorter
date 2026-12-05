@@ -14,6 +14,7 @@ import { serializeList } from "@/utils/list-transfer/serialize";
 import type { TransferFormat } from "@/utils/list-transfer/adapters";
 import { downloadList } from "@/utils/list-transfer/download";
 import ListTransferStatus from "@/components/ListTransferStatus";
+import { withContentKeys } from "@/utils/react-keys";
 
 export default function ListExportDialog({
   draft,
@@ -28,25 +29,25 @@ export default function ListExportDialog({
   const [copyState, setCopyState] = useState<"idle" | "copying" | "copied">(
     "idle"
   );
-  const copyRevision = useRef(0);
+  const copyRevisionRef = useRef(0);
   useEffect(
     () => () => {
-      copyRevision.current++;
+      copyRevisionRef.current++;
     },
     []
   );
   const result = useMemo(() => serializeList(draft, format), [draft, format]);
   const copy = async () => {
     if (!result.success || copyState === "copying") return;
-    const request = ++copyRevision.current;
+    const request = ++copyRevisionRef.current;
     setCopyState("copying");
     setDownloadStarted(false);
     setError("");
     try {
       await navigator.clipboard.writeText(result.text);
-      if (request === copyRevision.current) setCopyState("copied");
+      if (request === copyRevisionRef.current) setCopyState("copied");
     } catch {
-      if (request !== copyRevision.current) return;
+      if (request !== copyRevisionRef.current) return;
       setCopyState("idle");
       setError(
         "Could not copy to the clipboard. Try again or download the file instead."
@@ -76,7 +77,7 @@ export default function ListExportDialog({
               className="transfer-input"
               value={format}
               onChange={(event) => {
-                copyRevision.current++;
+                copyRevisionRef.current++;
                 setCopyState("idle");
                 setDownloadStarted(false);
                 setFormat(event.target.value as TransferFormat);
@@ -105,8 +106,10 @@ export default function ListExportDialog({
             <div role="alert">
               <p>Before exporting:</p>
               <ul className="transfer-errors">
-                {result.issues.map((issue, index) => (
-                  <li key={index}>
+                {withContentKeys(result.issues, (issue) =>
+                  JSON.stringify(issue)
+                ).map(({ key, item: issue }) => (
+                  <li key={key}>
                     {issue.path?.join(".") || "List"}: {issue.message}
                   </li>
                 ))}
@@ -164,7 +167,7 @@ export default function ListExportDialog({
               disabled={!result.success}
               onClick={() => {
                 if (!result.success) return;
-                copyRevision.current++;
+                copyRevisionRef.current++;
                 setCopyState("idle");
                 setDownloadStarted(false);
                 try {

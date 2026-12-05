@@ -12,6 +12,7 @@ import {
 } from "@headlessui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ListTransferStatus from "@/components/ListTransferStatus";
+import { withContentKeys } from "@/utils/react-keys";
 import {
   parseList,
   detectFormat,
@@ -63,17 +64,17 @@ export default function ListImportDialog({
   const [titleColumn, setTitleColumn] = useState<number | null>();
   const [mapping, setMapping] = useState<AdapterResult>();
   const selectedFormat = detectFormat(source, { format, filename: file?.name });
-  const revision = useRef(0);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const revisionRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   useEffect(
     () => () => {
-      revision.current++;
+      revisionRef.current++;
     },
     []
   );
 
   const invalidate = () => {
-    revision.current++;
+    revisionRef.current++;
     setPending(false);
   };
   const close = () => {
@@ -90,7 +91,7 @@ export default function ListImportDialog({
     setTitleColumn(undefined);
   };
   const parse = async () => {
-    const request = ++revision.current;
+    const request = ++revisionRef.current;
     setPending(true);
     try {
       if (file && file.size > LIST_TRANSFER_LIMITS.maxBytes) {
@@ -105,7 +106,7 @@ export default function ListImportDialog({
         return;
       }
       const input = file ? new Uint8Array(await file.arrayBuffer()) : source;
-      if (request !== revision.current) return;
+      if (request !== revisionRef.current) return;
       const result = await parseList(input, {
         format,
         filename: file?.name,
@@ -114,7 +115,7 @@ export default function ListImportDialog({
         titleColumn,
         removeMarkers,
       });
-      if (request !== revision.current) return;
+      if (request !== revisionRef.current) return;
       setMapping(result);
       setIssues(
         result.issues.filter(
@@ -133,7 +134,7 @@ export default function ListImportDialog({
       }
       setSourceChanged(!result.draft);
     } catch {
-      if (request === revision.current) {
+      if (request === revisionRef.current) {
         setIssues([
           {
             severity: "error",
@@ -145,7 +146,7 @@ export default function ListImportDialog({
         setSourceChanged(true);
       }
     } finally {
-      if (request === revision.current) setPending(false);
+      if (request === revisionRef.current) setPending(false);
     }
   };
 
@@ -217,7 +218,7 @@ export default function ListImportDialog({
                     List file
                   </Label>
                   <Input
-                    ref={fileInput}
+                    ref={fileInputRef}
                     className="transfer-file-input"
                     tabIndex={-1}
                     type="file"
@@ -232,7 +233,7 @@ export default function ListImportDialog({
                   <div className="transfer-file-picker">
                     <Button
                       className="transfer-button"
-                      onClick={() => fileInput.current?.click()}
+                      onClick={() => fileInputRef.current?.click()}
                     >
                       Choose file
                     </Button>
@@ -254,7 +255,7 @@ export default function ListImportDialog({
                       setSource(event.target.value);
                       setFile(undefined);
                       setSourceChanged(true);
-                      if (fileInput.current) fileInput.current.value = "";
+                      if (fileInputRef.current) fileInputRef.current.value = "";
                     }}
                   />
                 </Field>
@@ -310,7 +311,7 @@ export default function ListImportDialog({
                           >
                             <option value="">Choose an item column</option>
                             {mapping.columns.map((column, index) => (
-                              <option key={index} value={index}>
+                              <option key={column} value={index}>
                                 {column}
                               </option>
                             ))}
@@ -338,7 +339,7 @@ export default function ListImportDialog({
                               Use filename or default title
                             </option>
                             {mapping.columns.map((column, index) => (
-                              <option key={index} value={index}>
+                              <option key={column} value={index}>
                                 {column}
                               </option>
                             ))}
@@ -419,8 +420,10 @@ export default function ListImportDialog({
               </div>
               {errors.length > 0 && (
                 <ul className="transfer-errors" role="alert">
-                  {errors.map((issue, index) => (
-                    <li key={index}>
+                  {withContentKeys(errors, (issue) =>
+                    JSON.stringify(issue)
+                  ).map(({ key, item: issue }) => (
+                    <li key={key}>
                       {issue.sourceRecord
                         ? `Record ${issue.sourceRecord}`
                         : issue.sourceLine
@@ -433,11 +436,12 @@ export default function ListImportDialog({
               )}
               {issues.some((issue) => issue.severity === "info") && (
                 <ul className="transfer-notices" role="status">
-                  {issues
-                    .filter((issue) => issue.severity === "info")
-                    .map((issue, index) => (
-                      <li key={index}>{issue.message}</li>
-                    ))}
+                  {withContentKeys(
+                    issues.filter((issue) => issue.severity === "info"),
+                    (issue) => JSON.stringify(issue)
+                  ).map(({ key, item: issue }) => (
+                    <li key={key}>{issue.message}</li>
+                  ))}
                 </ul>
               )}
               {preview && (

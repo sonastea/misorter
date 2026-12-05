@@ -67,12 +67,12 @@ function Home() {
   const [oldTitle, setOldTitle] = useState<string>();
   const [list, setList] = useState<ListItem[]>([]);
   // Keep the draft across Setup remounts without rendering Home on each key.
-  const itemDraft = useRef("");
+  const itemDraftRef = useRef("");
   const [hasItemDraft, setHasItemDraft] = useState(false);
-  const getItemDraft = useCallback(() => itemDraft.current, []);
+  const getItemDraft = useCallback(() => itemDraftRef.current, []);
   const onItemDraftChange = useCallback((value: string) => {
-    const wasEmpty = itemDraft.current.length === 0;
-    itemDraft.current = value;
+    const wasEmpty = itemDraftRef.current.length === 0;
+    itemDraftRef.current = value;
     if (wasEmpty !== (value.length === 0)) setHasItemDraft(value.length > 0);
   }, []);
   const [startSort, setStartSort] = useState<boolean>(false);
@@ -80,9 +80,9 @@ function Home() {
     useState<Awaited<ReturnType<typeof loadSort>>>();
   const Sort = sortModule?.default;
   const [getListOnce, setGetListOnce] = useState<boolean>(false);
-  const [initialListSize, setInititalListSize] = useState<number>(-1);
+  const [initialListSize, setInitialListSize] = useState<number>(-1);
   const [currentListData, setCurrentListData] = useState<Partial<List>>({});
-  const detachedLabel = useRef<string | undefined>(undefined);
+  const detachedLabelRef = useRef<string | undefined>(undefined);
   const titleSaving =
     useIsMutating({
       mutationKey: trpc.listing.updateTitle.mutationOptions().mutationKey,
@@ -132,11 +132,11 @@ function Home() {
   const createVisit = useMutation(trpc.listing.createVisit.mutationOptions());
   // Persistence outlives Setup, but only the unchanged draft may adopt its link.
   const createList = useMutation(trpc.listing.create.mutationOptions());
-  const activeShareRequest = useRef<ShareRequest | null>(null);
+  const activeShareRequestRef = useRef<ShareRequest | null>(null);
   const [shareRequest, setShareRequest] = useState<ShareRequest | null>(null);
   useLayoutEffect(
     () => () => {
-      activeShareRequest.current = null;
+      activeShareRequestRef.current = null;
     },
     [list, title, listLabel]
   );
@@ -156,15 +156,15 @@ function Home() {
   ) => {
     setSortModule(module);
     setStartSort(true);
-    if (shareLabel || activeShareRequest.current) return;
+    if (shareLabel || activeShareRequestRef.current) return;
 
     const request = { list, title, sourceLabel: listLabel };
-    activeShareRequest.current = request;
+    activeShareRequestRef.current = request;
     setShareRequest(request);
     createList.mutate(draft, {
       onSuccess: (created) => {
-        if (activeShareRequest.current !== request) return;
-        activeShareRequest.current = null;
+        if (activeShareRequestRef.current !== request) return;
+        activeShareRequestRef.current = null;
         setShareRequest(null);
         queryClient.setQueryData(
           trpc.listing.get.queryOptions({ label: created.label }).queryKey,
@@ -172,10 +172,10 @@ function Home() {
         );
         // Adopt metadata without replacing list identity or restarting Sort.
         // Block the previous URL's data until navigation commits the new label.
-        detachedLabel.current = listLabel;
+        detachedLabelRef.current = listLabel;
         setAppliedLabel(created.label);
         setCurrentListData(created);
-        setInititalListSize(list.length);
+        setInitialListSize(list.length);
         setGetListOnce(true);
         void navigate({
           to: "/",
@@ -185,8 +185,8 @@ function Home() {
         toast.success("Successfully created link to list.");
       },
       onError: () => {
-        if (activeShareRequest.current !== request) return;
-        activeShareRequest.current = null;
+        if (activeShareRequestRef.current !== request) return;
+        activeShareRequestRef.current = null;
         setShareRequest(null);
         toast.error("Unable to create link to list. You can keep sorting.");
       },
@@ -272,7 +272,7 @@ function Home() {
       );
       setTitle(serverData.title);
       setOldTitle(serverData.title);
-      setInititalListSize(serverData.items.length);
+      setInitialListSize(serverData.items.length);
       setGetListOnce(true);
       setAppliedLabel(serverData.label);
       createVisit.mutate({ label: serverData.label, source });
@@ -282,7 +282,7 @@ function Home() {
 
   const updateList = useCallback(
     (data: List, featured: boolean) => {
-      detachedLabel.current = undefined;
+      detachedLabelRef.current = undefined;
       applyServerList(data, featured ? "FEATURED" : "URL");
     },
     [applyServerList]
@@ -296,7 +296,7 @@ function Home() {
     );
     if (!result.success) return;
     // Block the old response immediately, before the router commits its search update.
-    detachedLabel.current = listLabel;
+    detachedLabelRef.current = listLabel;
     setList(importedItems(list, imported, mode));
     setTitle(result.draft.title);
     setOldTitle(result.draft.title);
@@ -304,7 +304,7 @@ function Home() {
     setEditTitle(false);
     setStartSort(false);
     setGetListOnce(false);
-    setInititalListSize(-1);
+    setInitialListSize(-1);
     setCurrentListData({});
     setAppliedLabel(null);
     setSelectedList("");
@@ -331,14 +331,14 @@ function Home() {
 
   useEffect(() => {
     if (!listLabel) {
-      detachedLabel.current = undefined;
+      detachedLabelRef.current = undefined;
       return;
     }
     if (
       !data?.label ||
       !data.items ||
       data.label !== listLabel ||
-      detachedLabel.current === data.label
+      detachedLabelRef.current === data.label
     )
       return;
     if (appliedLabel === data.label) return;

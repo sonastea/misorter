@@ -90,7 +90,9 @@ function RouteComponent() {
   const [page, setPage] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-  const [selectedLabels, setSelectedLabels] = useState<Set<string>>(new Set());
+  const [selectedLabels, setSelectedLabels] = useState<Set<string>>(
+    () => new Set()
+  );
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 

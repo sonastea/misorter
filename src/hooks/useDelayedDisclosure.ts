@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from "react";
 
 export function useDelayedDisclosure(mouseDelay: number) {
   const [open, setOpen] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const longPress = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const longPressRef = useRef(false);
   const clear = () => {
-    clearTimeout(timer.current);
-    timer.current = undefined;
+    clearTimeout(timerRef.current);
+    timerRef.current = undefined;
   };
   const close = () => {
     clear();
-    longPress.current = false;
+    longPressRef.current = false;
     setOpen(false);
   };
   useEffect(() => clear, []);
@@ -20,19 +20,19 @@ export function useDelayedDisclosure(mouseDelay: number) {
     handlers: {
       onMouseEnter: () => {
         clear();
-        timer.current = setTimeout(() => setOpen(true), mouseDelay);
+        timerRef.current = setTimeout(() => setOpen(true), mouseDelay);
       },
       onMouseLeave: close,
       onTouchStart: () => {
         close();
-        timer.current = setTimeout(() => {
-          longPress.current = true;
+        timerRef.current = setTimeout(() => {
+          longPressRef.current = true;
           setOpen(true);
         }, 500);
       },
       onTouchEnd: () => {
         clear();
-        if (!longPress.current) setOpen(false);
+        if (!longPressRef.current) setOpen(false);
       },
       onTouchCancel: close,
     },
