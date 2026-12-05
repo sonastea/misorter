@@ -1,5 +1,5 @@
 import { List } from "@router/listing";
-import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import FeatureLoadStatus from "@/components/FeatureLoadStatus";
 import {
@@ -84,10 +84,6 @@ function Home() {
   const [initialListSize, setInitialListSize] = useState<number>(-1);
   const [currentListData, setCurrentListData] = useState<Partial<List>>({});
   const detachedLabelRef = useRef<string | undefined>(undefined);
-  const titleSaving =
-    useIsMutating({
-      mutationKey: trpc.listing.updateTitle.mutationOptions().mutationKey,
-    }) > 0;
 
   const focusTitleRef = useRef(false);
   const titleRegionRef = useRef<HTMLDivElement>(null);
@@ -142,7 +138,9 @@ function Home() {
     [list, title, listLabel]
   );
   const shareLabel =
-    getListOnce && initialListSize === list.length
+    getListOnce &&
+    initialListSize === list.length &&
+    title === currentListData.title
       ? currentListData.label
       : undefined;
   const sharePending =
@@ -359,8 +357,6 @@ function Home() {
             <ListTitleEdit
               title={title}
               setTitle={setTitle}
-              data={currentListData}
-              listLabel={currentListData.label ?? ""}
               oldTitle={oldTitle}
               setOldTitle={setOldTitle}
               setEditTitle={setEditTitle}
@@ -407,7 +403,6 @@ function Home() {
             <Setup
               onStartSort={startSorting}
               onImport={applyImportedList}
-              importDisabled={titleSaving}
               {...{
                 title,
                 initialListSize,

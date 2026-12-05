@@ -1,25 +1,18 @@
 import { Button, Description, Field, Input, Label } from "@headlessui/react";
-import { List } from "@router/listing";
-import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { trpc, queryClient } from "@/utils/trpc";
 import { ListTitleSchema } from "@/utils/list-transfer/schema";
 import * as v from "valibot";
 
 const ListTitleEdit = ({
   title,
   setTitle,
-  data,
-  listLabel,
   oldTitle,
   setOldTitle,
   setEditTitle,
 }: {
   title: string;
   setTitle: (value: string) => void;
-  data: Partial<List>;
-  listLabel: string;
   oldTitle: string | undefined;
   setOldTitle: (value: string) => void;
   setEditTitle: (value: boolean) => void;
@@ -27,48 +20,12 @@ const ListTitleEdit = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const updateTitle = useMutation({
-    ...trpc.listing.updateTitle.mutationOptions(),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(
-        trpc.listing.get.queryOptions({ label: updated.label }).queryKey,
-        updated
-      );
-      void queryClient.invalidateQueries(
-        trpc.listing.getFeatured.queryFilter()
-      );
-      void queryClient.invalidateQueries(
-        trpc.listing.getAllPaginated.pathFilter()
-      );
-      setOldTitle(updated.title);
-      toast.success("List title updated.");
-      setEditTitle(false);
-    },
-    onError: (error) => {
-      if (error.data?.code === "NOT_FOUND") {
-        queryClient.removeQueries(
-          trpc.listing.get.queryFilter({ label: data.label ?? listLabel })
-        );
-        void queryClient.invalidateQueries(
-          trpc.listing.getFeatured.queryFilter()
-        );
-        void queryClient.invalidateQueries(
-          trpc.listing.getAllPaginated.pathFilter()
-        );
-      }
-      setError(error.message);
-      inputRef.current?.focus();
-    },
-  });
-
   useEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
   }, []);
 
   const handleSave = () => {
-    if (updateTitle.isPending) return;
-
     const result = v.safeParse(ListTitleSchema, title);
     if (!result.success) {
       setError(result.issues[0].message);
@@ -82,18 +39,13 @@ const ListTitleEdit = ({
       return;
     }
 
-    const labelToUse = data && data.label ? data.label : listLabel;
-    if (labelToUse) {
-      updateTitle.mutate({ label: labelToUse, title });
-    } else {
-      setOldTitle(title);
-      toast.success("List title updated.");
-      setEditTitle(false);
-    }
+    // Title edits stay local like item edits; a changed title forks on Start.
+    setOldTitle(title);
+    toast.success("List title updated.");
+    setEditTitle(false);
   };
 
   const handleCancel = () => {
-    if (updateTitle.isPending) return;
     setTitle(oldTitle ?? "misorter");
     setEditTitle(false);
   };
@@ -133,8 +85,6 @@ const ListTitleEdit = ({
               e.preventDefault();
             }
           }}
-          readOnly={updateTitle.isPending}
-          aria-busy={updateTitle.isPending}
           invalid={!!error}
           enterKeyHint="done"
         />
@@ -152,26 +102,18 @@ const ListTitleEdit = ({
         </Description>
       </Field>
       <div className="home-editActions">
-        <Button
-          type="submit"
-          className="home-editAction home-editSave"
-          disabled={updateTitle.isPending}
-        >
-          {updateTitle.isPending ? "Saving…" : "Save title"}
+        <Button type="submit" className="home-editAction home-editSave">
+          Save title
         </Button>
         <Button
           type="button"
           className="home-editAction home-editCancel"
           onClick={handleCancel}
-          disabled={updateTitle.isPending}
           aria-label="Cancel edit"
         >
           Cancel
         </Button>
       </div>
-      <span className="sr-only" role="status">
-        {updateTitle.isPending ? "Saving list title…" : ""}
-      </span>
     </form>
   );
 };

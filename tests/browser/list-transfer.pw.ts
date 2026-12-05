@@ -502,9 +502,6 @@ test("loaded route cancels safely, rejects malformed input and detaches same-len
     title: "Local title",
     items: [{ value: "Beta" }, { value: "Gamma" }],
   });
-  expect(mutations.some((url) => url.includes("listing.updateTitle"))).toBe(
-    false
-  );
   // Reload exercises retrieval by the new URL label, outside the seeded cache.
   // The intercepted response proves frontend wiring, not database persistence.
   const retrieval = page.waitForRequest((request) => {
@@ -882,21 +879,13 @@ test("source-only validation errors remain visible and block application", async
   await expect(page.getByLabel("Paste list")).toHaveValue(unknownField);
 });
 
-test("title saves block import, list saves allow sorting, and dialog focus stays contained", async ({
+test("title edits stay local and fork on start, and dialog focus stays contained", async ({
   page,
 }) => {
   await sourceRoutes(page);
   let release: () => void = () => {
-    throw new Error("Save did not begin");
+    throw new Error("Create did not begin");
   };
-  await page.route("**/trpc/listing.updateTitle**", async (route) => {
-    await new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await route.fulfill({
-      json: [{ result: { data: { json: { success: true } } } }],
-    });
-  });
   await page.goto("/?list=source");
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Zulu"
@@ -907,18 +896,10 @@ test("title saves block import, list saves allow sorting, and dialog focus stays
   await page
     .getByLabel("Edit list title", { exact: true })
     .fill("Saving title");
-  const saving = page.waitForRequest((request) =>
-    request.url().includes("listing.updateTitle")
-  );
   await page.getByRole("button", { name: "Save title" }).click();
-  await saving;
-  await expect(
-    page.getByRole("button", { name: "Import list", exact: true })
-  ).toBeDisabled();
-  release();
-  await expect(
-    page.getByRole("button", { name: "Import list", exact: true })
-  ).toBeEnabled();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Saving title"
+  );
   await page.getByRole("button", { name: "Import list", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Import list" })).toBeVisible();
@@ -945,7 +926,7 @@ test("title saves block import, list saves allow sorting, and dialog focus stays
               json: {
                 label: "fresh",
                 title: "Saving title",
-                items: [{ value: "Changed" }, { value: "Alpha" }],
+                items: [{ value: "Zulu" }, { value: "Alpha" }],
               },
             },
           },
@@ -953,12 +934,11 @@ test("title saves block import, list saves allow sorting, and dialog focus stays
       ],
     });
   });
-  await page.getByLabel("Edit item 1", { exact: true }).fill("Changed");
   const creating = page.waitForRequest((request) =>
     request.url().includes("listing.create?")
   );
   await page.getByRole("button", { name: "Start", exact: true }).click();
-  await creating;
+  expect((await creating).postData()).toContain("Saving title");
   await expect(page.locator(".sort-gridHeader")).toContainText("Battle #1");
   await expect(
     page.getByRole("button", { name: "Share a direct link to this list" })

@@ -9,7 +9,6 @@ import { serializeNativeJson } from "../../src/utils/list-transfer/serialize";
 let returnedItems: { id: number; value: string }[];
 let insertFailure: Error | undefined;
 let storedList: List | undefined;
-let updatedRows: { label: string }[];
 let cacheWrite: Promise<void>;
 const background: Promise<unknown>[] = [];
 const insertListing = mock((row: { label: string; title: string }) => ({
@@ -23,9 +22,6 @@ const insertItems = mock(
     },
   })
 );
-const setTitle = mock((_row: { title: string }) => ({
-  where: () => ({ returning: async () => updatedRows }),
-}));
 const findFirst = mock(async () => storedList);
 const getDb = mock(() => ({
   // Statements are built eagerly by the mocks, so a batch just awaits them.
@@ -35,7 +31,6 @@ const getDb = mock(() => ({
     if (table === items) return { values: insertItems };
     throw new Error("Unexpected insertion table");
   },
-  update: () => ({ set: setTitle }),
   query: { listings: { findFirst } },
 }));
 const cacheGet = mock(async (_label: string): Promise<unknown> => null);
@@ -68,7 +63,6 @@ beforeEach(() => {
   for (const boundary of [
     insertListing,
     insertItems,
-    setTitle,
     findFirst,
     getDb,
     cacheGet,
@@ -84,7 +78,6 @@ beforeEach(() => {
   ];
   insertFailure = undefined;
   storedList = undefined;
-  updatedRows = [{ label: "source" }];
   cacheWrite = Promise.resolve();
   background.length = 0;
 });
@@ -99,17 +92,6 @@ test("direct creation enforces shared rules before persistence", async () => {
     },
   ]) {
     await expect(caller.create(draft)).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-    });
-  }
-  expect(getDb).not.toHaveBeenCalled();
-});
-
-test("direct title updates enforce the portable title rule", async () => {
-  for (const title of [" ", "x".repeat(256), "bad\0title"]) {
-    await expect(
-      caller.updateTitle({ label: "missing", title })
-    ).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });
   }
@@ -153,50 +135,6 @@ test("rejected or incomplete item insertion never reports successful creation", 
   });
   expect(cacheSet).not.toHaveBeenCalled();
 });
-
-test("title update preserves exact text and schedules a nonblocking, failure-contained cache refresh", async () => {
-  storedList = {
-    label: "source",
-    title: "  New 🎵  ",
-    items: [{ value: "Z" }, { value: "A" }],
-  };
-  let rejectCache!: (error: Error) => void;
-  cacheWrite = new Promise((_resolve, reject) => {
-    rejectCache = reject;
-  });
-  const log = spyOn(console, "error").mockImplementation(() => {});
-  try {
-    // This must finish while the cache promise is still pending.
-    const result = await caller.updateTitle({
-      label: "source",
-      title: "  New 🎵  ",
-    });
-    expect(result).toEqual(storedList);
-    expect(setTitle).toHaveBeenCalledWith({ title: "  New 🎵  " });
-    expect(cacheSet).toHaveBeenCalledWith("source", storedList, 7 * 86_400);
-    expect(background).toHaveLength(1);
-    rejectCache(new Error("Controlled cache outage"));
-    await expect(Promise.all(background)).resolves.toEqual([undefined]);
-    expect(log).toHaveBeenCalled();
-  } finally {
-    rejectCache(new Error("Test cleanup"));
-    await Promise.allSettled([cacheWrite, ...background]);
-    log.mockRestore();
-  }
-});
-
-test.each(["before update", "after update"])(
-  "missing list %s deletes its cache rather than publishing an empty list",
-  async (when) => {
-    updatedRows = when === "before update" ? [] : [{ label: "source" }];
-    await expect(
-      caller.updateTitle({ label: "source", title: "Valid" })
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await Promise.all(background);
-    expect(cacheDelete).toHaveBeenCalledWith("source", "featured:candidates");
-    expect(cacheSet).not.toHaveBeenCalled();
-  }
-);
 
 test.each([
   ["parsed object (KV json default)", (list: List) => list],
@@ -275,7 +213,6 @@ test("legacy values remain readable and export identifies incompatibility withou
     { value: "x".repeat(2001) },
     { value: "Short" },
   ]);
-  expect(setTitle).not.toHaveBeenCalled();
   expect(insertListing).not.toHaveBeenCalled();
   await Promise.all(background);
 });

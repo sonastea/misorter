@@ -23,7 +23,6 @@ interface SetupProps {
     draft: ListDraft
   ) => void;
   onImport: (draft: ListDraft, mode: ImportMode) => void;
-  importDisabled: boolean;
   title: string;
   list: ListItem[];
   initialListSize: number;
@@ -144,7 +143,6 @@ const ItemRow = memo(function ItemRow({
 const Setup = ({
   onStartSort,
   onImport,
-  importDisabled,
   title,
   list,
   initialListSize,
@@ -265,7 +263,6 @@ const Setup = ({
       >
         <Button
           className="home-listUtility"
-          disabled={importDisabled}
           aria-disabled={importer.loading}
           onClick={openImport}
         >

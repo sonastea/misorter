@@ -16,10 +16,7 @@ import {
 } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import * as v from "valibot";
-import {
-  CreateListSchema,
-  ListTitleSchema,
-} from "@/utils/list-transfer/schema";
+import { CreateListSchema } from "@/utils/list-transfer/schema";
 
 const nanoid = customAlphabet(
   "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
@@ -412,72 +409,6 @@ export const listingRouter = router({
       // }
 
       return { success: true };
-    }),
-  updateTitle: publicProcedure
-    .input(
-      v.object({
-        label: v.string(),
-        title: ListTitleSchema,
-      })
-    )
-    .mutation(async ({ input, ctx }) => {
-      const db = getDb();
-
-      // The update and the items read share one round trip. The response
-      // takes the title from the input, so it does not depend on the read
-      // observing the update.
-      const [[updated], listing] = await db.batch([
-        db
-          .update(listings)
-          .set({ title: input.title })
-          .where(eq(listings.label, input.label))
-          .returning({ label: listings.label }),
-        db.query.listings.findFirst({
-          where: {
-            label: input.label,
-          },
-          columns: {
-            label: true,
-            title: true,
-          },
-          with: {
-            items: {
-              columns: { value: true },
-              orderBy: { id: "asc" },
-            },
-          },
-        }),
-      ]);
-
-      if (!updated || !listing) {
-        ctx.waitUntil(invalidateListCaches([input.label], "updateTitle"));
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Listing not found",
-        });
-      }
-      const updatedList = { ...listing, title: input.title };
-
-      // Only the cache refreshes stay in the background. The featured pool
-      // carries titles too, so drop it rather than serve the old one.
-      ctx.waitUntil(
-        Promise.all([
-          getCache()
-            .set(input.label, updatedList, LIST_CACHE_TTL)
-            .catch((e) => {
-              console.error("Cache set error on updateTitle:", e);
-            }),
-          getCache()
-            .del(FEATURED_CANDIDATES_KEY)
-            .catch((e) => {
-              console.error("Cache del error on updateTitle:", e);
-            }),
-        ]).then(() => {})
-      );
-
-      // TODO: axiom log.info("update list title", { label: input.label, title: input.title });
-
-      return updatedList;
     }),
   getAllPaginated: protectedProcedure
     .input(
