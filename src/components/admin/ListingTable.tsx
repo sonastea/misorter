@@ -185,10 +185,11 @@ const ListingTable = ({
   onToggleSelection: (label: string) => void;
   onToggleSelectAll: () => void;
 }) => {
-  const allSelected =
-    listings.length > 0 && selectedLabels.size === listings.length;
-  const someSelected =
-    selectedLabels.size > 0 && selectedLabels.size < listings.length;
+  const selectedCount = listings.filter((l) =>
+    selectedLabels.has(l.label)
+  ).length;
+  const allSelected = listings.length > 0 && selectedCount === listings.length;
+  const someSelected = selectedCount > 0 && !allSelected;
 
   return (
     <div

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 export async function adminFixture(page: Page) {
   await page.route("**/trpc/**", async (route) => {
     const url = new URL(route.request().url());
+    const empty = url.searchParams.get("input")?.includes('"filter":"empty"');
     const results = url.pathname
       .split("/trpc/")[1]
       .split(",")
@@ -15,23 +16,24 @@ export async function adminFixture(page: Page) {
                 ? { id: "admin" }
                 : name === "listing.getAllPaginated"
                   ? {
-                      totalCount: 3,
-                      listings: ["first", "second", "empty"].map(
-                        (label, index) => ({
-                          label,
-                          title: `List ${label}`,
-                          createdAt: "2026-09-28T00:00:00Z",
-                          itemCount: index === 2 ? 0 : 2,
-                          visitCount: 1,
-                          items:
-                            index === 2
-                              ? []
-                              : [
-                                  { id: index * 2, value: `${label} A` },
-                                  { id: index * 2 + 1, value: `${label} B` },
-                                ],
-                        })
-                      ),
+                      totalCount: empty ? 1 : 3,
+                      listings: (empty
+                        ? ["empty"]
+                        : ["first", "second", "empty"]
+                      ).map((label, index) => ({
+                        label,
+                        title: `List ${label}`,
+                        createdAt: "2026-09-28T00:00:00Z",
+                        itemCount: label === "empty" ? 0 : 2,
+                        visitCount: 1,
+                        items:
+                          label === "empty"
+                            ? []
+                            : [
+                                { id: index * 2, value: `${label} A` },
+                                { id: index * 2 + 1, value: `${label} B` },
+                              ],
+                      })),
                     }
                   : name === "activity.getRecent"
                     ? { logs: [] }
@@ -108,8 +110,12 @@ test("admin disclosures own delayed mouse, touch, cancellation and row timers", 
   await items.first().dispatchEvent("mouseout");
   await first.dispatchEvent("touchstart");
   await page.getByRole("button", { name: /^Empty/ }).click();
-  await expect(labels).toHaveCount(1);
   await page.clock.runFor(500);
+  // Filtering is server-side; let the refetch settle under the paused clock.
+  await expect(async () => {
+    await page.clock.runFor(50);
+    await expect(labels).toHaveCount(1, { timeout: 100 });
+  }).toPass();
   await expect(
     page.locator(".adminDashboard-labelTooltip, .adminDashboard-itemsDropdown")
   ).toHaveCount(0);

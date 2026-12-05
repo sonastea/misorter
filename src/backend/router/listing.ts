@@ -11,6 +11,7 @@ import {
   exists,
   gte,
   inArray,
+  not,
   or,
   sql,
 } from "drizzle-orm";
@@ -419,10 +420,26 @@ export const listingRouter = router({
         ),
         offset: v.optional(v.pipe(v.number(), v.minValue(0)), 0),
         query: v.optional(v.pipe(v.string(), v.trim())),
+        filter: v.optional(v.picklist(["has-items", "empty", "visited"])),
       })
     )
     .query(async ({ input }) => {
       const db = getDb();
+      const hasItems = exists(
+        db.select().from(items).where(eq(items.listingLabel, listings.label))
+      );
+      const filterClause =
+        input.filter &&
+        {
+          "has-items": hasItems,
+          empty: not(hasItems),
+          visited: exists(
+            db
+              .select()
+              .from(visits)
+              .where(eq(visits.listingLabel, listings.label))
+          ),
+        }[input.filter];
       const searchQuery = input.query?.trim() || undefined;
 
       const whereClause = searchQuery
@@ -458,14 +475,14 @@ export const listingRouter = router({
             updatedAt: listings.updatedAt,
           })
           .from(listings)
-          .where(whereClause)
+          .where(and(whereClause, filterClause))
           .orderBy(desc(listings.createdAt))
           .limit(input.limit)
           .offset(input.offset),
         db
           .select({ count: count() })
           .from(listings)
-          .where(whereClause)
+          .where(and(whereClause, filterClause))
           .then((result) => result[0]?.count ?? 0),
       ]);
 

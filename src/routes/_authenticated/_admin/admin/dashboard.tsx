@@ -100,6 +100,7 @@ function RouteComponent() {
     const timer = setTimeout(() => {
       setDebouncedSearchTerm(searchTerm);
       setPage(0);
+      setSelectedLabels(new Set());
     }, 300);
     return () => clearTimeout(timer);
   }, [searchTerm]);
@@ -118,58 +119,33 @@ function RouteComponent() {
     });
   };
 
-  const { data, isLoading, isFetching } = useQuery({
+  const activeQuickFilter = filter ?? "all";
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
     ...trpc.listing.getAllPaginated.queryOptions({
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
       query: debouncedSearchTerm || undefined,
+      filter: activeQuickFilter === "all" ? undefined : activeQuickFilter,
     }),
     placeholderData: (previousData) => previousData,
   });
 
-  const activeQuickFilter = filter ?? "all";
-
   const serverListings = useMemo(() => data?.listings ?? [], [data?.listings]);
 
-  const quickFilterCounts = useMemo(() => {
-    const listings = serverListings;
-    return {
-      all: listings.length,
-      "has-items": listings.reduce(
-        (sum, listing) => sum + (listing.itemCount > 0 ? 1 : 0),
-        0
-      ),
-      empty: listings.reduce(
-        (sum, listing) => sum + (listing.itemCount === 0 ? 1 : 0),
-        0
-      ),
-      visited: listings.reduce(
-        (sum, listing) => sum + (listing.visitCount > 0 ? 1 : 0),
-        0
-      ),
-    };
-  }, [serverListings]);
-
-  const filteredListings = useMemo(() => {
-    switch (activeQuickFilter) {
-      case "has-items":
-        return serverListings.filter((listing) => listing.itemCount > 0);
-      case "empty":
-        return serverListings.filter((listing) => listing.itemCount === 0);
-      case "visited":
-        return serverListings.filter((listing) => listing.visitCount > 0);
-      default:
-        return serverListings;
-    }
-  }, [serverListings, activeQuickFilter]);
+  // Quick filters run on the server, so the page is already filtered.
+  const filteredListings = serverListings;
+  // Only rows on screen can be selected for deletion.
+  const visibleSelection = filteredListings
+    .map((listing) => listing.label)
+    .filter((label) => selectedLabels.has(label));
 
   const toggleSelectAll = useCallback(() => {
-    if (selectedLabels.size === filteredListings.length) {
+    if (visibleSelection.length === filteredListings.length) {
       clearSelection();
     } else {
       setSelectedLabels(new Set(filteredListings.map((l) => l.label)));
     }
-  }, [selectedLabels, filteredListings]);
+  }, [visibleSelection.length, filteredListings]);
 
   const handleQuickFilterChange = useCallback(
     (nextFilter: QuickFilter) => {
@@ -220,12 +196,12 @@ function RouteComponent() {
   );
 
   const handleBulkDelete = () => {
-    if (selectedLabels.size === 0) return;
+    if (visibleSelection.length === 0) return;
     setShowBulkDeleteConfirm(true);
   };
 
   const confirmBulkDelete = () => {
-    bulkDeleteMutation.mutate({ labels: Array.from(selectedLabels) });
+    bulkDeleteMutation.mutate({ labels: visibleSelection });
     setShowBulkDeleteConfirm(false);
   };
 
@@ -465,7 +441,6 @@ function RouteComponent() {
         aria-label="Quick filters"
       >
         {QUICK_FILTER_OPTIONS.map((option) => {
-          const count = quickFilterCounts[option.value];
           const isActive = activeQuickFilter === option.value;
           return (
             <button
@@ -480,9 +455,11 @@ function RouteComponent() {
               aria-pressed={isActive}
             >
               <span>{option.label}</span>
-              <span className="adminDashboard-filterChipCount">
-                {numberFormatter.format(count)}
-              </span>
+              {isActive && data && (
+                <span className="adminDashboard-filterChipCount">
+                  {numberFormatter.format(data.totalCount)}
+                </span>
+              )}
             </button>
           );
         })}
@@ -527,17 +504,17 @@ function RouteComponent() {
         </article>
       </section>
 
-      {selectedLabels.size > 0 && (
+      {visibleSelection.length > 0 && (
         <section
           className="adminDashboard-bulkActions"
           aria-label="Bulk actions"
         >
           <div className="adminDashboard-bulkActionsInfo">
             <span className="adminDashboard-bulkActionsCount">
-              {numberFormatter.format(selectedLabels.size)}
+              {numberFormatter.format(visibleSelection.length)}
             </span>
             <span className="adminDashboard-bulkActionsLabel">
-              {selectedLabels.size === 1
+              {visibleSelection.length === 1
                 ? "listing selected"
                 : "listings selected"}
             </span>
@@ -580,11 +557,11 @@ function RouteComponent() {
               type="button"
               className="adminDashboard-bulkActionBtn adminDashboard-bulkActionBtn--danger"
               onClick={handleBulkDelete}
-              disabled={bulkDeleteMutation.isPending}
+              disabled={bulkDeleteMutation.isPending || isFetching}
             >
               {bulkDeleteMutation.isPending
                 ? "Deleting..."
-                : `Delete ${selectedLabels.size}`}
+                : `Delete ${visibleSelection.length}`}
             </button>
           </div>
         </section>
@@ -593,8 +570,19 @@ function RouteComponent() {
       <div className="adminDashboard-listingsSection">
         {isLoading && !data ? (
           <ListingSkeleton />
+        ) : isError && !data ? (
+          <div className="adminDashboard-state" role="alert">
+            <p className="adminDashboard-stateTitle">Couldn't load listings</p>
+            <button
+              type="button"
+              className="adminDashboard-stateAction"
+              onClick={() => void refetch()}
+            >
+              Retry
+            </button>
+          </div>
         ) : filteredListings.length === 0 ? (
-          debouncedSearchTerm ? (
+          debouncedSearchTerm || activeQuickFilter !== "all" ? (
             <div className="adminDashboard-state">
               <div className="adminDashboard-stateIcon">
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -609,14 +597,18 @@ function RouteComponent() {
               </div>
               <p className="adminDashboard-stateTitle">No results found</p>
               <p className="adminDashboard-stateDescription">
-                No listings match <strong>{debouncedSearchTerm}</strong>
+                No listings match{" "}
+                <strong>{debouncedSearchTerm || "this filter"}</strong>
               </p>
               <button
                 type="button"
                 className="adminDashboard-stateAction"
-                onClick={handleClearSearch}
+                onClick={() => {
+                  handleClearSearch();
+                  handleQuickFilterChange("all");
+                }}
               >
-                Clear search
+                Clear search and filters
               </button>
             </div>
           ) : (
@@ -651,7 +643,10 @@ function RouteComponent() {
             <Pagination
               currentPage={page}
               totalPages={totalPages}
-              onPageChange={setPage}
+              onPageChange={(next) => {
+                setPage(next);
+                clearSelection();
+              }}
             />
           </>
         )}
@@ -665,8 +660,8 @@ function RouteComponent() {
         message={
           <>
             <p className="confirmModal-deleteWarning">
-              Are you sure you want to delete {selectedLabels.size} listing
-              {selectedLabels.size === 1 ? "" : "s"}? This action cannot be
+              Are you sure you want to delete {visibleSelection.length} listing
+              {visibleSelection.length === 1 ? "" : "s"}? This action cannot be
               undone.
             </p>
           </>

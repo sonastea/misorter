@@ -51,7 +51,7 @@ const SKELETON_ROW_KEYS = [
 ];
 
 const ActivityPanel = () => {
-  const { data, isLoading } = useQuery(
+  const { data, isLoading, isError, refetch } = useQuery(
     trpc.activity.getRecent.queryOptions({ limit: 10 })
   );
 
@@ -90,7 +90,18 @@ const ActivityPanel = () => {
         aria-label="Activity log"
       >
         <h3 className="adminDashboard-activityLogHeader">Recent Activity</h3>
-        <p className="adminDashboard-activityLogEmpty">&gt; no activity yet</p>
+        <p className="adminDashboard-activityLogEmpty">
+          {isError ? (
+            <>
+              &gt; couldn&apos;t load activity{" "}
+              <button type="button" onClick={() => void refetch()}>
+                retry
+              </button>
+            </>
+          ) : (
+            <>&gt; no activity yet</>
+          )}
+        </p>
       </section>
     );
   }
