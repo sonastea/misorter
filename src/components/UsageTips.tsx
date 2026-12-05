@@ -45,8 +45,7 @@ const usageTips: UsageTip[] = [
   {
     id: "choices",
     title: "Choose carefully",
-    description:
-      "Use No opinion and I like both sparingly for more precise rankings.",
+    description: "Use Tie sparingly for more precise rankings.",
   },
 ];
 

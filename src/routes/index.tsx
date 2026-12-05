@@ -1,6 +1,7 @@
 import { List } from "@router/listing";
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import FeatureLoadStatus from "@/components/FeatureLoadStatus";
 import {
   useCallback,
   useEffect,
@@ -119,7 +120,7 @@ function Home() {
   });
   const featuredReady = featured.data !== undefined;
 
-  const { data, isFetching } = useQuery({
+  const { data, isFetching, isError, refetch } = useQuery({
     ...trpc.listing.get.queryOptions({ label: listLabel ?? "" }),
     refetchOnMount: false,
     refetchInterval: false,
@@ -349,8 +350,8 @@ function Home() {
 
   return (
     <>
-      <ThemeToggle />
       <NoticeBanner />
+      <ThemeToggle />
       <SupportForm />
       <div className="home-container">
         <main className="home-main">
@@ -381,6 +382,25 @@ function Home() {
             />
           )}
 
+          {listLabel && !startSort && (
+            <FeatureLoadStatus
+              name="shared list"
+              loading={isFetching}
+              error={isError && !isFetching}
+              onRetry={() => void refetch()}
+              onCancel={() =>
+                void navigate({
+                  to: "/",
+                  search: (p) => ({ ...p, list: undefined }),
+                })
+              }
+            />
+          )}
+          {listLabel && data === null && !isFetching && (
+            <p className="home-inputErrorMessage" role="alert">
+              This list is no longer available. Start a new one below.
+            </p>
+          )}
           {isFetching && <ListItemsSkeletonLoader />}
 
           {!isFetching && !startSort && (

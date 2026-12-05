@@ -12,7 +12,6 @@ import {
 import { List } from "@router/listing";
 import { useNavigate } from "@tanstack/react-router";
 import { Dispatch, Fragment, SetStateAction } from "react";
-import { withContentKeys } from "@/utils/react-keys";
 
 const FeaturedLists = ({
   data,
@@ -53,11 +52,11 @@ const FeaturedLists = ({
       <TransitionChild
         as={Fragment}
         enter="transition duration-300 ease-out"
-        enterFrom="transform scale-95 opacity-0"
+        enterFrom="transform motion-safe:scale-95 opacity-0"
         enterTo="transform scale-100 opacity-100"
         leave="transition duration-200 ease-out"
         leaveFrom="transform scale-100 opacity-100"
-        leaveTo="transform scale-95 opacity-0"
+        leaveTo="transform motion-safe:scale-95 opacity-0"
       >
         <Dialog
           open={open}
@@ -159,26 +158,17 @@ const FeaturedLists = ({
                     value={list.label}
                     className={({ checked }) => {
                       const baseClasses =
-                        "border border-dark-bg-secondary/25 hover:text-once-hover dark:hover:text-once relative justify-between mt-2 dark:bg-dark-bg-tertiary cursor-pointer rounded-lg px-5 py-4 shadow-md focus:outline-hidden";
+                        "border border-dark-bg-secondary/25 hover:text-once-strong dark:hover:text-once relative justify-between mt-2 dark:bg-dark-bg-tertiary cursor-pointer rounded-lg px-5 py-4 shadow-md outline-offset-2 data-focus:outline-2 data-focus:outline-once-strong dark:data-focus:outline-once";
                       const dynamicClasses = checked
-                        ? "text-once-hover dark:text-once ring-1 ring-once dark:ring-dark-primary"
+                        ? "text-once-strong dark:text-once ring-1 ring-once dark:ring-dark-primary"
                         : "dark:text-dark-text-primary dark:bg-dark-bg-tertiary";
 
                       return `${baseClasses} ${dynamicClasses}`.trim();
                     }}
                   >
                     {list.title}
-                    <Description className="text-[0.55rem] sm:text-xs text-light-text-secondary/85 dark:text-dark-text-primary/85 space-x-2 whitespace-nowrap overflow-hidden text-ellipsis">
-                      {withContentKeys(list.items, (item) => item.value).map(
-                        ({ key, item }) => (
-                          <span
-                            key={key}
-                            className="dark:text-dark-text-primary/80"
-                          >
-                            {item.value}
-                          </span>
-                        )
-                      )}
+                    <Description className="text-[0.8125rem] text-light-text-secondary dark:text-dark-text-primary/85 line-clamp-2">
+                      {list.items.map((item) => item.value).join(" · ")}
                     </Description>
                   </Radio>
                 ))
@@ -196,7 +186,10 @@ const FeaturedLists = ({
                   navigate({ to: "/", search: { list: selectedList } });
                 }}
                 className="featuredLists-try ui-focus-visible:ring-light-text-primary dark:ui-focus-visible:ring-dark-text-primary ui-focus-visible:ring-2 focus:outline-hidden"
-                disabled={isLoading || !selectedList}
+                disabled={
+                  isLoading ||
+                  !data?.some((list) => list.label === selectedList)
+                }
               >
                 Try it now
               </button>

@@ -93,11 +93,12 @@ for (const finishFirst of [false, true]) {
     await expect(page.locator(".sort-gridHeader")).toContainText("Battle #2");
     if (finishFirst) {
       for (let battle = 0; battle < 8; battle++) {
-        if (await page.getByRole("button", { name: "Show results" }).count())
+        if (
+          await page.getByRole("button", { name: "Collapse results" }).count()
+        )
           break;
         await page.locator(".sort-leftField").click();
       }
-      await page.getByRole("button", { name: "Show results" }).click();
       await expect(page.getByRole("row")).toHaveCount(5);
     }
     const progress = await page.locator(".sort-gridHeader").innerText();

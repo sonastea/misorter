@@ -265,6 +265,8 @@ const SortSession = ({
   const [battle, setBattle] = useState({ num: 1, percent: 0 });
   const [results, setResults] = useState<SortResults | null>(null);
   const ref = useRef<HTMLTableElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => headerRef.current?.focus(), []);
 
   // Helper function to add element and its equal chain to rec
   function addToRecWithEquals(
@@ -357,6 +359,7 @@ const SortSession = ({
       });
 
       setFinishedSort(true);
+      setShowResults(true);
       setResults({
         lstMember: eng.lstMember.map((members) => [...members]),
         equal: [...eng.equal],
@@ -413,10 +416,18 @@ const SortSession = ({
         >
           ← Back
         </button>
-        <div className="sort-gridHeader">
+        <div
+          className="sort-gridHeader"
+          ref={headerRef}
+          tabIndex={-1}
+          aria-live="polite"
+        >
           Battle #{battle.num}
           <br />
           {battle.percent}% sorted.
+          {!finishedSort && (
+            <span className="sr-only">{`${option1} versus ${option2}`}</span>
+          )}
         </div>
         <div className="sort-utilities" role="group" aria-label="List actions">
           <TwitchPollButton
@@ -450,50 +461,26 @@ const SortSession = ({
             </svg>
           </Button>
         </div>
-        <div
-          className="sort-leftField"
-          onClick={() => {
-            const eng = engineRef.current;
-            if (eng.finishFlag === 0) {
-              sortList(eng, -1);
-            }
-          }}
-        >
-          <div id="leftField">{option1}</div>
-        </div>
-        <div
-          className="sort-both middleField"
-          onClick={() => {
-            const eng = engineRef.current;
-            if (eng.finishFlag === 0) {
-              sortList(eng, 0);
-            }
-          }}
-        >
-          I like both
-        </div>
-        <div
-          className="sort-rightField"
-          onClick={() => {
-            const eng = engineRef.current;
-            if (eng.finishFlag === 0) {
-              sortList(eng, 1);
-            }
-          }}
-        >
-          <div id="rightField">{option2}</div>
-        </div>
-        <div
-          className="sort-noOpinion middleField"
-          onClick={() => {
-            const eng = engineRef.current;
-            if (eng.finishFlag === 0) {
-              sortList(eng, 0);
-            }
-          }}
-        >
-          no opinion
-        </div>
+        {(
+          [
+            ["sort-leftField", -1, option1, "leftField"],
+            ["sort-both", 0, "Tie"],
+            ["sort-rightField", 1, option2, "rightField"],
+          ] as const
+        ).map(([className, flag, label, id]) => (
+          <Button
+            key={className}
+            type="button"
+            className={className}
+            disabled={finishedSort}
+            onClick={() => {
+              const eng = engineRef.current;
+              if (eng.finishFlag === 0) sortList(eng, flag);
+            }}
+          >
+            {id ? <span id={id}>{label}</span> : label}
+          </Button>
+        ))}
       </div>
 
       <FeatureLoadStatus
@@ -600,6 +587,7 @@ const Results = ({
         <button
           className="sort-toggleResults"
           type="button"
+          autoFocus
           onClick={onToggleResults}
         >
           {showResults ? "Collapse results" : "Show results"}
@@ -613,6 +601,7 @@ const Results = ({
               className="sort-resultsTable"
               ref={tableRef}
             >
+              <caption className="sr-only">Ranking results</caption>
               <thead className="sort-resultsHeaderContainer">
                 <tr>
                   <th className="sort-resultsHeader">rank</th>

@@ -634,7 +634,6 @@ test("exports during and after sorting retain input order rather than ranking", 
     { value: "Alpha" },
   ]);
   await page.getByText("Alpha", { exact: true }).click();
-  await page.getByRole("button", { name: "Show results", exact: true }).click();
   await expect(
     page.getByRole("cell", { name: "Alpha", exact: true })
   ).toBeVisible();
@@ -966,12 +965,12 @@ test("title saves block import, list saves allow sorting, and dialog focus stays
   ).toBeDisabled();
   await page.locator(".sort-leftField").click();
   await expect(
-    page.getByRole("button", { name: "Show results" })
+    page.getByRole("button", { name: "Collapse results" })
   ).toBeVisible();
   release();
   await expect(page).toHaveURL(/list=fresh/);
   await expect(
-    page.getByRole("button", { name: "Show results" })
+    page.getByRole("button", { name: "Collapse results" })
   ).toBeVisible();
 });
 

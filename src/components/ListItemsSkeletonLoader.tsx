@@ -7,7 +7,7 @@ const SKELETON_ITEM_KEYS = Array.from(
 
 const ListItemsSkeletonLoader = () => {
   return (
-    <>
+    <div className="contents" inert>
       <div className="home-inputContainer">
         <input
           className="home-listInput pulse"
@@ -42,7 +42,7 @@ const ListItemsSkeletonLoader = () => {
           Start
         </button>
       </div>
-    </>
+    </div>
   );
 };
 
