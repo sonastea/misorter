@@ -614,7 +614,7 @@ html[data-theme="dark"] .transfer-primary:hover:not(:disabled) {
   --color-once: #ff5fa2;
   --color-once-dark: #ff7fb5;
   --color-once-hover: #e65692;
-  --color-once-strong: #95365b;
+  --color-once-strong: #b81560;
 }
 
 /*
@@ -668,7 +668,7 @@ body {
   background: var(--color-bg-primary);
 
   --color-text-once: #ff5fa2;
-  --color-text-once-light: #95365b;
+  --color-text-once-light: #b81560;
   --color-text-once-light-hover: hsl(332 82% 92% / 1);
   --color-text-once-dark: #ff7fb5;
   --color-bg-once-dark-hover: #e65692;
@@ -1828,7 +1828,7 @@ html[data-theme="dark"] .home-inputErrorMessage {
 
 .home-inputContainer:focus-within::after {
   outline: 2px solid var(--color-accent-text);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 
 .home-listUtilities {
