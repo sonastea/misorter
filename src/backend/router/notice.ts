@@ -1,8 +1,8 @@
 import { protectedProcedure, publicProcedure, router } from "@/backend/trpc";
-import { DbClient, getDb, getReadDb } from "@/db/client";
+import { DbClient, getDb } from "@/db/client";
 import { activityLogs, noticeTypes, notices } from "@/db/schema";
 import { getCache } from "@/utils/cache";
-import { refreshCacheKey } from "@/utils/cache-refresh";
+import { storeRefreshed } from "@/utils/cache-refresh";
 import { TRPCError } from "@trpc/server";
 import { desc, eq, gte, isNull, ne, or } from "drizzle-orm";
 import * as v from "valibot";
@@ -14,11 +14,15 @@ type Notice = typeof notices.$inferSelect;
  * the homepage never waits on D1 for it, and filtered per request so start
  * (`isActive`) and `expiresAt` times still apply to the second.
  *
+ * The admin form rewrites this key on every save or removal, so the cache can
+ * live long; a request refills it on a miss. Only edits made directly in the
+ * database (outside the form) wait for the TTL.
+ *
  * The site shows one notice: the admin form edits a single row and removes
  * any others. The schedule stays a list so older data reads the same way.
  */
 export const NOTICE_SCHEDULE_KEY = "notice:schedule";
-const NOTICE_SCHEDULE_TTL = 5 * 60; // seconds
+const NOTICE_SCHEDULE_TTL = 24 * 60 * 60; // seconds
 const NOTICE_SCHEDULE_LIMIT = 100;
 export const NOTICE_MESSAGE_MAX = 500;
 
@@ -71,10 +75,11 @@ export const queryNoticeSchedule = (
     .limit(NOTICE_SCHEDULE_LIMIT);
 
 /** Re-reads the schedule from `db` (the primary) and stores it in KV. */
-export const refreshNoticeSchedule = async (db: DbClient, now = Date.now()) =>
-  refreshCacheKey(
+const refreshNoticeSchedule = async (db: DbClient, now = Date.now()) =>
+  storeRefreshed(
     NOTICE_SCHEDULE_KEY,
     await queryNoticeSchedule(db, new Date(now)),
+    NOTICE_SCHEDULE_TTL,
     now
   );
 
@@ -137,7 +142,9 @@ export const noticeRouter = router({
       cached == null ? null : v.safeParse(CachedScheduleSchema, cached);
     if (parsed?.success) return pickActive(parsed.output, now);
 
-    const schedule = await queryNoticeSchedule(getReadDb(), now);
+    // The primary, not a replica: this fills a long-lived cache entry, which
+    // must not capture a replica that has not caught up with a change.
+    const schedule = await queryNoticeSchedule(getDb(), now);
     ctx.waitUntil(
       cache
         .set(NOTICE_SCHEDULE_KEY, schedule, NOTICE_SCHEDULE_TTL)

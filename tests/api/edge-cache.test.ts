@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, spyOn, test } from "bun:test";
 
 // Mock external storage only: the real notice router and refresh logic run.
 type Row = {
@@ -33,12 +33,11 @@ const builder = (rows: () => unknown[]) => {
   ) => Promise.resolve(rows()).then(resolve, reject);
   return chain;
 };
-const select = mock((fields?: Record<string, unknown>) =>
-  builder(() =>
-    fields && "label" in fields ? candidateRows : fields ? [] : scheduleRows
-  )
-);
-const getDb = mock(() => ({ select }));
+const select = mock(() => builder(() => scheduleRows));
+// The ranking query is raw SQL through `db.all` (see featured-ranking.test.ts
+// for its behavior against real SQLite).
+const all = mock(async () => candidateRows);
+const getDb = mock(() => ({ select, all }));
 
 const store = new Map<
   string,
@@ -61,8 +60,6 @@ mock.module("../../src/db/client", () => ({ getDb, getReadDb: getDb }));
 mock.module("../../src/utils/cache", () => ({
   getCache: () => ({
     get: async (key: string) => store.get(key)?.value ?? null,
-    getWithMetadata: async (key: string) =>
-      store.get(key) ?? { value: null, metadata: null },
     getMany: async (keys: string[]) => keys.map(() => null),
     set: cacheSet,
     del: async () => {},
@@ -97,6 +94,7 @@ const notice = (id: number, fields: Partial<Row>): Row => ({
 beforeEach(() => {
   store.clear();
   select.mockClear();
+  all.mockClear();
   getDb.mockClear();
   cacheSet.mockClear();
   background.length = 0;
@@ -139,28 +137,40 @@ test("cached notices still honor start and expiry times per request", async () =
   expect(getDb).not.toHaveBeenCalled();
 });
 
-test("refresh writes changed values and skips unchanged recent ones", async () => {
-  const minute = 60_000;
-  const start = 1_000 * 5 * minute; // a multiple of five minutes
-  scheduleRows = [notice(1, {})];
-  candidateRows = [{ id: 1, label: "top", title: "Top" }];
+test("the cron re-ranks featured lists into KV and leaves notices alone", async () => {
+  const at = Date.UTC(2030, 0, 1, 6);
+  candidateRows = [
+    { id: 1, label: "top", title: "Top", createdAt: 0, updatedAt: at },
+  ];
 
-  await refreshEdgeCaches(start);
-  expect(cacheSet).toHaveBeenCalledTimes(2);
-  expect(store.get(FEATURED_CANDIDATES_KEY)?.value).toEqual(candidateRows);
-
-  // Unchanged and recent: no writes. Off the five-minute mark: notices only.
-  cacheSet.mockClear();
-  await refreshEdgeCaches(start + minute);
-  expect(cacheSet).not.toHaveBeenCalled();
-
-  scheduleRows = [notice(1, { message: "Edited" })];
-  await refreshEdgeCaches(start + 2 * minute);
+  await refreshEdgeCaches(at);
+  expect(all).toHaveBeenCalledTimes(1);
+  expect(select).not.toHaveBeenCalled();
   expect(cacheSet).toHaveBeenCalledTimes(1);
-  expect(cacheSet.mock.calls[0][0]).toBe(NOTICE_SCHEDULE_KEY);
+  expect(cacheSet).toHaveBeenCalledWith(
+    FEATURED_CANDIDATES_KEY,
+    [expect.objectContaining({ label: "top", createdAt: new Date(0) })],
+    expect.any(Number),
+    { refreshedAt: at }
+  );
+  // The entry outlives the 6-hour schedule, so one missed run is harmless.
+  expect(cacheSet.mock.calls[0][2]).toBeGreaterThan(6 * 60 * 60);
+  expect(store.has(NOTICE_SCHEDULE_KEY)).toBe(false);
+});
 
-  // Unchanged but old: rewritten so the TTL never lapses while the cron runs.
-  cacheSet.mockClear();
-  await refreshEdgeCaches(start + 15 * minute);
-  expect(cacheSet).toHaveBeenCalledTimes(2);
+test("a failed re-rank is logged and leaves the cache untouched", async () => {
+  all.mockImplementationOnce(async () => {
+    throw new Error("D1 unavailable");
+  });
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await refreshEdgeCaches(Date.now());
+    expect(cacheSet).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(
+      "Scheduled cache refresh failed:",
+      expect.any(Error)
+    );
+  } finally {
+    log.mockRestore();
+  }
 });

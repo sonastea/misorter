@@ -1,6 +1,6 @@
 import { getBinding } from "@/utils/bindings";
 
-/** KV metadata written by the scheduled refresh (src/server/refresh.ts). */
+/** KV metadata stamped on authoritative writes (src/utils/cache-refresh.ts). */
 export type CacheMetadata = { refreshedAt: number };
 
 /**
@@ -12,10 +12,6 @@ export type CacheMetadata = { refreshedAt: number };
  */
 export type Cache = {
   get: (key: string) => Promise<unknown>;
-  /** Reads a value with the metadata stored beside it, if any. */
-  getWithMetadata: (
-    key: string
-  ) => Promise<{ value: unknown; metadata: CacheMetadata | null }>;
   /** Reads up to 100 keys in one call, preserving key order. */
   getMany: (keys: string[]) => Promise<unknown[]>;
   /** KV rejects TTLs below 60 seconds. */
@@ -40,13 +36,6 @@ export const getCache = (): Cache => {
     cacheBinding = kv;
     cache = {
       get: (key) => kv.get(key, "json"),
-      getWithMetadata: async (key) => {
-        const { value, metadata } = await kv.getWithMetadata<
-          unknown,
-          CacheMetadata
-        >(key, "json");
-        return { value, metadata };
-      },
       getMany: async (keys) => {
         if (keys.length === 0) return [];
         const found = await kv.get(keys, "json");

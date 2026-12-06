@@ -14,11 +14,11 @@
     "directory": "./dist",
     "not_found_handling": "single-page-application",
   },
-  // Every minute: refresh the notice schedule (and, every fifth run, the
-  // featured-list pool) in KV so homepage requests skip D1. See
-  // src/server/refresh.ts. Writes are skipped while values are unchanged.
+  // Every 6 hours: re-rank the featured-list pool into KV so homepage
+  // requests skip D1 (src/server/refresh.ts). Notices need no cron: the admin
+  // form writes them to KV on every change.
   "triggers": {
-    "crons": ["* * * * *"],
+    "crons": ["0 */6 * * *"],
   },
   "routes": [
     // Production: the Worker owns the apex (Cloudflare manages its DNS record).

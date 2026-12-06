@@ -9,7 +9,6 @@ import {
   desc,
   eq,
   exists,
-  gte,
   inArray,
   not,
   or,
@@ -72,7 +71,9 @@ type FeaturedList = FeaturedCandidate & {
 
 // Colons never occur in list labels, so this cannot collide with a list key.
 export const FEATURED_CANDIDATES_KEY = "featured:candidates";
-const FEATURED_CANDIDATES_TTL = 5 * 60; // seconds
+// The cron (src/server/refresh.ts) re-ranks every 6 hours; this outlives one
+// missed run. A delete drops the key, and the next request re-ranks.
+export const FEATURED_CANDIDATES_TTL = 12 * 60 * 60; // seconds
 
 // A read replica that has not yet applied a delete can serve the deleted list
 // to a racing request, which then writes it back into KV. Deletes drop the
@@ -130,39 +131,63 @@ const sample = <T>(source: T[], count: number): T[] => {
   return pool.slice(0, n);
 };
 
+type CandidateRow = {
+  id: number;
+  label: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
 /**
  * Ranks lists by recent visits. Runs on the primary: after a delete drops the
  * cached pool, a lagging replica could otherwise rank the deleted list again.
+ *
+ * Lists visited in the last DAYS_AGO days come first (most visits first). The
+ * rest of the pool is filled in label order, which walks the unique label
+ * index, so a run reads about 150 rows instead of scanning every list and
+ * visit. Labels are random, so label order is an arbitrary but stable mix.
+ *
+ * `INDEXED BY` is required: left alone, SQLite groups through
+ * Visit_listingLabel_idx and scans every visit. The index is declared in
+ * src/db/schema.ts; renaming it there makes this query fail loudly.
  */
 export const queryFeaturedCandidates = async (
-  db: DbClient
+  db: DbClient,
+  now = Date.now()
 ): Promise<FeaturedCandidate[]> => {
-  const kDaysAgo = new Date();
-  kDaysAgo.setDate(kDaysAgo.getDate() - DAYS_AGO);
+  const since = now - DAYS_AGO * 24 * 60 * 60 * 1000;
+  const rows = (await db.all(sql`
+    WITH recent AS (
+      SELECT ${visits.listingLabel} AS listingLabel, count(*) AS visitCount
+      FROM ${visits} INDEXED BY Visit_createdAt_listingLabel_idx
+      WHERE ${visits.createdAt} >= ${since}
+      GROUP BY ${visits.listingLabel}
+      ORDER BY visitCount DESC
+      LIMIT ${CANDIDATE_POOL_SIZE}
+    )
+    SELECT id, label, title, createdAt, updatedAt FROM (
+      SELECT l.id, l.label, l.title, l.createdAt, l.updatedAt,
+        r.visitCount AS visitCount, 0 AS filler
+      FROM recent r JOIN ${listings} l ON l.label = r.listingLabel
+      UNION ALL
+      SELECT * FROM (
+        SELECT id, label, title, createdAt, updatedAt, 0, 1
+        FROM ${listings}
+        WHERE label NOT IN (SELECT listingLabel FROM recent)
+        ORDER BY label
+        LIMIT ${CANDIDATE_POOL_SIZE}
+      )
+    )
+    ORDER BY filler, visitCount DESC, label
+    LIMIT ${CANDIDATE_POOL_SIZE}
+  `)) as CandidateRow[];
 
-  const recentVisits = db
-    .select({
-      listingLabel: visits.listingLabel,
-      visitCount: count().as("visitCount"),
-    })
-    .from(visits)
-    .where(gte(visits.createdAt, kDaysAgo))
-    .groupBy(visits.listingLabel)
-    .as("recentVisits");
-
-  const visitCount = sql<number>`coalesce(${recentVisits.visitCount}, 0)`;
-  return db
-    .select({
-      id: listings.id,
-      label: listings.label,
-      title: listings.title,
-      createdAt: listings.createdAt,
-      updatedAt: listings.updatedAt,
-    })
-    .from(listings)
-    .leftJoin(recentVisits, eq(recentVisits.listingLabel, listings.label))
-    .orderBy(desc(visitCount))
-    .limit(CANDIDATE_POOL_SIZE);
+  return rows.map((row) => ({
+    ...row,
+    createdAt: new Date(row.createdAt),
+    updatedAt: new Date(row.updatedAt),
+  }));
 };
 
 const loadFeaturedCandidates = async (

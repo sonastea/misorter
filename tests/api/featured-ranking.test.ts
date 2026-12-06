@@ -1,0 +1,106 @@
+import { Database } from "bun:sqlite";
+import { beforeEach, expect, test } from "bun:test";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { DbClient } from "../../src/db/client";
+import * as schema from "../../src/db/schema";
+
+// Runs the real ranking SQL against SQLite built from the D1 migrations, so
+// the query, its ordering and the INDEXED BY index name are checked against
+// the actual schema rather than a mock.
+const { queryFeaturedCandidates } =
+  await import("../../src/backend/router/listing");
+
+const migrationsDir = join(import.meta.dir, "../../migrations");
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = Date.UTC(2030, 0, 10);
+
+let sqlite: Database;
+let db: DbClient;
+
+const addList = (label: string, id?: number) =>
+  sqlite
+    .query(
+      "INSERT INTO Listing (id, label, title, createdAt, updatedAt) VALUES (?, ?, ?, 0, 0)"
+    )
+    .run(id ?? null, label, `Title ${label}`);
+const visit = (label: string, daysAgo: number, times = 1) => {
+  for (let i = 0; i < times; i++)
+    sqlite
+      .query("INSERT INTO Visit (listingLabel, createdAt) VALUES (?, ?)")
+      .run(label, NOW - daysAgo * DAY);
+};
+const rank = async () =>
+  (await queryFeaturedCandidates(db, NOW)).map(({ label }) => label);
+
+beforeEach(() => {
+  sqlite = new Database(":memory:");
+  for (const file of readdirSync(migrationsDir).sort())
+    if (file.endsWith(".sql"))
+      sqlite.exec(readFileSync(join(migrationsDir, file), "utf8"));
+  // The query only uses `db.all(sql)`, which bun-sqlite answers with the
+  // same row objects as D1.
+  db = drizzle({
+    client: sqlite,
+    relations: schema.relations,
+  }) as unknown as DbClient;
+});
+
+test("recently visited lists come first, most visits first, then by label", async () => {
+  for (const label of ["a", "b", "c", "d", "e"]) addList(label);
+  visit("d", 1, 3);
+  visit("b", 2, 1);
+  visit("e", 4, 1);
+
+  expect(await rank()).toEqual(["d", "b", "e", "a", "c"]);
+});
+
+test("visits older than five days do not count", async () => {
+  for (const label of ["a", "b", "c"]) addList(label);
+  visit("c", 6, 10);
+  visit("b", 1);
+
+  expect(await rank()).toEqual(["b", "a", "c"]);
+});
+
+test("the pool holds 40 distinct lists and fills unvisited ones in label order", async () => {
+  const labels = Array.from(
+    { length: 60 },
+    (_, i) => `L${String(i).padStart(2, "0")}`
+  );
+  labels.forEach((label, i) => addList(label, 1000 - i));
+  visit("L50", 0, 2);
+  visit("L07", 0, 1);
+
+  const ranked = await rank();
+  expect(ranked).toHaveLength(40);
+  expect(new Set(ranked).size).toBe(40);
+  expect(ranked.slice(0, 2)).toEqual(["L50", "L07"]);
+  // Filler skips the visited lists and keeps label order.
+  expect(ranked.slice(2, 5)).toEqual(["L00", "L01", "L02"]);
+  expect(ranked).not.toContain("L45");
+});
+
+test("rows come back with the cached candidate shape", async () => {
+  sqlite
+    .query(
+      "INSERT INTO Listing (id, label, title, createdAt, updatedAt) VALUES (7, 'x', 'Seven', ?, ?)"
+    )
+    .run(NOW - DAY, NOW);
+  visit("x", 0);
+
+  expect(await queryFeaturedCandidates(db, NOW)).toEqual([
+    {
+      id: 7,
+      label: "x",
+      title: "Seven",
+      createdAt: new Date(NOW - DAY),
+      updatedAt: new Date(NOW),
+    },
+  ]);
+});
+
+test("with no lists the pool is empty", async () => {
+  expect(await rank()).toEqual([]);
+});

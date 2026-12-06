@@ -92,10 +92,13 @@ Schema changes: edit `src/db/schema.ts`, run `bun run db:generate` (writes
 `db:migrate:*` scripts.
 
 KV starts empty and fills itself on reads. A Cron Trigger (`triggers` in
-`wrangler.jsonc`, every minute) also keeps the homepage's notice schedule and
-featured-list pool warm in KV (`src/server/refresh.ts`), so homepage requests
-normally skip D1. It deploys with `wrangler deploy`; test it locally with
-`wrangler dev --test-scheduled` and `curl "localhost:8787/__scheduled?cron=*+*+*+*+*"`.
+`wrangler.jsonc`, every 6 hours) re-ranks the featured-list pool into KV
+(`src/server/refresh.ts`), so homepage requests normally skip D1. Notices need
+no cron: the admin form writes them to KV on every change, and a request
+refills the cache on a miss (edits made directly in the database show within
+24 hours). The cron deploys with `wrangler deploy`; test it locally with
+`wrangler dev --test-scheduled` and
+`curl "localhost:8787/__scheduled?cron=0+*/6+*+*+*"`.
 
 **Recommended: D1 read replication.** Public reads (`listing.get`, featured
 list items, notices on a cache miss) go through the D1 Sessions API

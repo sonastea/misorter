@@ -1,36 +1,31 @@
 import {
   FEATURED_CANDIDATES_KEY,
+  FEATURED_CANDIDATES_TTL,
   queryFeaturedCandidates,
 } from "@/backend/router/listing";
-import { refreshNoticeSchedule } from "@/backend/router/notice";
 import { getDb } from "@/db/client";
-import { refreshCacheKey } from "@/utils/cache-refresh";
+import { storeRefreshed } from "@/utils/cache-refresh";
 
 /**
- * Cron-driven refresh of the KV entries the homepage reads, so visitors are
- * answered from KV and never wait on the D1 primary for them. The request
- * paths still fall back to D1 on a miss, so a stopped cron only costs speed.
+ * Cron-driven re-ranking of the featured-list pool (every 6 hours, see
+ * `triggers` in wrangler.jsonc), so homepage visitors read it from KV and
+ * never wait on the ranking query. The request path still re-ranks on a miss
+ * (for example right after a list is deleted), so a stopped cron only costs
+ * speed.
+ *
+ * Notices are not refreshed here: the admin form writes them to KV on every
+ * change, and requests fill the cache on a miss.
  */
-// The candidate ranking scans recent visits, so it runs less often than the
-// cron (every minute) that keeps notices as fresh as the banner's polling.
-const CANDIDATES_EVERY_MINUTES = 5;
-
 export const refreshEdgeCaches = async (scheduledTime: number) => {
-  const db = getDb();
-  const minute = Math.floor(scheduledTime / 60_000);
-  const tasks: Promise<void>[] = [refreshNoticeSchedule(db, scheduledTime)];
-  if (minute % CANDIDATES_EVERY_MINUTES === 0) {
-    tasks.push(
-      queryFeaturedCandidates(db).then((candidates) =>
-        refreshCacheKey(FEATURED_CANDIDATES_KEY, candidates, scheduledTime)
-      )
+  try {
+    const candidates = await queryFeaturedCandidates(getDb(), scheduledTime);
+    await storeRefreshed(
+      FEATURED_CANDIDATES_KEY,
+      candidates,
+      FEATURED_CANDIDATES_TTL,
+      scheduledTime
     );
-  }
-
-  const results = await Promise.allSettled(tasks);
-  for (const result of results) {
-    if (result.status === "rejected") {
-      console.error("Scheduled cache refresh failed:", result.reason);
-    }
+  } catch (e) {
+    console.error("Scheduled cache refresh failed:", e);
   }
 };
