@@ -88,6 +88,35 @@ test("the dashboard button opens the notice form and saves one notice", async ({
   });
 });
 
+test("new notices default to ending in a week, and presets set the end", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date(2030, 0, 1, 12, 0));
+  await api(page, null);
+  await page.goto("/admin/dashboard");
+  await page.getByRole("button", { name: "Site notice" }).click();
+  const dialog = page.getByRole("dialog", { name: "Site notice" });
+  const ends = dialog.getByLabel("Ends");
+
+  await expect(ends).toHaveValue("2030-01-08T12:00");
+
+  await dialog.getByRole("button", { name: "End 3 days from now" }).click();
+  await expect(ends).toHaveValue("2030-01-04T12:00");
+  await dialog.getByRole("button", { name: "End 12 hours from now" }).click();
+  await expect(ends).toHaveValue("2030-01-02T00:00");
+
+  // With a start time, presets count from the start instead.
+  await dialog.getByLabel("Starts").fill("2030-01-02T09:00");
+  await dialog
+    .getByRole("button", { name: "End 1 hour after the start" })
+    .click();
+  await expect(ends).toHaveValue("2030-01-02T10:00");
+  await dialog
+    .getByRole("button", { name: "End 1 day after the start" })
+    .click();
+  await expect(ends).toHaveValue("2030-01-03T09:00");
+});
+
 test("an existing notice loads into the form and can be removed after confirming", async ({
   page,
 }, testInfo) => {
@@ -99,6 +128,8 @@ test("an existing notice loads into the form and can be removed after confirming
   await expect(dialog.getByLabel("Message")).toHaveValue("Old notice");
   await expect(dialog.getByText("Live now, until removed.")).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Info" })).toBeChecked();
+  // A saved "until removed" notice keeps no end; the week default is for new ones.
+  await expect(dialog.getByLabel("Ends")).toHaveValue("");
   await page.screenshot({ path: testInfo.outputPath("notice-existing.png") });
 
   await dialog.getByRole("button", { name: "Remove" }).click();

@@ -2305,6 +2305,48 @@ html[data-theme="dark"] .adminNotice-type[data-hover] {
   gap: 0.75rem;
 }
 
+.adminNotice-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.adminNotice-preset {
+  min-width: 2.75rem;
+  min-height: 1.85rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.adminNotice-preset:hover:not(:disabled) {
+  background: var(--color-bg-secondary);
+}
+
+html[data-theme="dark"] .adminNotice-preset:hover:not(:disabled) {
+  background: var(--color-bg-tertiary);
+}
+
+.adminNotice-preset:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+@media (pointer: coarse) {
+  .adminNotice-preset {
+    min-height: 2.5rem;
+    flex: 1 1 0;
+  }
+}
+
 .adminNotice-error {
   margin: 0;
   color: var(--color-red-700, #b91c1c);
@@ -2424,6 +2466,7 @@ html[data-theme="dark"] .adminNotice-button--primary:hover:not(:disabled) {
 
 @media (prefers-reduced-motion: reduce) {
   .adminNotice-type,
+  .adminNotice-preset,
   .adminNotice-button {
     transition: none;
   }

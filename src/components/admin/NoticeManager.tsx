@@ -45,6 +45,17 @@ const toLocalInput = (date: Date | null) =>
 
 const fromLocalInput = (value: string) => (value ? new Date(value) : null);
 
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+/** New notices end after a week unless the admin changes it. */
+const DEFAULT_DURATION = 7 * DAY;
+const DURATION_PRESETS = [
+  { label: "1h", ms: HOUR, words: "1 hour" },
+  { label: "12h", ms: 12 * HOUR, words: "12 hours" },
+  { label: "1d", ms: DAY, words: "1 day" },
+  { label: "3d", ms: 3 * DAY, words: "3 days" },
+] as const;
+
 const formatWhen = (date: Date) =>
   date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
@@ -84,7 +95,9 @@ const NoticeForm = ({
     toLocalInput(notice?.isActive ?? null)
   );
   const [expiresAt, setExpiresAt] = useState(() =>
-    toLocalInput(notice?.expiresAt ?? null)
+    toLocalInput(
+      notice ? notice.expiresAt : new Date(Date.now() + DEFAULT_DURATION)
+    )
   );
   const [error, setError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -211,7 +224,32 @@ const NoticeForm = ({
             onChange={(e) => setExpiresAt(e.target.value)}
             disabled={isBusy}
           />
+          <div
+            className="adminNotice-presets"
+            role="group"
+            aria-label={startsAt ? "End after the start" : "End from now"}
+          >
+            {DURATION_PRESETS.map(({ label, ms, words }) => (
+              <Button
+                key={label}
+                type="button"
+                className="adminNotice-preset"
+                aria-label={`End ${words} ${startsAt ? "after the start" : "from now"}`}
+                disabled={isBusy}
+                onClick={() => {
+                  // Count from the start time when one is set, else from now.
+                  const base = fromLocalInput(startsAt) ?? new Date();
+                  setExpiresAt(toLocalInput(new Date(base.getTime() + ms)));
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
           <Description className="adminNotice-hint">
+            {startsAt
+              ? "Presets count from the start."
+              : "Presets count from now."}{" "}
             Empty keeps it up until removed.
           </Description>
         </Field>
