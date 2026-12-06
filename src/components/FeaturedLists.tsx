@@ -158,9 +158,9 @@ const FeaturedLists = ({
                     value={list.label}
                     className={({ checked }) => {
                       const baseClasses =
-                        "border border-dark-bg-secondary/25 hover:text-once-strong dark:hover:text-once relative justify-between mt-2 dark:bg-dark-bg-tertiary cursor-pointer rounded-lg px-5 py-4 shadow-md outline-offset-2 data-focus:outline-2 data-focus:outline-once-strong dark:data-focus:outline-once";
+                        "featuredLists-option border border-dark-bg-secondary/25 hover:text-once-strong dark:hover:text-once relative justify-between mt-2 dark:bg-dark-bg-tertiary cursor-pointer rounded-lg px-5 py-4 shadow-md outline-offset-2 data-focus:outline-2 data-focus:outline-once-strong dark:data-focus:outline-once";
                       const dynamicClasses = checked
-                        ? "text-once-strong dark:text-once ring-1 ring-once dark:ring-dark-primary"
+                        ? "text-once-strong dark:text-once ring-1 ring-once-strong dark:ring-once"
                         : "dark:text-dark-text-primary dark:bg-dark-bg-tertiary";
 
                       return `${baseClasses} ${dynamicClasses}`.trim();

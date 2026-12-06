@@ -128,9 +128,13 @@ const ItemRow = memo(function ItemRow({
         aria-label={`Remove item ${index + 1}`}
         onClick={(event) => {
           const row = event.currentTarget.closest("li");
-          (row?.nextElementSibling ?? row?.previousElementSibling)
-            ?.querySelector<HTMLElement>(".home-removeItem")
-            ?.focus();
+          const neighbour = (
+            row?.nextElementSibling ?? row?.previousElementSibling
+          )?.querySelector<HTMLElement>(".home-removeItem");
+          // Fall back to the add field when the last item goes.
+          (
+            neighbour ?? document.querySelector<HTMLElement>(".home-listInput")
+          )?.focus();
           onRemove(item.id);
         }}
       >

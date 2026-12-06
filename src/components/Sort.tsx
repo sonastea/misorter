@@ -588,6 +588,8 @@ const Results = ({
           className="sort-toggleResults"
           type="button"
           autoFocus
+          aria-expanded={showResults}
+          aria-controls="ResultsContainer"
           onClick={onToggleResults}
         >
           {showResults ? "Collapse results" : "Show results"}

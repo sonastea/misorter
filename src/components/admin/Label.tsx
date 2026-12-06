@@ -7,7 +7,12 @@ import type { TouchEvent } from "react";
 const stopTouch = (event: TouchEvent) => event.stopPropagation();
 
 const Label = ({ label }: { label: string }) => {
-  const { open: showTooltip, close, handlers } = useDelayedDisclosure(300);
+  const {
+    open: showTooltip,
+    close,
+    refocus,
+    handlers,
+  } = useDelayedDisclosure(300);
   const { anchorRef, panelRef } = useAnchoredPosition<HTMLSpanElement>(
     showTooltip,
     close
@@ -16,6 +21,7 @@ const Label = ({ label }: { label: string }) => {
   const handleCopy = async () => {
     await navigator.clipboard.writeText(label);
     close();
+    refocus(anchorRef.current);
   };
 
   return (

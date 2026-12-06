@@ -46,8 +46,9 @@ const ThemeToggle = () => {
       type="button"
       onClick={() => toggleTheme()}
       title={`Switch between light and dark mode (currently ${theme} mode)`}
+      aria-label={`Switch to ${theme === THEME_MODE.DARK ? "light" : "dark"} mode`}
     >
-      <span className="toggleIcon group-hover:bg-once-hover">
+      <span className="toggleIcon group-hover:bg-once-hover" aria-hidden="true">
         {theme === THEME_MODE.DARK ? <span>🌙</span> : <span>☀️</span>}
       </span>
     </button>

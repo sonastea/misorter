@@ -97,11 +97,13 @@ const CreatePollButton = ({
                 Options
                 <input
                   className="sort-pollInput"
+                  aria-label="Option 1"
                   value={newOption1}
                   onChange={(e) => setNewOption1(e.target.value)}
                 />
                 <input
                   className="sort-pollInput"
+                  aria-label="Option 2"
                   value={newOption2}
                   onChange={(e) => setNewOption2(e.target.value)}
                 />

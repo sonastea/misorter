@@ -438,7 +438,7 @@ html[data-theme="dark"] .adminDashboard-errorBanner {
 
 .adminDashboard-errorBannerDismiss:hover {
   background: rgba(205, 126, 129, 0.2);
-  color: var(--admin-error-accent);
+  color: var(--admin-error-text);
 }
 
 html[data-theme="dark"] .adminDashboard-errorBannerDismiss:hover {
@@ -624,7 +624,7 @@ html[data-theme="dark"] .adminDashboard-searchIcon {
 .adminDashboard-searchInput {
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
+  border: 1px solid var(--color-control-border);
   background: var(--color-bg-tertiary);
   color: var(--color-text-primary);
   border-radius: 0.7rem;
@@ -638,17 +638,13 @@ html[data-theme="dark"] .adminDashboard-searchIcon {
     box-shadow 0.15s ease;
 }
 
-html[data-theme="dark"] .adminDashboard-searchInput {
-  border-color: var(--color-bg-icon);
-}
-
 .adminDashboard-searchInput::placeholder {
   color: var(--color-text-secondary);
   opacity: 0.9;
 }
 
 .adminDashboard-searchInput:hover {
-  border-color: var(--color-bg-quaternary, var(--color-bg-tertiary));
+  border-color: var(--color-text-secondary);
 }
 
 .adminDashboard-shell .adminDashboard-searchInput:focus,
@@ -742,8 +738,6 @@ html[data-theme="dark"] .adminDashboard-searchClear:hover {
   }
 
   .adminDashboard-searchInput {
-    /* 16px avoids iOS focus zoom. */
-    font-size: max(1rem, 16px);
     min-height: var(--admin-hit);
   }
 
@@ -817,6 +811,10 @@ html[data-theme="dark"] .adminDashboard-filterChip--active {
   line-height: 1;
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+.adminDashboard-filterChip--active::before {
+  content: "✓ " / "";
 }
 
 .adminDashboard-filterChip--active .adminDashboard-filterChipCount {
@@ -1143,7 +1141,7 @@ html[data-theme="dark"] .adminDashboard-tableRow--selected:hover {
   width: 1rem;
   height: 1rem;
   margin: 0;
-  accent-color: var(--color-text-once);
+  accent-color: var(--color-accent-text);
   cursor: pointer;
 }
 
@@ -2096,5 +2094,12 @@ html[data-theme="dark"] .adminDashboard-activityLogItem:hover {
     min-width: 0;
     white-space: normal;
     text-align: center;
+  }
+}
+
+/* 16px avoids iOS focus zoom on any touch screen. */
+@media (pointer: coarse) {
+  .adminDashboard-searchInput {
+    font-size: max(1rem, 16px);
   }
 }

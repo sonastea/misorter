@@ -101,8 +101,7 @@
 .transfer-input {
   width: 100%;
   min-width: 0;
-  border: 1px solid
-    color-mix(in srgb, var(--color-text-primary) 30%, var(--color-bg-primary));
+  border: 1px solid var(--color-control-border);
   border-radius: 1.3rem;
   padding: 0.65rem 1rem;
   color: var(--color-text-primary);
@@ -134,7 +133,7 @@
   width: 1.125rem;
   height: 1.125rem;
   flex-shrink: 0;
-  accent-color: var(--color-text-once);
+  accent-color: var(--color-accent-text);
 }
 .transfer-check input:focus-visible {
   outline: 2px solid var(--color-accent-text);
@@ -220,8 +219,7 @@ html[data-theme="dark"] .transfer-status-error {
 .transfer-button {
   min-height: 2.75rem;
   padding: 0.6rem 0.9rem;
-  border: 1px solid
-    color-mix(in srgb, var(--color-text-primary) 30%, var(--color-bg-primary));
+  border: 1px solid var(--color-control-border);
   border-radius: 6px;
   color: var(--color-text-primary);
   background: var(--color-bg-secondary);
@@ -616,7 +614,7 @@ html[data-theme="dark"] .transfer-primary:hover:not(:disabled) {
   --color-once: #ff5fa2;
   --color-once-dark: #ff7fb5;
   --color-once-hover: #e65692;
-  --color-once-strong: #b34371;
+  --color-once-strong: #95365b;
 }
 
 /*
@@ -670,7 +668,7 @@ body {
   background: var(--color-bg-primary);
 
   --color-text-once: #ff5fa2;
-  --color-text-once-light: #b34371;
+  --color-text-once-light: #95365b;
   --color-text-once-light-hover: hsl(332 82% 92% / 1);
   --color-text-once-dark: #ff7fb5;
   --color-bg-once-dark-hover: #e65692;
@@ -694,6 +692,31 @@ body {
 
 button {
   font-family: "Merriweather Sans", sans-serif;
+}
+
+/* Zero-specificity defaults; component rules may refine them. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
+}
+
+::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+footer a {
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 a {
@@ -969,6 +992,12 @@ html[data-theme="dark"] [data-sonner-toaster] {
   color: var(--toast-icon-info);
 }
 
+html[data-theme] [data-sonner-toaster] [data-sonner-toast]:focus-visible,
+html[data-theme] [data-sonner-toaster] [data-close-button]:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
+}
+
 html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-close-button] {
   color: var(--color-text-primary);
   background: var(--color-bg-secondary);
@@ -985,6 +1014,7 @@ html[data-theme]
 
 html[data-theme="light"] {
   color-scheme: light;
+  --color-control-border: #6b6b6b;
   --color-accent-text: var(--color-once-strong);
   --color-text-primary: hsl(0, 0%, 5%);
   --color-text-secondary: hsl(0, 0%, 22%);
@@ -999,6 +1029,7 @@ html[data-theme="light"] {
 
 html[data-theme="dark"] {
   color-scheme: dark;
+  --color-control-border: #858585;
   --color-accent-text: var(--color-text-once);
   --color-text-primary: hsl(0, 0%, 95%);
   --color-text-secondary: hsl(0, 0%, 70%);
@@ -1782,15 +1813,13 @@ html[data-theme="dark"] .home-inputErrorMessage {
   content: "";
   position: absolute;
   inset: 0.75rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--color-control-border);
   border-radius: 0.65rem;
   pointer-events: none;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 
-.home-inputContainer:has(
+.home-inputContainer:not(:focus-within):has(
     .home-listInput:hover,
     .home-inputButton:hover
   )::after {
@@ -1798,8 +1827,8 @@ html[data-theme="dark"] .home-inputErrorMessage {
 }
 
 .home-inputContainer:focus-within::after {
-  border-color: var(--color-accent-text);
-  box-shadow: 0 0 0 1px var(--color-accent-text);
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
 }
 
 .home-listUtilities {
@@ -1957,8 +1986,8 @@ html[data-theme="light"] .home-listInput {
 }
 .home-item:has(.transfer-item-editor:focus-visible),
 html[data-theme="dark"] .home-item:has(.transfer-item-editor:focus-visible) {
-  border-color: var(--color-text-once);
-  box-shadow: inset 0 0 0 1px var(--color-text-once);
+  border-color: var(--color-accent-text);
+  box-shadow: inset 0 0 0 1px var(--color-accent-text);
 }
 @media (forced-colors: active) {
   .home-item:has(.transfer-item-editor:focus-visible) {
@@ -2075,7 +2104,7 @@ html[data-theme="dark"] .home-inputButton:hover {
 html[data-theme="dark"] .home-item {
   color: var(--color-text-primary);
   background: var(--color-bg-secondary);
-  border: 1px solid #202020;
+  border: 1px solid var(--color-control-border);
   border-radius: 1.3rem;
   box-shadow: var(--md-shadow-dp1);
 }
@@ -2083,7 +2112,7 @@ html[data-theme="dark"] .home-item {
 html[data-theme="dark"] .home-item:hover {
   color: var(--color-text-primary);
   background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-bg-tertiary);
+  border: 1px solid var(--color-text-secondary);
   border-radius: 1.3rem;
   box-shadow: var(--md-shadow-dp1);
 }
@@ -2159,9 +2188,12 @@ html[data-theme="dark"] .home-start:hover {
   color: #9146ff;
 }
 
-.sort-utility-twitch:hover:not(:disabled),
-html[data-theme="dark"] .sort-utility-twitch:hover:not(:disabled) {
+.sort-utility-twitch:hover:not(:disabled) {
   color: #7438cc;
+}
+
+html[data-theme="dark"] .sort-utility-twitch:hover:not(:disabled) {
+  color: #b98cff;
 }
 
 .sort-pollPanel {
@@ -2187,14 +2219,14 @@ html[data-theme="dark"] .sort-utility-twitch:hover:not(:disabled) {
 .sort-pollInput {
   font-size: 0.75rem;
   outline: transparent;
-  border: transparent;
+  border: 1px solid var(--color-control-border);
   border-radius: 0.15rem;
   background: var(--color-bg-primary);
   padding: 0.15rem;
 }
 
 .sort-pollInput:focus {
-  outline: 1px solid var(--color-accent-text);
+  outline: 2px solid var(--color-accent-text);
 }
 
 .sort-pollInput:disabled {
@@ -2462,9 +2494,7 @@ html[data-theme="dark"] .sort-leftField,
 html[data-theme="dark"] .sort-rightField,
 html[data-theme="dark"] .sort-both {
   background: var(--color-bg-secondary);
-  border: transparent;
-  border-style: solid;
-  border-width: 1px;
+  border: 1px solid var(--color-control-border);
   box-shadow: var(--md-shadow-dp1);
 }
 
@@ -2486,7 +2516,6 @@ html[data-theme="dark"] .sort-pollForm {
 
 html[data-theme="dark"] .sort-pollInput {
   color: var(--color-text-primary);
-  border: transparent;
   border-radius: 0.15rem;
   background: var(--color-bg-tertiary);
 }
@@ -2599,6 +2628,11 @@ html[data-theme="dark"] .sort-resultsTable td {
   flex-shrink: 0;
   color: inherit;
   opacity: 0.7;
+}
+
+.notice-banner-dismiss:focus-visible {
+  outline-color: currentColor;
+  opacity: 1;
 }
 
 .notice-banner-dismiss:hover {
@@ -2732,6 +2766,21 @@ html[data-theme="dark"] .notice-banner {
   background: var(--color-bg-tertiary);
 }
 
+.supportForm-typeButton-active::before,
+.featuredLists-option[data-checked]::after {
+  content: "✓ " / "";
+}
+
+.featuredLists-option[data-checked] {
+  padding-right: 2.5rem;
+}
+
+.featuredLists-option[data-checked]::after {
+  position: absolute;
+  top: 0.75rem;
+  right: 1rem;
+}
+
 .supportForm-typeButton-active {
   border-color: var(--color-accent-text);
   box-shadow: inset 0 0 0 1px var(--color-accent-text);
@@ -2800,7 +2849,7 @@ html[data-theme="dark"] .notice-banner {
 .supportForm-textarea,
 .supportForm-input {
   width: 100%;
-  border: 1px solid var(--color-bg-tertiary);
+  border: 1px solid var(--color-control-border);
   border-radius: 0.5rem;
   padding: 0.6rem 0.65rem;
   background: var(--color-bg-secondary);

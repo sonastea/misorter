@@ -96,7 +96,7 @@ test("support shell opens immediately, lazy-loads its fields and preserves draft
     .locator(".supportForm-panel")
     .evaluate((panel) => panel.clientHeight);
   expect(Math.abs(loadedHeight - loadingHeight)).toBeLessThanOrEqual(4);
-  await page.getByRole("tab", { name: "Feedback", exact: true }).click();
+  await page.getByRole("radio", { name: "Feedback", exact: true }).click();
   await page.getByLabel("Topic", { exact: true }).selectOption("Bug report");
   await page.getByLabel("Message", { exact: true }).fill("An unfinished draft");
   await page.getByLabel("Email (optional)").fill("person@example.com");
@@ -107,8 +107,8 @@ test("support shell opens immediately, lazy-loads its fields and preserves draft
   await trigger.click();
   await expect(dialog).toBeVisible();
   await expect(
-    page.getByRole("tab", { name: "Feedback", exact: true })
-  ).toHaveAttribute("aria-selected", "true");
+    page.getByRole("radio", { name: "Feedback", exact: true })
+  ).toBeChecked();
   await expect(page.getByLabel("Topic", { exact: true })).toHaveValue(
     "Bug report"
   );

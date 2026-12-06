@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { type SubmitEvent, useState } from "react";
-import { Button, Tab, TabGroup, TabList } from "@headlessui/react";
+import { Button, Radio, RadioGroup } from "@headlessui/react";
 import { toast } from "sonner";
 import { trpc } from "@/utils/trpc";
 
@@ -19,16 +19,6 @@ const messagePlaceholders: Record<SupportType, string> = {
 const submitLabels: Record<SupportType, string> = {
   help: "Send for Help",
   feedback: "Send for Feedback",
-};
-
-const tabIndexMap: Record<SupportType, number> = {
-  help: 0,
-  feedback: 1,
-};
-
-const indexToTabMap: Record<number, SupportType> = {
-  0: "help",
-  1: "feedback",
 };
 
 const SupportFormContent = ({ onClose }: { onClose: () => void }) => {
@@ -51,8 +41,7 @@ const SupportFormContent = ({ onClose }: { onClose: () => void }) => {
     },
   });
 
-  const handleTabChange = (index: number) => {
-    const nextType = indexToTabMap[index];
+  const handleTypeChange = (nextType: SupportType) => {
     setType(nextType);
     setTopic(topicOptions[nextType][0]);
   };
@@ -78,24 +67,24 @@ const SupportFormContent = ({ onClose }: { onClose: () => void }) => {
 
   return (
     <>
-      <TabGroup selectedIndex={tabIndexMap[type]} onChange={handleTabChange}>
-        <TabList className="supportForm-typeToggle">
-          <Tab
-            className={({ selected }) =>
-              `supportForm-typeButton ${selected ? "supportForm-typeButton-active" : ""}`
+      <RadioGroup
+        value={type}
+        onChange={handleTypeChange}
+        aria-label="Request type"
+        className="supportForm-typeToggle"
+      >
+        {(["help", "feedback"] as const).map((value) => (
+          <Radio
+            key={value}
+            value={value}
+            className={({ checked }) =>
+              `supportForm-typeButton ${checked ? "supportForm-typeButton-active" : ""}`
             }
           >
-            Help
-          </Tab>
-          <Tab
-            className={({ selected }) =>
-              `supportForm-typeButton ${selected ? "supportForm-typeButton-active" : ""}`
-            }
-          >
-            Feedback
-          </Tab>
-        </TabList>
-      </TabGroup>
+            {value === "help" ? "Help" : "Feedback"}
+          </Radio>
+        ))}
+      </RadioGroup>
 
       <form className="supportForm-form" onSubmit={onSubmit}>
         <label className="supportForm-label" htmlFor="support-topic">
