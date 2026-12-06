@@ -22,3 +22,19 @@ export const getDb = (): DbClient => {
 
   return database;
 };
+
+/**
+ * A client for public reads that may be served by the nearest D1 read replica
+ * (Sessions API) instead of the primary, which lives in one region. Within the
+ * returned client, reads are sequentially consistent; across clients they may
+ * lag the primary briefly. Without read replication enabled on the database,
+ * this behaves exactly like `getDb()`.
+ *
+ * Create one per request (sessions must not be shared across requests) and
+ * keep writes, admin views and anything that must read its own writes on
+ * `getDb()`.
+ */
+export const getReadDb = (): DbClient =>
+  drizzle(getBinding("DB").withSession("first-unconstrained"), {
+    relations: schema.relations,
+  });

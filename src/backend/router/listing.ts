@@ -1,5 +1,5 @@
 import { publicProcedure, protectedProcedure, router } from "@/backend/trpc";
-import { DbClient, getDb } from "@/db/client";
+import { DbClient, getDb, getReadDb } from "@/db/client";
 import { activityLogs, items, listings, visits } from "@/db/schema";
 import { getCache } from "@/utils/cache";
 import { TRPCError } from "@trpc/server";
@@ -71,8 +71,13 @@ type FeaturedList = FeaturedCandidate & {
 };
 
 // Colons never occur in list labels, so this cannot collide with a list key.
-const FEATURED_CANDIDATES_KEY = "featured:candidates";
+export const FEATURED_CANDIDATES_KEY = "featured:candidates";
 const FEATURED_CANDIDATES_TTL = 5 * 60; // seconds
+
+// A read replica that has not yet applied a delete can serve the deleted list
+// to a racing request, which then writes it back into KV. Deletes drop the
+// cache keys a second time once replicas have caught up.
+const REPLICA_LAG_GRACE_MS = 10_000;
 
 const CachedListSchema = v.object({
   label: v.string(),
@@ -125,9 +130,12 @@ const sample = <T>(source: T[], count: number): T[] => {
   return pool.slice(0, n);
 };
 
-const loadFeaturedCandidates = async (
-  db: DbClient,
-  ctx: { waitUntil: (promise: Promise<unknown>) => void }
+/**
+ * Ranks lists by recent visits. Runs on the primary: after a delete drops the
+ * cached pool, a lagging replica could otherwise rank the deleted list again.
+ */
+export const queryFeaturedCandidates = async (
+  db: DbClient
 ): Promise<FeaturedCandidate[]> => {
   const kDaysAgo = new Date();
   kDaysAgo.setDate(kDaysAgo.getDate() - DAYS_AGO);
@@ -143,7 +151,7 @@ const loadFeaturedCandidates = async (
     .as("recentVisits");
 
   const visitCount = sql<number>`coalesce(${recentVisits.visitCount}, 0)`;
-  const candidates = await db
+  return db
     .select({
       id: listings.id,
       label: listings.label,
@@ -155,6 +163,13 @@ const loadFeaturedCandidates = async (
     .leftJoin(recentVisits, eq(recentVisits.listingLabel, listings.label))
     .orderBy(desc(visitCount))
     .limit(CANDIDATE_POOL_SIZE);
+};
+
+const loadFeaturedCandidates = async (
+  db: DbClient,
+  ctx: { waitUntil: (promise: Promise<unknown>) => void }
+): Promise<FeaturedCandidate[]> => {
+  const candidates = await queryFeaturedCandidates(db);
 
   ctx.waitUntil(
     getCache()
@@ -168,12 +183,29 @@ const loadFeaturedCandidates = async (
 };
 
 /** Drop list caches and the featured pool, which may name these lists. */
-const invalidateListCaches = (labels: string[], context: string) =>
-  getCache()
-    .del(...labels, FEATURED_CANDIDATES_KEY)
-    .catch((e) => {
-      console.error(`Cache del error on ${context}:`, e);
-    });
+const invalidateListCaches = async (labels: string[], context: string) => {
+  const drop = () =>
+    getCache()
+      .del(...labels, FEATURED_CANDIDATES_KEY)
+      .catch((e) => {
+        console.error(`Cache del error on ${context}:`, e);
+      });
+  await drop();
+  await new Promise((resolve) => setTimeout(resolve, REPLICA_LAG_GRACE_MS));
+  await drop();
+};
+
+const findList = (db: DbClient, label: string) =>
+  db.query.listings.findFirst({
+    where: { label },
+    columns: { label: true, title: true },
+    with: {
+      items: {
+        columns: { value: true },
+        orderBy: { id: "asc" },
+      },
+    },
+  });
 
 const VisitSourceSchema = v.picklist(["URL", "FEATURED", "NEW"]);
 type VisitSource = v.InferInput<typeof VisitSourceSchema>;
@@ -231,22 +263,12 @@ export const listingRouter = router({
       }
 
       if (!list) {
-        const db = getDb();
-        const listing = await db.query.listings.findFirst({
-          where: {
-            label: input.label,
-          },
-          columns: {
-            label: true,
-            title: true,
-          },
-          with: {
-            items: {
-              columns: { value: true },
-              orderBy: { id: "asc" },
-            },
-          },
-        });
+        // A replica may briefly lag the primary. Misses are rare (bad links or
+        // a list created moments ago), so confirm one on the primary before
+        // reporting the list as missing.
+        const listing =
+          (await findList(getReadDb(), input.label)) ??
+          (await findList(getDb(), input.label));
 
         list = listing || null;
 
@@ -263,17 +285,15 @@ export const listingRouter = router({
     }),
   getFeatured: publicProcedure.query(async ({ ctx }) => {
     const cache = getCache();
-    // Lazily resolved: a warm cache answers without touching D1.
-    let db: DbClient | undefined;
-    const lazyDb = () => (db ??= getDb());
-
+    // A warm cache answers without touching D1. The cron in
+    // src/server/refresh.ts keeps the candidate pool warm.
     const candidates =
       parseCandidates(
         await cache.get(FEATURED_CANDIDATES_KEY).catch((e) => {
           console.error("Cache get error on featured candidates:", e);
           return null;
         })
-      ) ?? (await loadFeaturedCandidates(lazyDb(), ctx));
+      ) ?? (await loadFeaturedCandidates(getDb(), ctx));
 
     if (candidates.length === 0) return [];
 
@@ -297,7 +317,7 @@ export const listingRouter = router({
 
     const missing = labels.filter((label) => !listsByLabel.has(label));
     if (missing.length > 0) {
-      const rows = await lazyDb()
+      const rows = await getReadDb()
         .select({ value: items.value, listingLabel: items.listingLabel })
         .from(items)
         .where(inArray(items.listingLabel, missing))

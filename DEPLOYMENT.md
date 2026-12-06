@@ -91,7 +91,27 @@ Schema changes: edit `src/db/schema.ts`, run `bun run db:generate` (writes
 `drizzle/` and the Wrangler copy in `migrations/`), then apply with the
 `db:migrate:*` scripts.
 
-KV starts empty and fills itself on reads.
+KV starts empty and fills itself on reads. A Cron Trigger (`triggers` in
+`wrangler.jsonc`, every minute) also keeps the homepage's notice schedule and
+featured-list pool warm in KV (`src/server/refresh.ts`), so homepage requests
+normally skip D1. It deploys with `wrangler deploy`; test it locally with
+`wrangler dev --test-scheduled` and `curl "localhost:8787/__scheduled?cron=*+*+*+*+*"`.
+
+**Recommended: D1 read replication.** Public reads (`listing.get`, featured
+list items, notices on a cache miss) go through the D1 Sessions API
+(`getReadDb()` in `src/db/client.ts`), so with replication enabled they are
+served by the nearest replica instead of the single primary region. Without
+it they read the primary, as before. Enable it with:
+
+```bash
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/d1/database/<DATABASE_ID>" \
+  -H "Authorization: Bearer <API_TOKEN with D1 Edit>" \
+  -H "Content-Type: application/json" \
+  -d '{"read_replication": {"mode": "auto"}}'
+```
+
+Dashboard alternative: **Storage & Databases → D1 → misorter → Settings →
+Read replication → Enable**.
 
 **Optional: `bun run db:studio`** needs `CLOUDFLARE_ACCOUNT_ID`,
 `CLOUDFLARE_DATABASE_ID` and `CLOUDFLARE_D1_TOKEN` (API token with D1 Edit) in

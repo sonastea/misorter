@@ -41,7 +41,8 @@ const cacheDelete = mock(async (..._labels: string[]) => {});
 const cacheGetMany = mock(async (labels: string[]): Promise<unknown[]> =>
   labels.map(() => null)
 );
-mock.module("../../src/db/client", () => ({ getDb }));
+// Replica reads share the primary mock, so "never touched D1" covers both.
+mock.module("../../src/db/client", () => ({ getDb, getReadDb: getDb }));
 mock.module("../../src/utils/cache", () => ({
   getCache: () => ({
     get: cacheGet,
@@ -159,6 +160,20 @@ test("a malformed cached list is evicted and reloaded from D1", async () => {
   } finally {
     log.mockRestore();
   }
+});
+
+test("a list missing on a lagging replica is confirmed on the primary", async () => {
+  const fresh = {
+    label: "new",
+    title: "Just created",
+    items: [{ value: "A" }],
+  };
+  findFirst.mockImplementationOnce(async () => undefined);
+  storedList = fresh;
+  await expect(caller.get({ label: "new" })).resolves.toEqual(fresh);
+  expect(findFirst).toHaveBeenCalledTimes(2);
+  await Promise.all(background);
+  expect(cacheSet).toHaveBeenCalledWith("new", fresh, expect.any(Number));
 });
 
 test("warm featured caches answer without D1, keeping the top list first", async () => {

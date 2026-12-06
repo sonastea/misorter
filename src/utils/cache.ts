@@ -1,5 +1,8 @@
 import { getBinding } from "@/utils/bindings";
 
+/** KV metadata written by the scheduled refresh (src/server/refresh.ts). */
+export type CacheMetadata = { refreshedAt: number };
+
 /**
  * Thin wrapper over the Workers KV `CACHE` binding (replaces Upstash Redis).
  *
@@ -9,10 +12,19 @@ import { getBinding } from "@/utils/bindings";
  */
 export type Cache = {
   get: (key: string) => Promise<unknown>;
+  /** Reads a value with the metadata stored beside it, if any. */
+  getWithMetadata: (
+    key: string
+  ) => Promise<{ value: unknown; metadata: CacheMetadata | null }>;
   /** Reads up to 100 keys in one call, preserving key order. */
   getMany: (keys: string[]) => Promise<unknown[]>;
   /** KV rejects TTLs below 60 seconds. */
-  set: (key: string, value: unknown, ttlSeconds: number) => Promise<void>;
+  set: (
+    key: string,
+    value: unknown,
+    ttlSeconds: number,
+    metadata?: CacheMetadata
+  ) => Promise<void>;
   del: (...keys: string[]) => Promise<void>;
 };
 
@@ -28,14 +40,22 @@ export const getCache = (): Cache => {
     cacheBinding = kv;
     cache = {
       get: (key) => kv.get(key, "json"),
+      getWithMetadata: async (key) => {
+        const { value, metadata } = await kv.getWithMetadata<
+          unknown,
+          CacheMetadata
+        >(key, "json");
+        return { value, metadata };
+      },
       getMany: async (keys) => {
         if (keys.length === 0) return [];
         const found = await kv.get(keys, "json");
         return keys.map((key) => found.get(key) ?? null);
       },
-      set: (key, value, ttlSeconds) =>
+      set: (key, value, ttlSeconds, metadata) =>
         kv.put(key, JSON.stringify(value), {
           expirationTtl: Math.max(MIN_KV_TTL, ttlSeconds),
+          ...(metadata && { metadata }),
         }),
       del: async (...keys) => {
         await Promise.all(keys.map((key) => kv.delete(key)));

@@ -1,7 +1,9 @@
 import { createContext, WorkerContext } from "@/backend/context";
 import { Env, setBindings } from "@/utils/bindings";
+import { refreshEdgeCaches } from "@/server/refresh";
 import { appRouter } from "@router/_app";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import type { ScheduledController } from "@cloudflare/workers-types/index.ts";
 
 export type { Env };
 
@@ -28,5 +30,15 @@ export default {
       router: appRouter,
       createContext: (opts) => createContext(opts, ctx),
     });
+  },
+
+  // Cron Trigger (wrangler.jsonc `triggers`): keeps homepage data in KV.
+  async scheduled(
+    controller: ScheduledController,
+    env: Env,
+    ctx: WorkerContext
+  ): Promise<void> {
+    setBindings(env);
+    ctx.waitUntil(refreshEdgeCaches(controller.scheduledTime));
   },
 };
