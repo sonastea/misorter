@@ -1785,22 +1785,21 @@ html[data-theme="dark"] .home-inputErrorMessage {
   border: 1px solid transparent;
   border-radius: 0.65rem;
   pointer-events: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.home-inputContainer:has(.home-listInput:hover, .home-inputButton:hover)::after,
-.home-inputContainer:focus-within::after,
-.home-inputContainer:active::after {
+.home-inputContainer:has(
+    .home-listInput:hover,
+    .home-inputButton:hover
+  )::after {
   border-color: var(--color-text-secondary);
 }
 
-html[data-theme="dark"]
-  .home-inputContainer:has(
-    .home-listInput:hover,
-    .home-inputButton:hover
-  )::after,
-html[data-theme="dark"] .home-inputContainer:focus-within::after,
-html[data-theme="dark"] .home-inputContainer:active::after {
-  border-color: var(--color-text-primary);
+.home-inputContainer:focus-within::after {
+  border-color: var(--color-accent-text);
+  box-shadow: 0 0 0 1px var(--color-accent-text);
 }
 
 .home-listUtilities {
@@ -1925,7 +1924,7 @@ html[data-theme="light"] .home-listInput {
 }
 
 .home-inputButton:focus-visible {
-  outline: 2px solid var(--color-text-secondary);
+  outline: 2px solid currentColor;
   outline-offset: -3px;
 }
 
