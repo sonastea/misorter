@@ -1,0 +1,131 @@
+import { Database } from "bun:sqlite";
+import { beforeEach, expect, mock, test } from "bun:test";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as schema from "../../src/db/schema";
+
+// Runs the real listing router against SQLite built from the D1 migrations,
+// so ordering, filters and item grouping are checked on real query plans.
+// Only auth and KV are mocked.
+const migrationsDir = join(import.meta.dir, "../../migrations");
+let sqlite: Database;
+let db: ReturnType<typeof drizzle<typeof schema.relations>>;
+
+mock.module("../../src/db/client", () => ({
+  getDb: () => db,
+  getReadDb: () => db,
+}));
+mock.module("../../src/utils/cache", () => ({
+  getCache: () => ({
+    get: async () => null,
+    getMany: async (keys: string[]) => keys.map(() => null),
+    set: async () => {},
+    del: async () => {},
+  }),
+}));
+mock.module("../../src/backend/auth", () => ({
+  getVerifiedUser: async () => ({ id: "admin" }),
+}));
+
+const { listingRouter } = await import("../../src/backend/router/listing");
+const caller = listingRouter.createCaller({
+  req: new Request("http://localhost/trpc"),
+  resHeaders: new Headers(),
+  waitUntil: () => {},
+});
+
+const addList = (
+  id: number,
+  label: string,
+  title: string,
+  values: string[],
+  visitCount = 0
+) => {
+  sqlite
+    .query(
+      "INSERT INTO Listing (id, label, title, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)"
+    )
+    .run(id, label, title, id * 1000, id * 1000);
+  for (const value of values)
+    sqlite
+      .query("INSERT INTO Item (value, listingLabel) VALUES (?, ?)")
+      .run(value, label);
+  for (let i = 0; i < visitCount; i++)
+    sqlite.query("INSERT INTO Visit (listingLabel) VALUES (?)").run(label);
+};
+
+beforeEach(() => {
+  sqlite = new Database(":memory:");
+  for (const file of readdirSync(migrationsDir).sort())
+    if (file.endsWith(".sql"))
+      sqlite.exec(readFileSync(join(migrationsDir, file), "utf8"));
+  db = drizzle({ client: sqlite, relations: schema.relations });
+
+  addList(1, "alpha", "Oldest", ["a1", "a2"], 2);
+  addList(2, "bravo", "Empty one", []);
+  addList(3, "charlie", "Songs I love", ["c1"], 1);
+  // Interleave item ids across lists so per-list order is really tested.
+  sqlite
+    .query("INSERT INTO Item (value, listingLabel) VALUES ('a3', 'alpha')")
+    .run();
+  addList(4, "delta", "Newest", ["love song", "d2"]);
+});
+
+const labels = (result: { listings: { label: string }[] }) =>
+  result.listings.map(({ label }) => label);
+
+test("lists come newest first with items grouped per list in insertion order", async () => {
+  const result = await caller.getAllPaginated({ limit: 10 });
+  expect(labels(result)).toEqual(["delta", "charlie", "bravo", "alpha"]);
+  expect(result.totalCount).toBe(4);
+
+  const alpha = result.listings.find(({ label }) => label === "alpha")!;
+  expect(alpha.items.map(({ value }) => value)).toEqual(["a1", "a2", "a3"]);
+  expect(alpha.itemCount).toBe(3);
+  expect(alpha.visitCount).toBe(2);
+  expect(alpha.createdAt).toEqual(new Date(1000));
+  const bravo = result.listings.find(({ label }) => label === "bravo")!;
+  expect(bravo).toMatchObject({ items: [], itemCount: 0, visitCount: 0 });
+});
+
+test("offset pagination keeps the newest-first order across pages", async () => {
+  const first = await caller.getAllPaginated({ limit: 2, offset: 0 });
+  const second = await caller.getAllPaginated({ limit: 2, offset: 2 });
+  expect(labels(first)).toEqual(["delta", "charlie"]);
+  expect(labels(second)).toEqual(["bravo", "alpha"]);
+  expect(second.totalCount).toBe(4);
+});
+
+test("filters keep the order and count only matching lists", async () => {
+  const hasItems = await caller.getAllPaginated({ filter: "has-items" });
+  expect(labels(hasItems)).toEqual(["delta", "charlie", "alpha"]);
+  expect(hasItems.totalCount).toBe(3);
+
+  const empty = await caller.getAllPaginated({ filter: "empty" });
+  expect(labels(empty)).toEqual(["bravo"]);
+
+  const visited = await caller.getAllPaginated({ filter: "visited" });
+  expect(labels(visited)).toEqual(["charlie", "alpha"]);
+  expect(visited.totalCount).toBe(2);
+});
+
+test("search matches labels, titles and item values, newest first", async () => {
+  const love = await caller.getAllPaginated({ query: "love" });
+  expect(labels(love)).toEqual(["delta", "charlie"]);
+  expect(love.totalCount).toBe(2);
+
+  const byLabel = await caller.getAllPaginated({ query: "ALPH" });
+  expect(labels(byLabel)).toEqual(["alpha"]);
+});
+
+test("featured lists missing from KV load items per list in insertion order", async () => {
+  const featured = await caller.getFeatured();
+  const alpha = featured.find(({ label }) => label === "alpha");
+  expect(alpha?.items).toEqual([
+    { value: "a1" },
+    { value: "a2" },
+    { value: "a3" },
+  ]);
+  expect(featured[0].label).toBe("alpha"); // most visited first
+});

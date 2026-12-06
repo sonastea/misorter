@@ -342,11 +342,15 @@ export const listingRouter = router({
 
     const missing = labels.filter((label) => !listsByLabel.has(label));
     if (missing.length > 0) {
+      // Rows are grouped per list below, so (listingLabel, id) order is all
+      // that matters. It is also the index order of Item_listingLabel_idx, so
+      // SQLite skips sorting every fetched item by id (about half the rows
+      // read).
       const rows = await getReadDb()
         .select({ value: items.value, listingLabel: items.listingLabel })
         .from(items)
         .where(inArray(items.listingLabel, missing))
-        .orderBy(items.id);
+        .orderBy(items.listingLabel, items.id);
       for (const label of missing) {
         const candidate = selected.find((list) => list.label === label)!;
         const list = {
@@ -521,7 +525,11 @@ export const listingRouter = router({
           })
           .from(listings)
           .where(and(whereClause, filterClause))
-          .orderBy(desc(listings.createdAt))
+          // Newest first. Same order as createdAt DESC: both are assigned once
+          // at insert and never change (verified identical on production),
+          // but id is the primary key, so SQLite walks it and stops after the
+          // page instead of scanning and sorting every list.
+          .orderBy(desc(listings.id))
           .limit(input.limit)
           .offset(input.offset),
         db
@@ -543,7 +551,8 @@ export const listingRouter = router({
               })
               .from(items)
               .where(inArray(items.listingLabel, listingLabels))
-              .orderBy(items.id),
+              // Grouped per list below; index order avoids a full sort.
+              .orderBy(items.listingLabel, items.id),
             db
               .select({
                 listingLabel: visits.listingLabel,
