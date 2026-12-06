@@ -6,6 +6,8 @@ const actionLabels = {
   listing_delete_many: "Bulk delete",
   listing_create: "Created listing",
   listing_update: "Updated listing",
+  notice_update: "Saved notice",
+  notice_delete: "Removed notice",
 } as const;
 
 const getActionLabel = (action: string) => {

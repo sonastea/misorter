@@ -2080,6 +2080,355 @@ html[data-theme="dark"] .adminDashboard-activityLogItem:hover {
   }
 }
 
+/* --------------------------------------------------------- Notice editor */
+
+/*
+ * The header button lives in the shell; the dialog is portaled outside it, so
+ * the dialog uses global tokens rather than the shell's --admin-* variables.
+ */
+.adminDashboard-noticeButton {
+  min-height: 2.25rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--color-bg-tertiary);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+html[data-theme="dark"] .adminDashboard-noticeButton {
+  background: var(--color-bg-secondary);
+}
+
+.adminDashboard-noticeButton:hover {
+  background: var(--color-bg-tertiary);
+}
+
+@media (pointer: coarse) {
+  .adminDashboard-noticeButton {
+    min-height: var(--admin-hit);
+  }
+}
+
+.adminNotice-dialog {
+  position: relative;
+  z-index: 999;
+}
+
+.adminNotice-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--color-bg-primary) 40%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.adminNotice-container {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.adminNotice-panel {
+  width: 100%;
+  max-width: 32rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.5rem;
+  border: 1px solid var(--color-bg-quaternary, var(--color-bg-tertiary));
+  border-radius: 0.75rem;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  box-shadow: var(--md-shadow-dp1);
+}
+
+html[data-theme="dark"] .adminNotice-panel {
+  border-color: var(--color-bg-tertiary);
+  background: var(--color-bg-secondary);
+  box-shadow: var(--md-shadow-dp2);
+}
+
+.adminNotice-panel :is(button, input, textarea, [role="radio"]):focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.adminNotice-title {
+  margin: 0 0 1rem;
+  font-size: 1.1rem;
+}
+
+.adminNotice-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.adminNotice-status {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+html[data-theme="dark"] .adminNotice-status {
+  background: var(--color-bg-tertiary);
+}
+
+.adminNotice-statusDot {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--color-control-border);
+}
+
+.adminNotice-status--live {
+  color: var(--color-text-primary);
+}
+
+.adminNotice-status--live .adminNotice-statusDot {
+  background: #3f9f7c;
+}
+
+.adminNotice-status--scheduled .adminNotice-statusDot {
+  background: var(--color-text-once);
+}
+
+.adminNotice-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.adminNotice-label {
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.adminNotice-input,
+.adminNotice-textarea {
+  width: 100%;
+  border: 1px solid var(--color-control-border);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.65rem;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.9rem;
+  color-scheme: light dark;
+}
+
+html[data-theme="dark"] .adminNotice-input,
+html[data-theme="dark"] .adminNotice-textarea {
+  background: var(--color-bg-primary);
+}
+
+.adminNotice-textarea {
+  min-height: 5.5rem;
+  resize: vertical;
+}
+
+.adminNotice-hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.adminNotice-types {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.adminNotice-type {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.adminNotice-type[data-hover] {
+  background: var(--color-bg-secondary);
+}
+
+html[data-theme="dark"] .adminNotice-type[data-hover] {
+  background: var(--color-bg-tertiary);
+}
+
+.adminNotice-type[data-checked] {
+  border-color: var(--color-accent-text);
+  box-shadow: inset 0 0 0 1px var(--color-accent-text);
+}
+
+.adminNotice-type[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.adminNotice-swatch {
+  flex-shrink: 0;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+}
+
+.adminNotice-schedule {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.adminNotice-error {
+  margin: 0;
+  color: var(--color-red-700, #b91c1c);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+html[data-theme="dark"] .adminNotice-error {
+  color: var(--color-red-400, #f87171);
+}
+
+.adminNotice-loadError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.adminNotice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.adminNotice-button {
+  min-height: 2.25rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.adminNotice-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.adminNotice-button--primary {
+  background: var(--color-text-once);
+  border-color: var(--color-text-once);
+  color: var(--color-text-primary);
+}
+
+.adminNotice-button--primary:hover:not(:disabled) {
+  background: var(--color-once-hover);
+}
+
+html[data-theme="dark"] .adminNotice-button--primary {
+  /* Darker pink keeps the light label above 4.5:1, as in the shell CTA. */
+  background: var(--color-text-once-light);
+  border-color: var(--color-text-once-light);
+  color: #fff;
+}
+
+html[data-theme="dark"] .adminNotice-button--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text-once-light) 85%, black);
+}
+
+.adminNotice-button--secondary {
+  background: transparent;
+  border-color: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+}
+
+.adminNotice-button--secondary:hover:not(:disabled) {
+  background: var(--color-bg-tertiary);
+}
+
+.adminNotice-button--danger {
+  margin-right: auto;
+  background: var(--color-red-600, #dc2626);
+  border-color: var(--color-red-700, #b91c1c);
+  color: #fff;
+}
+
+.adminNotice-button--danger:hover:not(:disabled) {
+  background: var(--color-red-700, #b91c1c);
+}
+
+@media (max-width: 600px) {
+  .adminNotice-panel {
+    padding: 1.1rem;
+  }
+
+  .adminNotice-types {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .adminNotice-schedule {
+    grid-template-columns: 1fr;
+  }
+
+  .adminNotice-button {
+    flex: 1 1 auto;
+    min-height: var(--admin-hit, 2.75rem);
+  }
+}
+
+/* 16px avoids iOS focus zoom. */
+@media (pointer: coarse) {
+  .adminNotice-input,
+  .adminNotice-textarea {
+    font-size: max(1rem, 16px);
+  }
+
+  .adminNotice-type {
+    min-height: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adminNotice-type,
+  .adminNotice-button {
+    transition: none;
+  }
+}
+
 /* ------------------------------------------------- Narrow-width safety */
 
 /*
@@ -2090,6 +2439,7 @@ html[data-theme="dark"] .adminDashboard-activityLogItem:hover {
   .adminDashboard-filterChip,
   .adminDashboard-bulkActionBtn,
   .adminDashboard-signOut,
+  .adminDashboard-noticeButton,
   .adminDashboard-paginationButton {
     min-width: 0;
     white-space: normal;

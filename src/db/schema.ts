@@ -12,6 +12,8 @@ export const activityLogActions = [
   "listing_delete_many",
   "listing_create",
   "listing_update",
+  "notice_update",
+  "notice_delete",
 ] as const;
 export type ActivityLogAction = (typeof activityLogActions)[number];
 

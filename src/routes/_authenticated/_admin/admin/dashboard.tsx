@@ -16,6 +16,7 @@ import {
   AdminThemeToggle,
   ListingSkeleton,
   ListingTable,
+  NoticeManager,
   Pagination,
   SignOutButton,
 } from "@/components/admin";
@@ -335,6 +336,7 @@ function RouteComponent() {
       subtitle="Manage, search, & administer listings"
       actions={
         <>
+          <NoticeManager />
           <AdminThemeToggle />
           <SignOutButton
             isSigningOut={isSigningOut}
