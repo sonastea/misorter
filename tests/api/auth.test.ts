@@ -101,6 +101,10 @@ test("procedures batched into one request share one session check", async () => 
   expect([user?.id, id, again]).toEqual(["carol", "carol", "carol"]);
   expect(clients.length - count).toBe(1);
   expect(batch.resHeaders.getSetCookie()).toHaveLength(2);
+  // One Server-Timing entry for the one shared check.
+  expect(batch.resHeaders.get("Server-Timing")).toMatch(
+    /^auth;dur=\d+(\.\d)?;desc="session check"$/
+  );
 
   // A separate request is verified again, never served from another's result.
   await protectedRouter.createCaller(context("session=carol")).who();

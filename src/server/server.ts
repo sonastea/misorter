@@ -24,12 +24,23 @@ export default {
 
     setBindings(env);
 
-    return fetchRequestHandler({
+    const started = performance.now();
+    const response = await fetchRequestHandler({
       endpoint: "/trpc",
       req: request,
       router: appRouter,
       createContext: (opts) => createContext(opts, ctx),
     });
+    // Requests that checked a session already carry `auth`; add the total so
+    // the rest (database, serialization) is total minus auth. Public
+    // responses stay unchanged.
+    if (response.headers.has("Server-Timing")) {
+      response.headers.append(
+        "Server-Timing",
+        `total;dur=${(performance.now() - started).toFixed(1)}`
+      );
+    }
+    return response;
   },
 
   // Cron Trigger (wrangler.jsonc `triggers`): keeps homepage data in KV.

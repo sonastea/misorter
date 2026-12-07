@@ -25,7 +25,15 @@ export function getVerifiedUser(
 ): Promise<VerifiedUser> {
   let verified = verifiedByRequest.get(ctx.req);
   if (!verified) {
-    verified = verifyUser(ctx);
+    const started = performance.now();
+    verified = verifyUser(ctx).finally(() => {
+      // Exposed as Server-Timing so the cost of the session check is visible
+      // per request (DevTools → Network → Timing, or Workers logs).
+      ctx.resHeaders.append(
+        "Server-Timing",
+        `auth;dur=${(performance.now() - started).toFixed(1)};desc="session check"`
+      );
+    });
     verifiedByRequest.set(ctx.req, verified);
   }
   return verified;
