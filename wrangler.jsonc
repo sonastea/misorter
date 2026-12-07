@@ -41,7 +41,7 @@
   // Deploys are blocked while ACCESS_AUD is empty
   // (scripts/check-access-config.ts).
   "vars": {
-    "ACCESS_TEAM_DOMAIN": "https://discordhypebot.cloudflareaccess.com",
+    "ACCESS_TEAM_DOMAIN": "https://sonastea.cloudflareaccess.com",
     "ACCESS_AUD": "3ad1ed7cdb57c180362b464c95604cb083e2d714d3c848aa4797f4d6ac318330",
   },
   // Bindings are not inherited by environments or Previews, so each one
@@ -67,7 +67,7 @@
   "previews": {
     // Same Access application (it also covers *.preview.misorter.com/admin).
     "vars": {
-      "ACCESS_TEAM_DOMAIN": "https://discordhypebot.cloudflareaccess.com",
+      "ACCESS_TEAM_DOMAIN": "https://sonastea.cloudflareaccess.com",
       "ACCESS_AUD": "3ad1ed7cdb57c180362b464c95604cb083e2d714d3c848aa4797f4d6ac318330",
     },
     "d1_databases": [
