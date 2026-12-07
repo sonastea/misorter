@@ -11,6 +11,7 @@ import * as schema from "../../src/db/schema";
 const migrationsDir = join(import.meta.dir, "../../migrations");
 let sqlite: Database;
 let db: ReturnType<typeof drizzle<typeof schema.relations>>;
+const batches: number[] = [];
 
 mock.module("../../src/db/client", () => ({
   getDb: () => db,
@@ -67,6 +68,17 @@ beforeEach(() => {
     if (file.endsWith(".sql"))
       sqlite.exec(readFileSync(join(migrationsDir, file), "utf8"));
   db = drizzle({ client: sqlite, relations: schema.relations });
+  // Drizzle's Bun SQLite driver has no batch(); D1's runs the statements in
+  // order in one round trip, which this mirrors (minus the transaction).
+  batches.length = 0;
+  Object.assign(db, {
+    batch: async (queries: PromiseLike<unknown>[]) => {
+      batches.push(queries.length);
+      const results: unknown[] = [];
+      for (const query of queries) results.push(await query);
+      return results;
+    },
+  });
 
   addList(1, "alpha", "Oldest", ["a1", "a2"], 2);
   addList(2, "bravo", "Empty one", []);
@@ -115,6 +127,18 @@ test("filters keep the order and count only matching lists", async () => {
   const visited = await caller.getAllPaginated({ filter: "visited" });
   expect(labels(visited)).toEqual(["charlie", "alpha"]);
   expect(visited.totalCount).toBe(2);
+});
+
+test("browsing uses one batch; search fetches items in a second trip", async () => {
+  await caller.getAllPaginated({ filter: "has-items" });
+  expect(batches).toEqual([3]); // page, count and items together
+  batches.length = 0;
+  const love = await caller.getAllPaginated({ query: "love" });
+  expect(batches).toEqual([2]); // page and count; items follow separately
+  expect(love.listings[0].items.map(({ value }) => value)).toEqual([
+    "love song",
+    "d2",
+  ]);
 });
 
 test("search matches labels, titles and item values, newest first", async () => {

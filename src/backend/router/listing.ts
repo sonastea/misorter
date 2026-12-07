@@ -13,7 +13,9 @@ import {
   inArray,
   or,
   sql,
+  type SQLWrapper,
 } from "drizzle-orm";
+import type { SQLiteSelect } from "drizzle-orm/sqlite-core";
 import { customAlphabet } from "nanoid";
 import * as v from "valibot";
 import { CreateListSchema } from "@/utils/list-transfer/schema";
@@ -511,7 +513,18 @@ export const listingRouter = router({
           })()
         : undefined;
 
-      const [listingsResult, totalCountResult] = await Promise.all([
+      const where = and(whereClause, filterClause);
+      // Newest first. Same order as createdAt DESC: both are assigned once at
+      // insert and never change (verified identical on production), but id
+      // is the primary key, so SQLite walks it and stops after the page
+      // instead of scanning and sorting every list.
+      const pageOf = <T extends SQLiteSelect>(query: T) =>
+        query
+          .where(where)
+          .orderBy(desc(listings.id))
+          .limit(input.limit)
+          .offset(input.offset);
+      const pageQuery = pageOf(
         db
           .select({
             id: listings.id,
@@ -523,35 +536,48 @@ export const listingRouter = router({
             visitCount: listings.visitCount,
           })
           .from(listings)
-          .where(and(whereClause, filterClause))
-          // Newest first. Same order as createdAt DESC: both are assigned once
-          // at insert and never change (verified identical on production),
-          // but id is the primary key, so SQLite walks it and stops after the
-          // page instead of scanning and sorting every list.
-          .orderBy(desc(listings.id))
-          .limit(input.limit)
-          .offset(input.offset),
+          .$dynamic()
+      );
+      const countQuery = db
+        .select({ count: count() })
+        .from(listings)
+        .where(where);
+      const itemsQuery = (labels: string[] | SQLWrapper) =>
         db
-          .select({ count: count() })
-          .from(listings)
-          .where(and(whereClause, filterClause))
-          .then((result) => result[0]?.count ?? 0),
-      ]);
+          .select({
+            id: items.id,
+            value: items.value,
+            listingLabel: items.listingLabel,
+          })
+          .from(items)
+          .where(inArray(items.listingLabel, labels))
+          // Grouped per list below; index order avoids a full sort.
+          .orderBy(items.listingLabel, items.id);
 
-      const listingLabels = listingsResult.map((l) => l.label);
-
-      const allItems = listingLabels.length
-        ? await db
-            .select({
-              id: items.id,
-              value: items.value,
-              listingLabel: items.listingLabel,
-            })
-            .from(items)
-            .where(inArray(items.listingLabel, listingLabels))
-            // Grouped per list below; index order avoids a full sort.
-            .orderBy(items.listingLabel, items.id)
-        : [];
+      // One D1 round trip (a batch, read as one consistent snapshot) instead
+      // of two in a row. Items select the page's lists with a subquery, which
+      // re-reads the page (about 50 rows). A search page is expensive to
+      // repeat (it scans item values), so searches fetch items in a second
+      // trip using the labels the first one returned.
+      let listingsResult: Awaited<typeof pageQuery>;
+      let countResult: Awaited<typeof countQuery>;
+      let allItems: Awaited<ReturnType<typeof itemsQuery>>;
+      if (searchQuery) {
+        [listingsResult, countResult] = await db.batch([pageQuery, countQuery]);
+        allItems = listingsResult.length
+          ? await itemsQuery(listingsResult.map((l) => l.label))
+          : [];
+      } else {
+        const pageLabels = pageOf(
+          db.select({ label: listings.label }).from(listings).$dynamic()
+        );
+        [listingsResult, countResult, allItems] = await db.batch([
+          pageQuery,
+          countQuery,
+          itemsQuery(pageLabels),
+        ]);
+      }
+      const totalCountResult = countResult[0]?.count ?? 0;
 
       const itemsByLabel = allItems.reduce(
         (acc, item) => {
