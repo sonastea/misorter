@@ -87,6 +87,24 @@ test("concurrent verified sessions refresh only their own response cookies", asy
   }
 });
 
+test("procedures batched into one request share one session check", async () => {
+  // One HTTP request (one context), as tRPC's batch link sends them.
+  const batch = context("session=carol");
+  const count = clients.length;
+  const [user, id, again] = await Promise.all([
+    authRouter.createCaller(batch).getCurrentUser(),
+    protectedRouter.createCaller(batch).who(),
+    protectedRouter.createCaller(batch).who(),
+  ]);
+  expect([user?.id, id, again]).toEqual(["carol", "carol", "carol"]);
+  expect(clients.length - count).toBe(1);
+  expect(batch.resHeaders.getSetCookie()).toHaveLength(2);
+
+  // A separate request is verified again, never served from another's result.
+  await protectedRouter.createCaller(context("session=carol")).who();
+  expect(clients.length - count).toBe(2);
+});
+
 test("unexpected authentication faults propagate", async () => {
   await expect(
     authRouter.createCaller(context("session=fault")).getCurrentUser()

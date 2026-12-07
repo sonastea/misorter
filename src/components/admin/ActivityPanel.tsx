@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { trpc } from "@/utils/trpc";
+import { recentActivityQuery } from "@/utils/admin-queries";
 
 const actionLabels = {
   listing_delete: "Deleted listing",
@@ -53,9 +53,7 @@ const SKELETON_ROW_KEYS = [
 ];
 
 const ActivityPanel = () => {
-  const { data, isLoading, isError, refetch } = useQuery(
-    trpc.activity.getRecent.queryOptions({ limit: 10 })
-  );
+  const { data, isLoading, isError, refetch } = useQuery(recentActivityQuery());
 
   if (isLoading) {
     return (

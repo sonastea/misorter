@@ -9,9 +9,29 @@ import { readSupabaseConfig, type SupabaseConfig } from "@/utils/env";
 
 let config: SupabaseConfig | undefined;
 
-export async function getVerifiedUser(
+type VerifiedUser = Awaited<ReturnType<typeof verifyUser>>;
+
+// tRPC batches several procedures into one HTTP request, each of which checks
+// the session. Keyed by the request, every procedure in a batch shares one
+// Supabase getUser() call; entries are dropped with the request.
+const verifiedByRequest = new WeakMap<Request, Promise<VerifiedUser>>();
+
+/**
+ * Verifies the session with Supabase `auth.getUser()` (never trusting the
+ * cookie alone), at most once per HTTP request.
+ */
+export function getVerifiedUser(
   ctx: Pick<Context, "req" | "resHeaders">
-) {
+): Promise<VerifiedUser> {
+  let verified = verifiedByRequest.get(ctx.req);
+  if (!verified) {
+    verified = verifyUser(ctx);
+    verifiedByRequest.set(ctx.req, verified);
+  }
+  return verified;
+}
+
+async function verifyUser(ctx: Pick<Context, "req" | "resHeaders">) {
   const cookieHeader = ctx.req.headers.get("cookie") ?? "";
   if (!cookieHeader) return null;
   config ??= readSupabaseConfig(process.env);

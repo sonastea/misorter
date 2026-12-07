@@ -21,6 +21,12 @@ import {
   SignOutButton,
 } from "@/components/admin";
 import ConfirmModal from "@/components/ConfirmModal";
+import {
+  DASHBOARD_PAGE_SIZE,
+  dashboardListingsQuery,
+  recentActivityQuery,
+  type QuickFilter,
+} from "@/utils/admin-queries";
 
 function redirectToLogin(redirectPath: string): never {
   throw redirect({
@@ -30,8 +36,6 @@ function redirectToLogin(redirectPath: string): never {
     },
   });
 }
-
-type QuickFilter = "all" | "has-items" | "empty" | "visited";
 
 type DashboardSearch = {
   filter?: QuickFilter;
@@ -62,8 +66,18 @@ export const Route = createFileRoute("/_authenticated/_admin/admin/dashboard")({
     filter: normalizeQuickFilter(search.filter),
   }),
   ssr: true,
-  beforeLoad: async ({ context, location }) => {
-    const user = await context.queryClient
+  beforeLoad: async ({ context, location, search }) => {
+    const { queryClient } = context;
+    // Started in the same tick as the login check, so tRPC's batch link sends
+    // all three in one request and the server verifies the session once.
+    // Both are admin-only procedures: without a valid session they fail with
+    // 401 and the redirect below still applies.
+    void queryClient.prefetchQuery(
+      dashboardListingsQuery(0, undefined, search.filter)
+    );
+    void queryClient.prefetchQuery(recentActivityQuery());
+
+    const user = await queryClient
       .fetchQuery(trpc.auth.getCurrentUser.queryOptions())
       .catch((err) => console.error("Admin dashboard getCurrentUser: ", err));
 
@@ -79,7 +93,6 @@ export const Route = createFileRoute("/_authenticated/_admin/admin/dashboard")({
   component: RouteComponent,
 });
 
-const PAGE_SIZE = 50;
 const numberFormatter = new Intl.NumberFormat();
 
 function RouteComponent() {
@@ -122,12 +135,7 @@ function RouteComponent() {
 
   const activeQuickFilter = filter ?? "all";
   const { data, isLoading, isFetching, isError, refetch } = useQuery({
-    ...trpc.listing.getAllPaginated.queryOptions({
-      limit: PAGE_SIZE,
-      offset: page * PAGE_SIZE,
-      query: debouncedSearchTerm || undefined,
-      filter: activeQuickFilter === "all" ? undefined : activeQuickFilter,
-    }),
+    ...dashboardListingsQuery(page, debouncedSearchTerm, activeQuickFilter),
     placeholderData: (previousData) => previousData,
   });
 
@@ -304,7 +312,9 @@ function RouteComponent() {
     }
   };
 
-  const totalPages = data ? Math.ceil(data.totalCount / PAGE_SIZE) : 0;
+  const totalPages = data
+    ? Math.ceil(data.totalCount / DASHBOARD_PAGE_SIZE)
+    : 0;
   const kpiMetrics = useMemo(() => {
     const listings = filteredListings;
     const listingsOnPage = listings.length;
