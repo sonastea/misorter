@@ -1,8 +1,10 @@
 import { expect, mock, test } from "bun:test";
 import type { CookieToSet } from "../../src/utils/cookie-headers";
 
-process.env.SUPABASE_URL = "https://auth.example.test";
-process.env.SUPABASE_ANON_KEY = "test-key";
+// The names readSupabaseConfig() reads. Set here so the test never depends on
+// a local .env (CI builds have none).
+process.env.VITE_SUPABASE_URL = "https://auth.example.test";
+process.env.VITE_SUPABASE_KEY = "test-key";
 const clients: string[] = [];
 mock.module("@supabase/ssr", () => ({
   createServerClient: (

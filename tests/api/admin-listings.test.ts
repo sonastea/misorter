@@ -25,16 +25,30 @@ mock.module("../../src/utils/cache", () => ({
     del: async () => {},
   }),
 }));
-mock.module("../../src/backend/auth", () => ({
-  getVerifiedUser: async () => ({ id: "admin" }),
+// Fake only Supabase's client, not our auth module: the real session check
+// (getVerifiedUser) runs, and no module-wide fake can leak into other test
+// files. readSupabaseConfig() needs these to be set.
+process.env.VITE_SUPABASE_URL = "https://auth.example.test";
+process.env.VITE_SUPABASE_KEY = "test-key";
+mock.module("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    auth: {
+      getUser: async () => ({ data: { user: { id: "admin" } }, error: null }),
+    },
+  }),
 }));
 
 const { listingRouter } = await import("../../src/backend/router/listing");
-const caller = listingRouter.createCaller({
-  req: new Request("http://localhost/trpc"),
-  resHeaders: new Headers(),
-  waitUntil: () => {},
-});
+// A fresh request per call, as in production: the session check is cached
+// per request.
+const caller = () =>
+  listingRouter.createCaller({
+    req: new Request("http://localhost/trpc", {
+      headers: { cookie: "session=admin" },
+    }),
+    resHeaders: new Headers(),
+    waitUntil: () => {},
+  });
 
 const addList = (
   id: number,
@@ -95,7 +109,7 @@ const labels = (result: { listings: { label: string }[] }) =>
   result.listings.map(({ label }) => label);
 
 test("lists come newest first with items grouped per list in insertion order", async () => {
-  const result = await caller.getAllPaginated({ limit: 10 });
+  const result = await caller().getAllPaginated({ limit: 10 });
   expect(labels(result)).toEqual(["delta", "charlie", "bravo", "alpha"]);
   expect(result.totalCount).toBe(4);
 
@@ -109,31 +123,31 @@ test("lists come newest first with items grouped per list in insertion order", a
 });
 
 test("offset pagination keeps the newest-first order across pages", async () => {
-  const first = await caller.getAllPaginated({ limit: 2, offset: 0 });
-  const second = await caller.getAllPaginated({ limit: 2, offset: 2 });
+  const first = await caller().getAllPaginated({ limit: 2, offset: 0 });
+  const second = await caller().getAllPaginated({ limit: 2, offset: 2 });
   expect(labels(first)).toEqual(["delta", "charlie"]);
   expect(labels(second)).toEqual(["bravo", "alpha"]);
   expect(second.totalCount).toBe(4);
 });
 
 test("filters keep the order and count only matching lists", async () => {
-  const hasItems = await caller.getAllPaginated({ filter: "has-items" });
+  const hasItems = await caller().getAllPaginated({ filter: "has-items" });
   expect(labels(hasItems)).toEqual(["delta", "charlie", "alpha"]);
   expect(hasItems.totalCount).toBe(3);
 
-  const empty = await caller.getAllPaginated({ filter: "empty" });
+  const empty = await caller().getAllPaginated({ filter: "empty" });
   expect(labels(empty)).toEqual(["bravo"]);
 
-  const visited = await caller.getAllPaginated({ filter: "visited" });
+  const visited = await caller().getAllPaginated({ filter: "visited" });
   expect(labels(visited)).toEqual(["charlie", "alpha"]);
   expect(visited.totalCount).toBe(2);
 });
 
 test("browsing uses one batch; search fetches items in a second trip", async () => {
-  await caller.getAllPaginated({ filter: "has-items" });
+  await caller().getAllPaginated({ filter: "has-items" });
   expect(batches).toEqual([3]); // page, count and items together
   batches.length = 0;
-  const love = await caller.getAllPaginated({ query: "love" });
+  const love = await caller().getAllPaginated({ query: "love" });
   expect(batches).toEqual([2]); // page and count; items follow separately
   expect(love.listings[0].items.map(({ value }) => value)).toEqual([
     "love song",
@@ -142,16 +156,16 @@ test("browsing uses one batch; search fetches items in a second trip", async () 
 });
 
 test("search matches labels, titles and item values, newest first", async () => {
-  const love = await caller.getAllPaginated({ query: "love" });
+  const love = await caller().getAllPaginated({ query: "love" });
   expect(labels(love)).toEqual(["delta", "charlie"]);
   expect(love.totalCount).toBe(2);
 
-  const byLabel = await caller.getAllPaginated({ query: "ALPH" });
+  const byLabel = await caller().getAllPaginated({ query: "ALPH" });
   expect(labels(byLabel)).toEqual(["alpha"]);
 });
 
 test("featured lists missing from KV load items per list in insertion order", async () => {
-  const featured = await caller.getFeatured();
+  const featured = await caller().getFeatured();
   const alpha = featured.find(({ label }) => label === "alpha");
   expect(alpha?.items).toEqual([
     { value: "a1" },
