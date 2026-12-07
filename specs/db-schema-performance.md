@@ -1,6 +1,11 @@
 # Admin dashboard and database performance: everything measured
 
-Status: proposal. Nothing here is implemented except where marked _shipped_.
+Status: partly shipped (2026-12-07). Shipped: one request for the login check
+and data, one login check per request, one D1 batch per dashboard page, the
+`Listing` counters (option B), and automated migrations on deploy (section 5).
+Not done: `getClaims()`/verification cache (keeps `getUser()` per `AGENTS.md`),
+FTS search (would break `wrangler d1 export`), item previews, totals table,
+keyset pagination, merged search count.
 Written 2026-12-06/07, after the query-only changes in `perf/lighter-cron` and
 `perf/admin-queries`.
 
@@ -66,8 +71,8 @@ every baseline query. Production was only read, never changed.
 | List pages in `id` order                                          | Page 1: 1,822 → 50 rows; Has Items 2,733 → 100                        | <1 ms                       | _Shipped_ (`perf/admin-queries`)               |
 | Item lookups in index order                                       | 6,380 → 3,240 rows; 10.3 → 4.9 ms                                     | ~5 ms                       | _Shipped_                                      |
 | Featured ranking via the date index                               | 6,116 → 159 rows                                                      | Homepage cron only          | _Shipped_ (`perf/lighter-cron`)                |
-| Login check + data in one request, login checked once per request | —                                                                     | ~150–300 ms (est.)          | Recommended                                    |
-| Dashboard queries in one `db.batch`                               | 2 sequential D1 stages → 1                                            | ~60–70 ms (est.)            | Recommended                                    |
+| Login check + data in one request, login checked once per request | —                                                                     | ~150–300 ms (est.)          | _Shipped_                                      |
+| Dashboard queries in one `db.batch`                               | 2 sequential D1 stages → 1                                            | ~60–70 ms (est.)            | _Shipped_                                      |
 | Item previews (20 per list) + full items on expand/export         | 141.6 KB → 41.9 KB (36.3 → 11.8 KB gzipped); serialize 1.15 → 0.33 ms | ~1 ms server; less transfer | Optional; needs a UI change for expand and CSV |
 | Merge search page + count into one query                          | "love" 24,981 → 20,968 rows; no match 64,468 → 32,237                 | ~2–5 ms on search           | Optional                                       |
 | Keyset pagination                                                 | Page 18: 900 → 50 rows, same rows                                     | <1 ms                       | Not worth it: the UI jumps to page numbers     |
@@ -78,7 +83,7 @@ every baseline query. Production was only read, never changed.
 | Option                                            | Measured                                                                             | Dashboard effect          | Cost                                                                      | Verdict                                             |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------- |
 | A. FTS5 trigram search                            | Rare word 64,468 → 4 rows; "love" 24,981 → 3,079; "the" 18,935 → 9,540; same results | Search ~4–10 ms → ~0–2 ms | +1.8 MB (+65%), +32% writes per new list, **breaks `wrangler d1 export`** | Only if search matters and backups don't use export |
-| B. Item/visit counters on `Listing`               | Empty filter 1,822 → 1; counts ~2× fewer; visit query removed (264 → 0)              | ~1 ms                     | +16 KB, no extra writes                                                   | Best schema option, small gain                      |
+| B. Item/visit counters on `Listing`               | Empty filter 1,822 → 1; counts ~2× fewer; visit query removed (264 → 0)              | ~1 ms                     | +16 KB, no extra writes                                                   | _Shipped_ (Empty 3,645 → 4 rows)                    |
 | C. One-row totals table                           | `count(*)` 911 → 1                                                                   | <0.5 ms                   | 1 write per create/delete                                                 | Only at much larger scale                           |
 | D. Covering index `Item(listingLabel, id, value)` | 3,240 → 3,240 (no change)                                                            | None                      | +1.3 MB                                                                   | Rejected                                            |
 | E. Index on `Listing(createdAt)`                  | —                                                                                    | None                      | Index writes                                                              | Rejected: `id` order is equivalent (shipped)        |
@@ -219,13 +224,17 @@ search_fts`, paste the SQL in, then run
    deployed code keeps working against the new schema. That is what makes
    "migrate first, deploy second" safe.
 5. **Deploy the code** that reads the new columns or tables (push to
-   `master`). Workers Builds does not run migrations, and changes under
-   `migrations/*` alone don't trigger a build.
-6. **Roll back if needed:** for code, roll back the Worker version in the
-   dashboard (old code ignores the new columns). For data,
-   `wrangler d1 time-travel restore misorter --bookmark=<saved>` (this
-   overwrites the database in place), or a reverse migration (`DROP TRIGGER`,
-   `DROP TABLE ItemSearch`, `ALTER TABLE Listing DROP COLUMN itemCount`, ...).
+   `master`).
+
+**Now automated:** Workers Builds runs `bun run build:ci` (unit tests,
+including `tests/api/migrations.test.ts`, then the build) and
+`bun run deploy:ci` (log the Time Travel bookmark, apply pending migrations,
+deploy). Steps 3–5 happen on every push to `master`; see "Automated
+migrations on deploy" in `DEPLOYMENT.md`. Steps 1–2 and 6 stay manual. 6. **Roll back if needed:** for code, roll back the Worker version in the
+dashboard (old code ignores the new columns). For data,
+`wrangler d1 time-travel restore misorter --bookmark=<saved>` (this
+overwrites the database in place), or a reverse migration (`DROP TRIGGER`,
+`DROP TABLE ItemSearch`, `ALTER TABLE Listing DROP COLUMN itemCount`, ...).
 
 ### Migration files used in the rehearsal
 

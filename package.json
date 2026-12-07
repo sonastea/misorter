@@ -16,6 +16,8 @@
     "build:profile": "vite build --config scripts/profile.config.ts",
     "build:worker": "bun run build && wrangler deploy --dry-run",
     "deploy": "bun run build && wrangler deploy",
+    "build:ci": "bun test && bun run build",
+    "deploy:ci": "wrangler d1 time-travel info DB --env=\"\" && wrangler d1 migrations apply DB --remote --force --env=\"\" && wrangler deploy --env=\"\"",
     "deploy:preview": "bun run build && wrangler preview",
     "preview": "vite preview",
     "lint": "eslint .",

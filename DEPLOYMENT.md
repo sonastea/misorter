@@ -239,13 +239,50 @@ bun run build:worker
 
 **Workers Builds settings** (if the repo is connected):
 
-- **Build command**: `bun run build`
-- **Deploy command**: `npx wrangler deploy`
+- **Build command**: `bun run build:ci` (unit tests, then the Vite build)
+- **Deploy command**: `bun run deploy:ci`
 - **Preview command**: `npx wrangler preview`
 - **Preview Builds**: enabled for non-production branches
 
 Workers Builds names each Preview after its branch and comments the URL on
 GitHub pull requests.
+
+### Automated migrations on deploy
+
+A push to `master` runs, in order, stopping at the first failure:
+
+1. `bun test`: unit tests, including `tests/api/migrations.test.ts`, which
+   applies every migration in `migrations/` to a SQLite database with data
+   and checks the results. A failing test stops the build before anything
+   touches D1.
+2. `bun run build`
+3. `wrangler d1 time-travel info DB`: prints the current Time Travel
+   bookmark into the build log. That is the restore point from just before
+   the migration.
+4. `wrangler d1 migrations apply DB --remote --force`: applies pending
+   migrations (a no-op when there are none). A failing migration stops the
+   deploy, so the previous Worker version keeps serving.
+5. `wrangler deploy`
+
+Migrations run before the new code goes live, so write them to be
+backward-compatible with the version still serving: add columns with
+defaults or new tables first, and remove old ones in a later deploy.
+
+The build token needs D1 permissions (time travel, migrations) in addition to
+Workers deploy. Pushes that only change `migrations/` trigger a build (it is
+not in the build watch exclusions).
+
+**Restoring after a bad migration:** copy the bookmark from the build log,
+then
+
+```bash
+wrangler d1 time-travel restore misorter --bookmark=<bookmark from the log>
+```
+
+This overwrites the database in place (in-flight queries are cancelled), and
+prints a bookmark to undo the restore. Roll back the Worker version in the
+dashboard (Workers & Pages → `misorter` → Deployments) if the code also needs
+to go back.
 
 ---
 
