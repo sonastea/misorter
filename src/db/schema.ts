@@ -24,13 +24,31 @@ export type ActivityLogAction = (typeof activityLogActions)[number];
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 const now = sql`(cast(unixepoch('subsec') * 1000 as integer))`;
 
-export const listings = sqliteTable("Listing", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  label: text("label", { length: 16 }).unique().notNull(),
-  title: text("title", { length: 255 }).default("misorter").notNull(),
-  createdAt: timestamp("createdAt").default(now).notNull(),
-  updatedAt: timestamp("updatedAt").default(now).notNull(),
-});
+export const listings = sqliteTable(
+  "Listing",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    label: text("label", { length: 16 }).unique().notNull(),
+    title: text("title", { length: 255 }).default("misorter").notNull(),
+    createdAt: timestamp("createdAt").default(now).notNull(),
+    updatedAt: timestamp("updatedAt").default(now).notNull(),
+    /**
+     * Denormalized counts for the admin dashboard, so its filters and totals
+     * don't probe Item and Visit per list. Maintained inside writes that
+     * already happen: `listing.create` sets itemCount (items are only ever
+     * inserted with their list), and each visit's `updatedAt` UPDATE also
+     * bumps visitCount. Repair query: see DEPLOYMENT.md.
+     */
+    itemCount: integer("itemCount").default(0).notNull(),
+    visitCount: integer("visitCount").default(0).notNull(),
+  },
+  (table) => [
+    // Serves the Empty filter (page and count) without reading other lists.
+    index("Listing_empty_idx")
+      .on(table.id)
+      .where(sql`${table.itemCount} = 0`),
+  ]
+);
 
 export const items = sqliteTable(
   "Item",

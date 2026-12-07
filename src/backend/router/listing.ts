@@ -9,8 +9,8 @@ import {
   desc,
   eq,
   exists,
+  gt,
   inArray,
-  not,
   or,
   sql,
 } from "drizzle-orm";
@@ -245,7 +245,8 @@ const updateListingVisited = async (listingId: string, source: VisitSource) => {
     const [, visitResult] = await db.batch([
       db
         .update(listings)
-        .set({ updatedAt: date })
+        // The visit counter rides along in the write that already happens.
+        .set({ updatedAt: date, visitCount: sql`${listings.visitCount} + 1` })
         .where(eq(listings.label, listingId)),
       db
         .insert(visits)
@@ -399,6 +400,8 @@ export const listingRouter = router({
           .values({
             label: newLabel,
             title: input.title,
+            // Items are only ever inserted here, with their list.
+            itemCount: input.items.length,
           })
           .returning({ label: listings.label, title: listings.title }),
         ...itemChunks.map((rows) =>
@@ -474,20 +477,14 @@ export const listingRouter = router({
     )
     .query(async ({ input }) => {
       const db = getDb();
-      const hasItems = exists(
-        db.select().from(items).where(eq(items.listingLabel, listings.label))
-      );
+      // Stored counters (see the Listing schema) instead of probing Item and
+      // Visit per list. Empty is served by the partial Listing_empty_idx.
       const filterClause =
         input.filter &&
         {
-          "has-items": hasItems,
-          empty: not(hasItems),
-          visited: exists(
-            db
-              .select()
-              .from(visits)
-              .where(eq(visits.listingLabel, listings.label))
-          ),
+          "has-items": gt(listings.itemCount, 0),
+          empty: eq(listings.itemCount, 0),
+          visited: gt(listings.visitCount, 0),
         }[input.filter];
       const searchQuery = input.query?.trim() || undefined;
 
@@ -522,6 +519,8 @@ export const listingRouter = router({
             title: listings.title,
             createdAt: listings.createdAt,
             updatedAt: listings.updatedAt,
+            itemCount: listings.itemCount,
+            visitCount: listings.visitCount,
           })
           .from(listings)
           .where(and(whereClause, filterClause))
@@ -541,28 +540,18 @@ export const listingRouter = router({
 
       const listingLabels = listingsResult.map((l) => l.label);
 
-      const [allItems, visitCounts] = listingLabels.length
-        ? await Promise.all([
-            db
-              .select({
-                id: items.id,
-                value: items.value,
-                listingLabel: items.listingLabel,
-              })
-              .from(items)
-              .where(inArray(items.listingLabel, listingLabels))
-              // Grouped per list below; index order avoids a full sort.
-              .orderBy(items.listingLabel, items.id),
-            db
-              .select({
-                listingLabel: visits.listingLabel,
-                count: count(),
-              })
-              .from(visits)
-              .where(inArray(visits.listingLabel, listingLabels))
-              .groupBy(visits.listingLabel),
-          ])
-        : [[], []];
+      const allItems = listingLabels.length
+        ? await db
+            .select({
+              id: items.id,
+              value: items.value,
+              listingLabel: items.listingLabel,
+            })
+            .from(items)
+            .where(inArray(items.listingLabel, listingLabels))
+            // Grouped per list below; index order avoids a full sort.
+            .orderBy(items.listingLabel, items.id)
+        : [];
 
       const itemsByLabel = allItems.reduce(
         (acc, item) => {
@@ -573,20 +562,10 @@ export const listingRouter = router({
         {} as Record<string, { id: number; value: string }[]>
       );
 
-      const visitsByLabel = visitCounts.reduce(
-        (acc, visitCount) => {
-          acc[visitCount.listingLabel] = visitCount.count;
-          return acc;
-        },
-        {} as Record<string, number>
-      );
-
       return {
         listings: listingsResult.map((listing) => ({
           ...listing,
           items: itemsByLabel[listing.label] || [],
-          itemCount: itemsByLabel[listing.label]?.length || 0,
-          visitCount: visitsByLabel[listing.label] || 0,
         })),
         totalCount: totalCountResult,
       };

@@ -11,9 +11,12 @@ let insertFailure: Error | undefined;
 let storedList: List | undefined;
 let cacheWrite: Promise<void>;
 const background: Promise<unknown>[] = [];
-const insertListing = mock((row: { label: string; title: string }) => ({
-  returning: async () => [row],
-}));
+const insertListing = mock(
+  (row: { label: string; title: string; itemCount: number }) => ({
+    // Mirrors `.returning({ label, title })`.
+    returning: async () => [{ label: row.label, title: row.title }],
+  })
+);
 const insertItems = mock(
   (_rows: { listingLabel: string; value: string }[]) => ({
     returning: async () => {
@@ -110,6 +113,7 @@ test("creation preserves insertion values and orders returned rows under a fresh
   expect(insertListing).toHaveBeenCalledWith({
     label: first.label,
     title: "  Music 🎵  ",
+    itemCount: 3,
   });
   expect(insertItems).toHaveBeenCalledWith([
     { listingLabel: first.label, value: "Zulu" },

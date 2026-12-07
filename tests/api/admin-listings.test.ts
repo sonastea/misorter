@@ -42,17 +42,23 @@ const addList = (
   values: string[],
   visitCount = 0
 ) => {
+  // Counters are written the way the app writes them: itemCount with the
+  // list, visitCount with each visit.
   sqlite
     .query(
-      "INSERT INTO Listing (id, label, title, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)"
+      "INSERT INTO Listing (id, label, title, createdAt, updatedAt, itemCount) VALUES (?, ?, ?, ?, ?, ?)"
     )
-    .run(id, label, title, id * 1000, id * 1000);
+    .run(id, label, title, id * 1000, id * 1000, values.length);
   for (const value of values)
     sqlite
       .query("INSERT INTO Item (value, listingLabel) VALUES (?, ?)")
       .run(value, label);
-  for (let i = 0; i < visitCount; i++)
+  for (let i = 0; i < visitCount; i++) {
     sqlite.query("INSERT INTO Visit (listingLabel) VALUES (?)").run(label);
+    sqlite
+      .query("UPDATE Listing SET visitCount = visitCount + 1 WHERE label = ?")
+      .run(label);
+  }
 };
 
 beforeEach(() => {
@@ -69,6 +75,7 @@ beforeEach(() => {
   sqlite
     .query("INSERT INTO Item (value, listingLabel) VALUES ('a3', 'alpha')")
     .run();
+  sqlite.query("UPDATE Listing SET itemCount = 3 WHERE label = 'alpha'").run();
   addList(4, "delta", "Newest", ["love song", "d2"]);
 });
 

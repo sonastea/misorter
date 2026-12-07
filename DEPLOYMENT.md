@@ -91,6 +91,14 @@ Schema changes: edit `src/db/schema.ts`, run `bun run db:generate` (writes
 `drizzle/` and the Wrangler copy in `migrations/`), then apply with the
 `db:migrate:*` scripts.
 
+`Listing.itemCount` and `Listing.visitCount` are stored counters for the
+admin dashboard, kept current by `listing.create` and each visit. If rows are
+ever changed outside the app (for example manual SQL), recompute them:
+
+```bash
+wrangler d1 execute DB --remote --command "UPDATE Listing SET itemCount = (SELECT count(*) FROM Item WHERE Item.listingLabel = Listing.label), visitCount = (SELECT count(*) FROM Visit WHERE Visit.listingLabel = Listing.label)"
+```
+
 KV starts empty and fills itself on reads. A Cron Trigger (`triggers` in
 `wrangler.jsonc`, every 6 hours) re-ranks the featured-list pool into KV
 (`src/server/refresh.ts`), so homepage requests normally skip D1. Notices need
