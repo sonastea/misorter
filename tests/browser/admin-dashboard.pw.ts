@@ -50,10 +50,39 @@ test("the dashboard loads its login check and data in one request", async ({
   ]);
 });
 
-test("signed-out visitors are still sent to the login page", async ({
+test("without a session the dashboard offers sign-in and never loops", async ({
   page,
 }) => {
-  await api(page, false);
+  const requests = await api(page, false);
+  await page.goto("/admin/dashboard?filter=empty");
+  await expect(
+    page.getByRole("heading", { name: "Sign in required" })
+  ).toBeVisible();
+  // A full page load through Cloudflare Access, back to the same page.
+  await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+    "href",
+    "/admin/dashboard?filter=empty"
+  );
+  await expect(page).toHaveURL(/\/admin\/dashboard\?filter=empty$/);
+  expect(requests).toHaveLength(1); // no automatic retry or reload
+});
+
+test("old /login links lead into the admin area", async ({ page }) => {
+  await api(page, true);
+  await page.goto("/login?redirect=%2Fadmin%2Fdashboard%3Ffilter%3Dvisited");
+  await expect(page).toHaveURL(/\/admin\/dashboard\?filter=visited$/);
+  await page.goto("/login?redirect=https%3A%2F%2Fevil.example");
+  await expect(page).toHaveURL(/\/admin\/dashboard$/);
+});
+
+test("admin pages call the API under /admin/trpc", async ({ page }) => {
+  const paths: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.includes("/trpc/")) paths.push(pathname.split("/trpc/")[0]);
+  });
+  await api(page, true);
   await page.goto("/admin/dashboard");
-  await expect(page).toHaveURL(/\/login\?redirect=%2Fadmin%2Fdashboard/);
+  await expect(page.getByText("No listings yet")).toBeVisible();
+  expect(new Set(paths)).toEqual(new Set(["/admin"]));
 });

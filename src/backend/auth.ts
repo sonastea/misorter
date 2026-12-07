@@ -1,32 +1,54 @@
-import { createServerClient } from "@supabase/ssr";
 import type { Context } from "@/backend/context";
 import {
-  parseCookieHeader,
-  serializeSetCookie,
-  type CookieToSet,
-} from "@/utils/cookie-headers";
-import { readSupabaseConfig, type SupabaseConfig } from "@/utils/env";
+  createLocalJWKSet,
+  errors,
+  jwtVerify,
+  type JSONWebKeySet,
+  type JWTVerifyGetKey,
+} from "jose";
 
-let config: SupabaseConfig | undefined;
+/**
+ * Admin authentication with Cloudflare Access.
+ *
+ * Access sits in front of `/admin` (the dashboard and its API under
+ * `/admin/trpc`): unauthenticated visitors get Cloudflare's login page and
+ * never reach the Worker. Requests that pass carry a signed application token
+ * in the `Cf-Access-Jwt-Assertion` header, which is verified here, locally,
+ * against the team's public keys (fetched once, then cached). Every admin
+ * procedure checks it, so calling one through the public `/trpc` path (no
+ * token there) is rejected too.
+ *
+ * Configuration (wrangler.jsonc `vars`, not secrets):
+ * - ACCESS_TEAM_DOMAIN: https://<team>.cloudflareaccess.com
+ * - ACCESS_AUD: the Access application's Audience (AUD) tag
+ * Missing configuration fails closed: nobody is signed in.
+ *
+ * Local development (`bun dev`) is not behind Access. ACCESS_DEV_EMAIL, set
+ * only in the never-deployed `dev` environment, signs requests to localhost
+ * in as that address. It is ignored on any other host, and a test keeps it
+ * out of the deployed configuration.
+ */
+export type AdminUser = { id: string; email: string };
 
-type VerifiedUser = Awaited<ReturnType<typeof verifyUser>>;
+const KEYS_TTL_MS = 60 * 60 * 1000;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+let keyCache:
+  { teamDomain: string; fetchedAt: number; keys: JWTVerifyGetKey } | undefined;
 
 // tRPC batches several procedures into one HTTP request, each of which checks
 // the session. Keyed by the request, every procedure in a batch shares one
-// Supabase getUser() call; entries are dropped with the request.
-const verifiedByRequest = new WeakMap<Request, Promise<VerifiedUser>>();
+// check; entries are dropped with the request.
+const verifiedByRequest = new WeakMap<Request, Promise<AdminUser | null>>();
 
-/**
- * Verifies the session with Supabase `auth.getUser()` (never trusting the
- * cookie alone), at most once per HTTP request.
- */
+/** Verifies the Access token at most once per HTTP request. */
 export function getVerifiedUser(
   ctx: Pick<Context, "req" | "resHeaders">
-): Promise<VerifiedUser> {
+): Promise<AdminUser | null> {
   let verified = verifiedByRequest.get(ctx.req);
   if (!verified) {
     const started = performance.now();
-    verified = verifyUser(ctx).finally(() => {
+    verified = verifyUser(ctx.req).finally(() => {
       // Exposed as Server-Timing so the cost of the session check is visible
       // per request (DevTools → Network → Timing, or Workers logs).
       ctx.resHeaders.append(
@@ -39,110 +61,75 @@ export function getVerifiedUser(
   return verified;
 }
 
-async function verifyUser(ctx: Pick<Context, "req" | "resHeaders">) {
-  const cookieHeader = ctx.req.headers.get("cookie") ?? "";
-  if (!cookieHeader) return null;
-  config ??= readSupabaseConfig(process.env);
-  const supabase = createServerClient(config.url, config.anonKey, {
-    cookies: {
-      getAll: () => parseCookieHeader(cookieHeader),
-      setAll: (cookies: CookieToSet[]) => {
-        for (const cookie of cookies)
-          ctx.resHeaders.append("set-cookie", serializeSetCookie(cookie));
-      },
-    },
-  });
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+async function verifyUser(req: Request): Promise<AdminUser | null> {
+  const devEmail = process.env.ACCESS_DEV_EMAIL;
+  if (devEmail && LOCAL_HOSTS.has(new URL(req.url).hostname)) {
+    return { id: `dev:${devEmail}`, email: devEmail };
+  }
 
-  if (error || !user) {
-    // Cookies were sent but did not yield a user. Log why (names only, never
-    // cookie values or tokens) so auth failures are diagnosable in Workers logs.
-    const cookieNames = parseCookieHeader(cookieHeader)
-      .map(({ name }) => name)
-      .filter((name) => name.startsWith("sb-"));
-    if (cookieNames.length > 0) {
-      console.warn("getVerifiedUser: session cookie present but no user", {
-        cookieNames,
-        errorName: error?.name,
-        errorStatus: error?.status,
-        errorMessage: error?.message,
-        session: describeSessionCookie(parseCookieHeader(cookieHeader)),
-        // The cookie name the server client reads is derived from this host;
-        // it must match the browser's cookie name. The host is public.
-        supabaseHost: safeHostname(config.url),
-        expectedCookieName: `sb-${safeHostname(config.url)?.split(".")[0]}-auth-token`,
-        // Set when the Supabase client cleared or rotated the cookie.
-        setCookieNames: ctx.resHeaders
-          .getSetCookie()
-          .map((header) => header.slice(0, header.indexOf("="))),
-      });
-    }
+  const token = req.headers.get("cf-access-jwt-assertion");
+  if (!token) return null;
+
+  const teamDomain = process.env.ACCESS_TEAM_DOMAIN?.replace(/\/+$/, "");
+  const audience = process.env.ACCESS_AUD;
+  if (!teamDomain || !audience) {
+    console.error(
+      "Cloudflare Access is not configured: set ACCESS_TEAM_DOMAIN and ACCESS_AUD"
+    );
     return null;
   }
 
-  return user;
-}
-
-function safeHostname(url: string): string | undefined {
-  try {
-    return new URL(url.trim()).hostname;
-  } catch {
-    return undefined;
-  }
-}
-
-function decodeBase64Url(value: string): string {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
-  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
-  return new TextDecoder().decode(
-    Uint8Array.from(binary, (char) => char.charCodeAt(0))
-  );
-}
-
-/**
- * Describes the shape of the Supabase session cookie for diagnostics without
- * exposing secrets: lengths, field names, expiry and token issuer only. Never
- * returns cookie values, tokens or user identifiers.
- */
-function describeSessionCookie(cookies: { name: string; value: string }[]) {
-  const parts = cookies
-    .filter(({ name }) => /^sb-[^-]+-auth-token(\.\d+)?$/.test(name))
-    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
-  const raw = parts.map(({ value }) => value).join("");
-  const shape: Record<string, unknown> = {
-    chunks: parts.length,
-    length: raw.length,
-    base64Prefix: raw.startsWith("base64-"),
+  const verify = async (keys: JWTVerifyGetKey) => {
+    const { payload } = await jwtVerify(token, keys, {
+      issuer: teamDomain,
+      audience,
+      algorithms: ["RS256"],
+    });
+    return payload;
   };
 
   try {
-    const json = raw.startsWith("base64-")
-      ? decodeBase64Url(raw.slice("base64-".length))
-      : raw;
-    const session = JSON.parse(json) as Record<string, unknown>;
-    shape.fields = Object.keys(session);
-    if (typeof session.expires_at === "number") {
-      shape.expiresInSeconds =
-        session.expires_at - Math.floor(Date.now() / 1000);
+    let payload;
+    try {
+      payload = await verify(await signingKeys(teamDomain));
+    } catch (error) {
+      // Access rotates its signing key every 6 weeks: a token signed with a
+      // key newer than the cache triggers one refetch.
+      if (!(error instanceof errors.JWKSNoMatchingKey)) throw error;
+      payload = await verify(await signingKeys(teamDomain, true));
     }
-    if (typeof session.access_token === "string") {
-      const payload = JSON.parse(
-        decodeBase64Url(session.access_token.split(".")[1] ?? "")
-      ) as Record<string, unknown>;
-      shape.tokenIssuer = payload.iss;
-      shape.tokenHasSessionId = typeof payload.session_id === "string";
-      if (typeof payload.exp === "number") {
-        shape.tokenExpiresInSeconds =
-          payload.exp - Math.floor(Date.now() / 1000);
-      }
+    if (typeof payload.email !== "string" || typeof payload.sub !== "string") {
+      return null;
     }
-  } catch (parseError) {
-    shape.parseError =
-      parseError instanceof Error ? parseError.name : "unknown";
+    return { id: payload.sub, email: payload.email };
+  } catch (error) {
+    if (error instanceof errors.JOSEError) {
+      // An invalid, expired or foreign token. Log the reason, never the token.
+      console.warn("Rejected Cloudflare Access token:", error.code);
+      return null;
+    }
+    // Anything else (for example the key fetch failing) is a fault, not a
+    // signed-out user.
+    throw error;
   }
+}
 
-  return shape;
+async function signingKeys(
+  teamDomain: string,
+  refresh = false
+): Promise<JWTVerifyGetKey> {
+  if (
+    !refresh &&
+    keyCache?.teamDomain === teamDomain &&
+    Date.now() - keyCache.fetchedAt < KEYS_TTL_MS
+  ) {
+    return keyCache.keys;
+  }
+  const response = await fetch(`${teamDomain}/cdn-cgi/access/certs`);
+  if (!response.ok) {
+    throw new Error(`Fetching Access signing keys failed: ${response.status}`);
+  }
+  const keys = createLocalJWKSet((await response.json()) as JSONWebKeySet);
+  keyCache = { teamDomain, fetchedAt: Date.now(), keys };
+  return keys;
 }

@@ -1,118 +1,195 @@
-import { expect, mock, test } from "bun:test";
-import type { CookieToSet } from "../../src/utils/cookie-headers";
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import {
+  exportJWK,
+  generateKeyPair,
+  SignJWT,
+  type CryptoKey,
+  type JWK,
+} from "jose";
 
-// The names readSupabaseConfig() reads. Set here so the test never depends on
-// a local .env (CI builds have none).
-process.env.VITE_SUPABASE_URL = "https://auth.example.test";
-process.env.VITE_SUPABASE_KEY = "test-key";
-const clients: string[] = [];
-mock.module("@supabase/ssr", () => ({
-  createServerClient: (
-    _url: string,
-    _key: string,
-    options: {
-      cookies: {
-        getAll: () => { name: string; value: string }[];
-        setAll: (cookies: CookieToSet[]) => void;
-      };
-    }
-  ) => {
-    const id = options.cookies
-      .getAll()
-      .find((cookie) => cookie.name === "session")?.value;
-    clients.push(id ?? "");
-    return {
-      auth: {
-        getUser: async () => {
-          await Promise.resolve();
-          if (id === "fault") throw new Error("Auth transport failed");
-          options.cookies.setAll([
-            {
-              name: "session",
-              value: `${id}-refreshed`,
-              options: { httpOnly: true, path: "/" },
-            },
-            { name: "rotation", value: id ?? "", options: { secure: true } },
-          ]);
-          return {
-            data: { user: id && id !== "invalid" ? { id } : null },
-            error: id === "invalid" ? new Error("Invalid session") : null,
-          };
-        },
-      },
-    };
-  },
-}));
+// Real RS256 tokens signed with test keys; only Cloudflare's key endpoint is
+// faked. Each test gets its own team domain, so the module's key cache never
+// carries over between tests.
+type KeyPair = { privateKey: CryptoKey; jwk: JWK };
+const makeKey = async (kid: string): Promise<KeyPair> => {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  return {
+    privateKey,
+    jwk: { ...(await exportJWK(publicKey)), kid, alg: "RS256" },
+  };
+};
+const current = await makeKey("current");
+const rotated = await makeKey("rotated");
+const stranger = await makeKey("current"); // same kid, different key
+
+let published: JWK[] = [];
+let certFetches = 0;
+let certStatus = 200;
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (!url.endsWith("/cdn-cgi/access/certs"))
+    throw new Error(`Unexpected fetch ${url}`);
+  certFetches++;
+  return new Response(JSON.stringify({ keys: published }), {
+    status: certStatus,
+  });
+}) as typeof fetch;
+afterAll(() => {
+  globalThis.fetch = realFetch;
+});
+
+const AUD = "test-aud";
+let team = "";
+let teamCount = 0;
+beforeEach(() => {
+  team = `https://team${++teamCount}.cloudflareaccess.com`;
+  process.env.ACCESS_TEAM_DOMAIN = team;
+  process.env.ACCESS_AUD = AUD;
+  delete process.env.ACCESS_DEV_EMAIL;
+  published = [current.jwk];
+  certFetches = 0;
+  certStatus = 200;
+});
+
 const { authRouter } = await import("../../src/backend/router/auth");
 const { router, protectedProcedure } = await import("../../src/backend/trpc");
 const protectedRouter = router({
-  who: protectedProcedure.query(({ ctx }) => ctx.user.id),
+  who: protectedProcedure.query(({ ctx }) => ctx.user.email),
 });
-const context = (cookie = "") => ({
-  req: new Request("https://app.example.test/trpc", { headers: { cookie } }),
-  resHeaders: new Headers({ "x-request": cookie }),
+
+const sign = (
+  key: KeyPair = current,
+  claims: {
+    iss?: string;
+    aud?: string;
+    exp?: number | string;
+    email?: string;
+  } = {}
+) =>
+  new SignJWT({ email: claims.email ?? "admin@example.com" })
+    .setProtectedHeader({ alg: "RS256", kid: key.jwk.kid })
+    .setSubject("user-1")
+    .setIssuer(claims.iss ?? team)
+    .setAudience(claims.aud ?? AUD)
+    .setIssuedAt()
+    .setExpirationTime(claims.exp ?? "1h")
+    .sign(key.privateKey);
+
+const context = (token?: string, url = "https://misorter.com/admin/trpc") => ({
+  req: new Request(url, {
+    headers: token ? { "cf-access-jwt-assertion": token } : {},
+  }),
+  resHeaders: new Headers(),
   waitUntil: () => {},
 });
+const currentUser = (ctx: ReturnType<typeof context>) =>
+  authRouter.createCaller(ctx).getCurrentUser();
+const who = (ctx: ReturnType<typeof context>) =>
+  protectedRouter.createCaller(ctx).who();
 
-test("missing and invalid sessions stay unauthenticated in public and protected procedures", async () => {
-  const count = clients.length;
-  expect(await authRouter.createCaller(context()).getCurrentUser()).toBeNull();
-  expect(clients.length).toBe(count);
-  for (const cookie of ["", "session=invalid", "unrelated=value"]) {
-    expect(
-      await authRouter.createCaller(context(cookie)).getCurrentUser()
-    ).toBeNull();
-    await expect(
-      protectedRouter.createCaller(context(cookie)).who()
-    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+test("a valid Access token signs the admin in", async () => {
+  const token = await sign();
+  expect(await currentUser(context(token))).toEqual({
+    id: "user-1",
+    email: "admin@example.com",
+  });
+  expect(await who(context(token))).toBe("admin@example.com");
+});
+
+test("requests without a token are signed out and never fetch keys", async () => {
+  expect(await currentUser(context())).toBeNull();
+  await expect(who(context())).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  expect(certFetches).toBe(0);
+});
+
+test("forged, foreign and expired tokens are rejected", async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const forged = await sign(stranger); // right kid, wrong key
+    const otherApp = await sign(current, { aud: "another-app" });
+    const otherTeam = await sign(current, {
+      iss: "https://evil.cloudflareaccess.com",
+    });
+    const expired = await sign(current, {
+      exp: Math.floor(Date.now() / 1000) - 60,
+    });
+    const header = btoa(JSON.stringify({ alg: "none" })).replace(/=+$/, "");
+    const payload = btoa(
+      JSON.stringify({ sub: "x", email: "x@example.com", iss: team, aud: AUD })
+    ).replace(/=+$/, "");
+    const unsigned = `${header}.${payload}.`;
+    for (const token of [
+      forged,
+      otherApp,
+      otherTeam,
+      expired,
+      unsigned,
+      "junk",
+    ]) {
+      expect(await currentUser(context(token))).toBeNull();
+      await expect(who(context(token))).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+      });
+    }
+  } finally {
+    console.warn = warn;
   }
 });
 
-test("concurrent verified sessions refresh only their own response cookies", async () => {
-  const alice = context("session=alice");
-  const bob = context("session=bob");
-  const [user, id] = await Promise.all([
-    authRouter.createCaller(alice).getCurrentUser(),
-    protectedRouter.createCaller(bob).who(),
-  ]);
-  expect(user?.id).toBe("alice");
-  expect(id).toBe("bob");
-  for (const [ctx, name] of [
-    [alice, "alice"],
-    [bob, "bob"],
-  ] as const) {
-    expect(ctx.resHeaders.get("x-request")).toBe(`session=${name}`);
-    expect(ctx.resHeaders.getSetCookie()).toEqual([
-      `session=${name}-refreshed; Path=/; HttpOnly`,
-      `rotation=${name}; Path=/; Secure`,
-    ]);
+test("missing Access configuration fails closed", async () => {
+  const token = await sign();
+  delete process.env.ACCESS_AUD;
+  const error = console.error;
+  console.error = () => {};
+  try {
+    expect(await currentUser(context(token))).toBeNull();
+  } finally {
+    console.error = error;
   }
 });
 
-test("procedures batched into one request share one session check", async () => {
-  // One HTTP request (one context), as tRPC's batch link sends them.
-  const batch = context("session=carol");
-  const count = clients.length;
-  const [user, id, again] = await Promise.all([
-    authRouter.createCaller(batch).getCurrentUser(),
-    protectedRouter.createCaller(batch).who(),
-    protectedRouter.createCaller(batch).who(),
+test("a batched request checks once; keys are cached across requests", async () => {
+  const token = await sign();
+  const batch = context(token);
+  const results = await Promise.all([
+    currentUser(batch),
+    who(batch),
+    who(batch),
   ]);
-  expect([user?.id, id, again]).toEqual(["carol", "carol", "carol"]);
-  expect(clients.length - count).toBe(1);
-  expect(batch.resHeaders.getSetCookie()).toHaveLength(2);
-  // One Server-Timing entry for the one shared check.
+  expect(results[1]).toBe("admin@example.com");
   expect(batch.resHeaders.get("Server-Timing")).toMatch(
     /^auth;dur=\d+(\.\d)?;desc="session check"$/
   );
-
-  // A separate request is verified again, never served from another's result.
-  await protectedRouter.createCaller(context("session=carol")).who();
-  expect(clients.length - count).toBe(2);
+  await who(context(token));
+  expect(certFetches).toBe(1);
 });
 
-test("unexpected authentication faults propagate", async () => {
+test("a token signed with a rotated key refetches the keys once", async () => {
+  await who(context(await sign())); // caches [current]
+  published = [rotated.jwk, current.jwk];
+  expect(await who(context(await sign(rotated)))).toBe("admin@example.com");
+  expect(certFetches).toBe(2);
+});
+
+test("failing to fetch the signing keys is a fault, not a sign-out", async () => {
+  certStatus = 503;
+  await expect(currentUser(context(await sign()))).rejects.toMatchObject({
+    code: "INTERNAL_SERVER_ERROR",
+  });
+});
+
+test("the dev sign-in only applies to localhost", async () => {
+  process.env.ACCESS_DEV_EMAIL = "dev@localhost";
+  expect(
+    await who(context(undefined, "http://127.0.0.1:8787/admin/trpc"))
+  ).toBe("dev@localhost");
+  expect(await who(context(undefined, "http://localhost:8787/trpc"))).toBe(
+    "dev@localhost"
+  );
+  // Any other host ignores it.
   await expect(
-    authRouter.createCaller(context("session=fault")).getCurrentUser()
-  ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    who(context(undefined, "https://misorter.com/admin/trpc"))
+  ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 });

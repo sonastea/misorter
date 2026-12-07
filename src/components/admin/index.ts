@@ -5,4 +5,5 @@ export { default as ListingSkeleton } from "./LoadingSkeleton";
 export { default as ListingTable } from "./ListingTable";
 export { default as NoticeManager } from "./NoticeManager";
 export { default as Pagination } from "./Pagination";
+export { default as SignInRequired } from "./SignInRequired";
 export { default as SignOutButton } from "./SignOutButton";

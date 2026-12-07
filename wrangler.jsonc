@@ -35,6 +35,14 @@
       "enabled": false,
     },
   ],
+  // Admin sign-in is Cloudflare Access in front of /admin (see
+  // src/backend/auth.ts and DEPLOYMENT.md). Not secrets: the team domain and
+  // the Access application's Audience (AUD) tag. Deploys are blocked while
+  // ACCESS_AUD is empty (scripts/check-access-config.ts).
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "https://discordhypebot.cloudflareaccess.com",
+    "ACCESS_AUD": "",
+  },
   // Bindings are not inherited by environments or Previews, so each one
   // declares its own. Create the resources with the commands in DEPLOYMENT.md.
   "d1_databases": [
@@ -56,6 +64,11 @@
   // backend/database changes should point these at misorter-dev and
   // misorter-cache-dev (ids under env.dev) and revert that before merging.
   "previews": {
+    // Same Access application (it also covers *.preview.misorter.com/admin).
+    "vars": {
+      "ACCESS_TEAM_DOMAIN": "https://discordhypebot.cloudflareaccess.com",
+      "ACCESS_AUD": "",
+    },
     "d1_databases": [
       {
         "binding": "DB",
@@ -78,6 +91,12 @@
     // bindings. Remove `"remote": true` to simulate them under .wrangler/.
     "dev": {
       "name": "misorter-dev",
+      // `bun dev` is not behind Cloudflare Access: requests to localhost are
+      // signed in as this address. Ignored on any other host, and must never
+      // appear outside env.dev (tests/api/access-config.test.ts).
+      "vars": {
+        "ACCESS_DEV_EMAIL": "dev@localhost",
+      },
       "routes": [],
       "workers_dev": false,
       "d1_databases": [

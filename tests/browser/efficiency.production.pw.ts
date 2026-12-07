@@ -75,7 +75,7 @@ test("homepage and font are discovered without executing entry JavaScript", asyn
     expect(requests).not.toContain(file);
 
   requests.length = 0;
-  await page.goto("/login");
+  await page.goto("/admin/dashboard");
   expect(requests).not.toContain(home);
   await expect(
     page.locator(`link[rel="modulepreload"][href="/${home}"]`)
@@ -182,9 +182,9 @@ test("cold public graph and requests exclude optional JS and admin CSS", async (
     );
   expect(new Set(adminCss).size).toBe(1);
   for (const file of adminCss) expect(requested).not.toContain(file);
-  await page.goto("/login");
+  await page.goto("/admin/dashboard");
   await expect(
-    page.getByRole("heading", { name: "Admin Login" })
+    page.getByRole("heading", { name: "Sign in required" })
   ).toBeVisible();
   for (const file of adminCss) expect(requested).toContain(file);
 });
@@ -305,15 +305,16 @@ test("Start cancellation has no persistence and delayed Start revalidates curren
   );
 });
 
-test("protected dashboard preserves login redirect intent", async ({
+test("signed-out dashboard offers a sign-in link back to itself", async ({
   page,
 }) => {
   await api(page);
   await page.goto("/admin/dashboard");
-  await expect(page).toHaveURL(/\/login\?redirect=%2Fadmin%2Fdashboard/);
-  await expect(
-    page.getByRole("heading", { name: "Admin Login" })
-  ).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/dashboard$/);
+  await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+    "href",
+    "/admin/dashboard"
+  );
 });
 
 test("failed sorting and export chunks retry without losing the running session", async ({

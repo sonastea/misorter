@@ -13,7 +13,6 @@ type Row = {
   updatedAt: Date;
 };
 let rows: Row[] = [];
-let user: { id: string } | null = { id: "admin" };
 const calls: { op: string; table?: unknown; values?: unknown }[] = [];
 const background: Promise<unknown>[] = [];
 
@@ -65,18 +64,9 @@ mock.module("../../src/utils/cache", () => ({
     del: async () => {},
   }),
 }));
-// Fake only Supabase's client, not our auth module: the real session check
-// (getVerifiedUser) runs, and no module-wide fake can leak into other test
-// files. readSupabaseConfig() needs these to be set.
-process.env.VITE_SUPABASE_URL = "https://auth.example.test";
-process.env.VITE_SUPABASE_KEY = "test-key";
-mock.module("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: {
-      getUser: async () => ({ data: { user: user }, error: null }),
-    },
-  }),
-}));
+// Signed in through the localhost dev sign-in (see src/backend/auth.ts), so
+// the real session check runs without mocking any module.
+process.env.ACCESS_DEV_EMAIL = "admin@localhost";
 
 const { noticeRouter, NOTICE_SCHEDULE_KEY } =
   await import("../../src/backend/router/notice");
@@ -84,9 +74,7 @@ const { noticeRouter, NOTICE_SCHEDULE_KEY } =
 // per request.
 const caller = () =>
   noticeRouter.createCaller({
-    req: new Request("http://localhost/trpc", {
-      headers: { cookie: "session=admin" },
-    }),
+    req: new Request("http://localhost/admin/trpc"),
     resHeaders: new Headers(),
     waitUntil: (promise) => {
       background.push(promise);
@@ -104,7 +92,7 @@ const input = {
 
 beforeEach(() => {
   rows = [];
-  user = { id: "admin" };
+  process.env.ACCESS_DEV_EMAIL = "admin@localhost";
   calls.length = 0;
   background.length = 0;
   getDb.mockClear();
@@ -112,7 +100,7 @@ beforeEach(() => {
 });
 
 test("notice admin procedures require a signed-in user", async () => {
-  user = null;
+  delete process.env.ACCESS_DEV_EMAIL; // signed out
   for (const run of [
     () => caller().getCurrent(),
     () => caller().upsert(input),

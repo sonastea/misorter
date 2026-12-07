@@ -10,7 +10,7 @@ import { createTRPCOptionsProxy } from "@trpc/tanstack-react-query";
 import type { AppRouter } from "@router/_app";
 import superjson from "superjson";
 
-function getUrl() {
+function getUrl(path: "/trpc" | "/admin/trpc" = "/trpc") {
   const base = (() => {
     if (import.meta.env.VITE_API_URL) {
       return `https://${import.meta.env.VITE_API_URL}`;
@@ -21,8 +21,17 @@ function getUrl() {
     return "http://localhost:8787";
   })();
 
-  return `${base}/trpc`;
+  return `${base}${path}`;
 }
+
+/**
+ * Admin pages call the API under /admin/trpc, which Cloudflare Access
+ * protects, so their requests carry the Access token (same router, see
+ * src/server/server.ts). Everything else uses the public /trpc.
+ */
+const onAdminPage = () =>
+  typeof window !== "undefined" &&
+  window.location.pathname.startsWith("/admin");
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -40,14 +49,21 @@ const trpcClient = createTRPCClient<AppRouter>({
         (opts.direction === "down" && opts.result instanceof Error),
     }),
     splitLink({
-      condition: (op) => op.path === "listing.get",
-      true: httpLink({
+      condition: () => onAdminPage(),
+      true: httpBatchLink({
         transformer: superjson,
-        url: getUrl(),
+        url: getUrl("/admin/trpc"),
       }),
-      false: httpBatchLink({
-        transformer: superjson,
-        url: getUrl(),
+      false: splitLink({
+        condition: (op) => op.path === "listing.get",
+        true: httpLink({
+          transformer: superjson,
+          url: getUrl(),
+        }),
+        false: httpBatchLink({
+          transformer: superjson,
+          url: getUrl(),
+        }),
       }),
     }),
   ],

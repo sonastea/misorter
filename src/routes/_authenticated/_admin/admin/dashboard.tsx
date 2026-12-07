@@ -6,10 +6,13 @@ import {
   useRef,
   type KeyboardEvent,
 } from "react";
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useLocation,
+  useNavigate,
+} from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { trpc } from "@/utils/trpc";
-import { getSupabaseBrowserClient } from "@/utils/supabase/browser";
 import {
   ActivityPanel,
   AdminShell,
@@ -18,6 +21,7 @@ import {
   ListingTable,
   NoticeManager,
   Pagination,
+  SignInRequired,
   SignOutButton,
 } from "@/components/admin";
 import ConfirmModal from "@/components/ConfirmModal";
@@ -27,15 +31,6 @@ import {
   recentActivityQuery,
   type QuickFilter,
 } from "@/utils/admin-queries";
-
-function redirectToLogin(redirectPath: string): never {
-  throw redirect({
-    to: "/login",
-    search: {
-      redirect: redirectPath,
-    },
-  });
-}
 
 type DashboardSearch = {
   filter?: QuickFilter;
@@ -66,24 +61,25 @@ export const Route = createFileRoute("/_authenticated/_admin/admin/dashboard")({
     filter: normalizeQuickFilter(search.filter),
   }),
   ssr: true,
-  beforeLoad: async ({ context, location, search }) => {
+  beforeLoad: async ({ context, search }) => {
     const { queryClient } = context;
     // Started in the same tick as the login check, so tRPC's batch link sends
     // all three in one request and the server verifies the session once.
     // Both are admin-only procedures: without a valid session they fail with
-    // 401 and the redirect below still applies.
+    // 401 and the page shows SignInRequired instead.
     void queryClient.prefetchQuery(
       dashboardListingsQuery(0, undefined, search.filter)
     );
     void queryClient.prefetchQuery(recentActivityQuery());
 
+    // Cloudflare Access shows its login before this page loads; a missing
+    // user here means the session ended or Access is misconfigured.
     const user = await queryClient
       .fetchQuery(trpc.auth.getCurrentUser.queryOptions())
-      .catch((err) => console.error("Admin dashboard getCurrentUser: ", err));
-
-    if (!user) {
-      redirectToLogin(location.pathname);
-    }
+      .catch((err) => {
+        console.error("Admin dashboard getCurrentUser: ", err);
+        return null;
+      });
 
     return { user };
   },
@@ -96,6 +92,12 @@ export const Route = createFileRoute("/_authenticated/_admin/admin/dashboard")({
 const numberFormatter = new Intl.NumberFormat();
 
 function RouteComponent() {
+  const user = Route.useLoaderData();
+  const location = useLocation();
+  return user ? <Dashboard /> : <SignInRequired returnTo={location.href} />;
+}
+
+function Dashboard() {
   const { filter } = Route.useSearch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -273,24 +275,10 @@ function RouteComponent() {
     URL.revokeObjectURL(url);
   };
 
-  const handleSignOut = async () => {
-    setErrorMessage(null);
+  const handleSignOut = () => {
     setIsSigningOut(true);
-
-    const supabase = getSupabaseBrowserClient();
-    const { error } = await supabase.auth.signOut();
-
-    if (error) {
-      setErrorMessage(error.message);
-      setIsSigningOut(false);
-      return;
-    }
-
-    queryClient.invalidateQueries({
-      queryKey: trpc.auth.getCurrentUser.queryKey(),
-    });
-
-    await navigate({ to: "/login", replace: true });
+    // Cloudflare Access ends the session and shows its logged-out page.
+    window.location.assign("/cdn-cgi/access/logout");
   };
 
   const handleDelete = (label: string) => {

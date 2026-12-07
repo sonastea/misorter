@@ -7,6 +7,14 @@ import type { ScheduledController } from "@cloudflare/workers-types/index.ts";
 
 export type { Env };
 
+/**
+ * The same tRPC router is served at both paths. Cloudflare Access protects
+ * `/admin` (including `/admin/trpc`), and admin pages call the API there, so
+ * their requests carry the Access token. `/trpc` is public. Admin procedures
+ * verify the token themselves, so they fail on `/trpc` (no token).
+ */
+const API_ENDPOINTS = ["/admin/trpc", "/trpc"] as const;
+
 export default {
   async fetch(
     request: Request,
@@ -14,11 +22,14 @@ export default {
     ctx: WorkerContext
   ): Promise<Response> {
     // Static assets and SPA navigations are served before the Worker runs, so
-    // anything else that reaches it outside /trpc is a missing asset (for
+    // anything else that reaches it outside the API is a missing asset (for
     // example a chunk from an older deploy). A plain 404 lets the client's
     // chunk retry logic fail fast instead of parsing a tRPC error.
     const { pathname } = new URL(request.url);
-    if (pathname !== "/trpc" && !pathname.startsWith("/trpc/")) {
+    const endpoint = API_ENDPOINTS.find(
+      (path) => pathname === path || pathname.startsWith(`${path}/`)
+    );
+    if (!endpoint) {
       return new Response("Not Found", { status: 404 });
     }
 
@@ -26,7 +37,7 @@ export default {
 
     const started = performance.now();
     const response = await fetchRequestHandler({
-      endpoint: "/trpc",
+      endpoint,
       req: request,
       router: appRouter,
       createContext: (opts) => createContext(opts, ctx),

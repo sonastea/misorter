@@ -25,27 +25,16 @@ mock.module("../../src/utils/cache", () => ({
     del: async () => {},
   }),
 }));
-// Fake only Supabase's client, not our auth module: the real session check
-// (getVerifiedUser) runs, and no module-wide fake can leak into other test
-// files. readSupabaseConfig() needs these to be set.
-process.env.VITE_SUPABASE_URL = "https://auth.example.test";
-process.env.VITE_SUPABASE_KEY = "test-key";
-mock.module("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: {
-      getUser: async () => ({ data: { user: { id: "admin" } }, error: null }),
-    },
-  }),
-}));
+// Signed in through the localhost dev sign-in (see src/backend/auth.ts), so
+// the real session check runs without mocking any module.
+process.env.ACCESS_DEV_EMAIL = "admin@localhost";
 
 const { listingRouter } = await import("../../src/backend/router/listing");
 // A fresh request per call, as in production: the session check is cached
 // per request.
 const caller = () =>
   listingRouter.createCaller({
-    req: new Request("http://localhost/trpc", {
-      headers: { cookie: "session=admin" },
-    }),
+    req: new Request("http://localhost/admin/trpc"),
     resHeaders: new Headers(),
     waitUntil: () => {},
   });

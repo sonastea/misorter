@@ -240,7 +240,8 @@ test("admin computed styles match the captured baseline across themes and viewpo
   );
   const baseline = readFileSync(process.env.EFFICIENCY_BASELINE_CSS!, "utf8");
   await adminFixture(page);
-  for (const route of ["/login", "/admin/dashboard"]) {
+  // The /login form is gone (Cloudflare Access signs admins in).
+  for (const route of ["/admin/dashboard"]) {
     await page.goto(route);
     await expect(
       page.locator(".adminAuth-card, .adminDashboard-card")
@@ -265,20 +266,8 @@ test("admin computed styles match the captured baseline across themes and viewpo
           content:
             "*, *::before, *::after { animation: none !important; transition-duration: 0s !important; }",
         });
-        const target = page.locator(
-          route === "/login"
-            ? ".adminAuth-input"
-            : ".adminDashboard-searchInput"
-        );
-        await target.first().focus();
-        await page
-          .locator(
-            route === "/login"
-              ? ".adminAuth-submit"
-              : ".adminDashboard-expandButton"
-          )
-          .first()
-          .hover();
+        await page.locator(".adminDashboard-searchInput").first().focus();
+        await page.locator(".adminDashboard-expandButton").first().hover();
         const snapshot = () =>
           page.evaluate(() => {
             for (const animation of document.getAnimations()) {
