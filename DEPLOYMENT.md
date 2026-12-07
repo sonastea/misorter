@@ -160,7 +160,9 @@ settings. Sign out: `/cdn-cgi/access/logout`. Revoke sessions: Zero Trust →
 
 Local development: `bun dev` is not behind Access. `ACCESS_DEV_EMAIL` in
 `env.dev` signs requests to localhost in as that address; it is ignored on any
-other host and is rejected anywhere else in `wrangler.jsonc`.
+other host and is rejected anywhere else in `wrangler.jsonc`. On localhost,
+**Sign out** goes to the home page (Access's logout URL only exists in
+production).
 
 Migrating from Supabase auth (once Access works): delete the
 `VITE_SUPABASE_URL` / `VITE_SUPABASE_KEY` Worker secrets (`wrangler secret

@@ -91,6 +91,16 @@ export const Route = createFileRoute("/_authenticated/_admin/admin/dashboard")({
 
 const numberFormatter = new Intl.NumberFormat();
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Cloudflare Access ends the session and shows its logged-out page. Local
+ * development isn't behind Access (that URL doesn't exist there, and the dev
+ * sign-in can't be ended), so it goes to the home page instead.
+ */
+const signOutUrl = (hostname: string) =>
+  LOCAL_HOSTS.has(hostname) ? "/" : "/cdn-cgi/access/logout";
+
 function RouteComponent() {
   const user = Route.useLoaderData();
   const location = useLocation();
@@ -277,8 +287,7 @@ function Dashboard() {
 
   const handleSignOut = () => {
     setIsSigningOut(true);
-    // Cloudflare Access ends the session and shows its logged-out page.
-    window.location.assign("/cdn-cgi/access/logout");
+    window.location.assign(signOutUrl(window.location.hostname));
   };
 
   const handleDelete = (label: string) => {

@@ -86,3 +86,17 @@ test("admin pages call the API under /admin/trpc", async ({ page }) => {
   await expect(page.getByText("No listings yet")).toBeVisible();
   expect(new Set(paths)).toEqual(new Set(["/admin"]));
 });
+
+test("signing out locally goes to the home page", async ({ page }) => {
+  const visited: string[] = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest())
+      visited.push(new URL(request.url()).pathname);
+  });
+  await api(page, true);
+  await page.goto("/admin/dashboard");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/127\.0\.0\.1:3000\/$/);
+  // Cloudflare Access's logout only exists in production.
+  expect(visited).not.toContain("/cdn-cgi/access/logout");
+});
