@@ -164,12 +164,6 @@ other host and is rejected anywhere else in `wrangler.jsonc`. On localhost,
 **Sign out** goes to the home page (Access's logout URL only exists in
 production).
 
-Migrating from Supabase auth (once Access works): delete the
-`VITE_SUPABASE_URL` / `VITE_SUPABASE_KEY` Worker secrets (`wrangler secret
-delete ...`, and the Previews base config), remove them from the Workers
-Builds build variables, and retire the Supabase project if nothing else uses
-it.
-
 ### Step 2: Set Environment Variables
 
 The Worker requires these secrets at runtime:
