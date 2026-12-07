@@ -60,7 +60,7 @@ Routing (see `assets` in `wrangler.jsonc`):
 
 Lists, visits, notices, support submissions, activity logs and rate-limit
 counters live in Cloudflare D1 (binding `DB`). Cached lists live in Workers KV
-(binding `CACHE`). Supabase is still used for auth only.
+(binding `CACHE`). Admin sign-in is Cloudflare Access (see below).
 
 ```bash
 # Production: copy the printed ids into wrangler.jsonc
@@ -128,6 +128,46 @@ Read replication → Enable**.
 `CLOUDFLARE_DATABASE_ID` and `CLOUDFLARE_D1_TOKEN` (API token with D1 Edit) in
 your local `.env`. These are local-only; do not upload them as Worker secrets.
 
+### Admin sign-in (Cloudflare Access)
+
+The admin dashboard and its API (`/admin`, `/admin/trpc`) sit behind
+Cloudflare Access (Zero Trust; free for up to 50 users). Access shows its own
+login page; the Worker verifies the signed token Access attaches to each
+request (`src/backend/auth.ts`). There is no `/login` form any more.
+
+One-time setup:
+
+1. **Zero Trust** → **Access controls** → **Applications** → **Add an
+   application** → **Self-hosted**.
+2. Add two public hostnames (one application, so one AUD tag):
+   `misorter.com` with path `admin`, and `*.preview.misorter.com` with path
+   `admin` (branch Previews).
+3. Add an **Allow** policy that includes your email (login method: one-time
+   PIN, or another identity provider). Pick a session duration.
+4. Copy the application's **Audience (AUD) tag** (application → Additional
+   settings) into `ACCESS_AUD` in both `vars` and `previews.vars` of
+   `wrangler.jsonc`, and commit it. It is not a secret. `ACCESS_TEAM_DOMAIN`
+   is `https://<team>.cloudflareaccess.com`.
+
+Deploys are blocked while `ACCESS_AUD` is empty
+(`scripts/check-access-config.ts`, first step of `bun run deploy:ci`).
+
+Rollout order, so you can't lock yourself out: create the Access application
+first (harmless with any code version), then deploy, sign in at
+`https://misorter.com/admin/dashboard`, and only then remove old auth
+settings. Sign out: `/cdn-cgi/access/logout`. Revoke sessions: Zero Trust →
+**Access controls** → **Applications** (or users) → **Revoke**.
+
+Local development: `bun dev` is not behind Access. `ACCESS_DEV_EMAIL` in
+`env.dev` signs requests to localhost in as that address; it is ignored on any
+other host and is rejected anywhere else in `wrangler.jsonc`.
+
+Migrating from Supabase auth (once Access works): delete the
+`VITE_SUPABASE_URL` / `VITE_SUPABASE_KEY` Worker secrets (`wrangler secret
+delete ...`, and the Previews base config), remove them from the Workers
+Builds build variables, and retire the Supabase project if nothing else uses
+it.
+
 ### Step 2: Set Environment Variables
 
 The Worker requires these secrets at runtime:
@@ -135,8 +175,6 @@ The Worker requires these secrets at runtime:
 - `RESEND_API_KEY` - Resend API key for email delivery
 - `SUPPORT_FROM_EMAIL` - Email address to send support emails from
 - `SUPPORT_TO_EMAIL` - Email address to receive support emails
-- `VITE_SUPABASE_URL` - Supabase project URL
-- `VITE_SUPABASE_KEY` - Supabase anon/public key
 - `TWITCH_CLIENT_ID` - Twitch OAuth client ID (same value as frontend `VITE_CLIENT_ID`)
 - `TWITCH_CLIENT_SECRET` - Twitch OAuth client secret (server-only, never `VITE_`-prefixed)
 
@@ -147,8 +185,6 @@ both.
 
 ```bash
 # Production
-wrangler secret put VITE_SUPABASE_URL
-wrangler secret put VITE_SUPABASE_KEY
 wrangler secret put TWITCH_CLIENT_ID
 wrangler secret put TWITCH_CLIENT_SECRET
 wrangler secret put RESEND_API_KEY
@@ -157,8 +193,6 @@ wrangler secret put SUPPORT_TO_EMAIL
 
 # Previews Base: copied into every NEW branch Preview when it is created.
 # Changing a Base secret later does not update existing Previews.
-wrangler preview base-config secret put VITE_SUPABASE_URL
-wrangler preview base-config secret put VITE_SUPABASE_KEY
 wrangler preview base-config secret put TWITCH_CLIENT_ID
 wrangler preview base-config secret put TWITCH_CLIENT_SECRET
 wrangler preview base-config secret put RESEND_API_KEY
@@ -172,8 +206,6 @@ wrangler preview secret put SECRET_NAME --name <preview>
 **Option B: From .env file (one-liners)**
 
 ```bash
-source .env && echo "$VITE_SUPABASE_URL" | wrangler secret put VITE_SUPABASE_URL
-source .env && echo "$VITE_SUPABASE_KEY" | wrangler secret put VITE_SUPABASE_KEY
 source .env && echo "$TWITCH_CLIENT_ID" | wrangler secret put TWITCH_CLIENT_ID
 source .env && echo "$TWITCH_CLIENT_SECRET" | wrangler secret put TWITCH_CLIENT_SECRET
 source .env && echo "$RESEND_API_KEY" | wrangler secret put RESEND_API_KEY
@@ -209,18 +241,16 @@ deployment.
 present wherever `bun run build` runs:
 
 - `VITE_CLIENT_ID` - Twitch OAuth client ID (public; the secret stays server-side)
-- `VITE_SUPABASE_URL` - Supabase project URL
-- `VITE_SUPABASE_KEY` - Supabase anon/public key
 - `VITE_API_URL` - leave **unset or empty**. The app calls same-origin
-  `/trpc`; setting this points the browser at another host and breaks
-  cookie auth.
+  `/trpc` and `/admin/trpc`; setting this points the browser at another host,
+  which bypasses Cloudflare Access and breaks admin sign-in.
 
 **Local builds (`bun run deploy`, `bun run deploy:preview`)**: put them in
 `.env` (see `.env.example`).
 
 **Workers Builds (Git integration)**: Cloudflare Dashboard → **Workers &
 Pages** → `misorter` → **Settings** → **Build** → **Variables and
-secrets**, add `VITE_CLIENT_ID`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`.
+secrets**, add `VITE_CLIENT_ID`.
 These are build variables, separate from the runtime secrets in Part 1.
 
 ### Step 2: Build and Deploy

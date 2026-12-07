@@ -53,8 +53,10 @@
 
 ## Auth Route Expectations
 
-- For protected routes, validate auth with Supabase `auth.getUser()` instead of cookie existence alone.
-- Preserve redirect intent with `/login?redirect=<path>` when access is denied.
+- Admin sign-in is Cloudflare Access in front of `/admin`. Protected procedures use `protectedProcedure`, which verifies the Access token (`Cf-Access-Jwt-Assertion`) in `src/backend/auth.ts`; never trust a cookie or header without that verification.
+- Admin pages call the API under `/admin/trpc` (behind Access); public pages use `/trpc`. Keep admin UI under `/admin`.
+- When an admin page has no session, show `SignInRequired` (a full page load back through Access); never redirect or reload automatically.
+- `ACCESS_DEV_EMAIL` (localhost-only sign-in for `bun dev`) belongs only in `env.dev` of `wrangler.jsonc`.
 
 ## Adding New Environment Variables
 

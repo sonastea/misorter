@@ -9,6 +9,11 @@ keyset pagination, merged search count.
 Written 2026-12-06/07, after the query-only changes in `perf/lighter-cron` and
 `perf/admin-queries`.
 
+Update (2026-12-07): admin auth moved from Supabase to Cloudflare Access, so
+the `getUser()` / `getClaims()` options in section 3 no longer apply. The login
+check is now a local token verification (`src/backend/auth.ts`), and each
+admin response reports it in `Server-Timing`.
+
 ## The short answer
 
 **Schema migrations will not make the admin dashboard noticeably faster.** All
