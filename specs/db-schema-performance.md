@@ -1,81 +1,152 @@
-# Database performance: options that need a schema migration
+# Admin dashboard and database performance: everything measured
 
-Status: proposal, not implemented. Written 2026-12-06 after the query-only
-optimizations in `perf/lighter-cron` and `perf/admin-queries` (featured ranking
-and admin list pages in index order). Everything below needs a D1 migration.
+Status: proposal. Nothing here is implemented except where marked _shipped_.
+Written 2026-12-06/07, after the query-only changes in `perf/lighter-cron` and
+`perf/admin-queries`.
 
-## Summary
+## The short answer
 
-| #   | Change                                            | Who benefits             | Rows read (measured)                                                              | Cost                                                                                | Recommendation                               |
-| --- | ------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------- |
-| 1   | Full-text search index (FTS5 trigram)             | Admin search             | Rare words ~64,000 → under 50; common words 2–8× fewer                            | +1.8 MB (+65% DB size), +32% rows written per new list, breaks `wrangler d1 export` | Only if admin search becomes a real use case |
-| 2   | Item and visit counters on `Listing`              | Admin filters and counts | Empty filter 1,822 → 1; other counts about 2× fewer; per-page visit query removed | ~16 KB, no extra writes if updated in existing statements                           | Best value if you want a faster dashboard    |
-| 3   | One-row totals table                              | Admin total count        | 911 → 1 (expected, not measured)                                                  | One extra row write per create/delete                                               | Low value at this size                       |
-| —   | Covering index on `Item(listingLabel, id, value)` | Item lookups             | No change (3,240 → 3,240)                                                         | +1.3 MB                                                                             | **Not recommended**                          |
+**Schema migrations will not make the admin dashboard noticeably faster.** All
+SQL in a dashboard load takes about 5 ms. The load itself takes about 1.5 s,
+almost all of it in the Supabase login check and in network round trips. Schema
+changes reduce D1 _rows read_ (cost and headroom), not perceived speed, at
+misorter's size.
 
-None of these affect visitors. Public reads (homepage, shared lists) are served
-from KV, and `listing.get` already reads only the list's items plus 2 rows.
-Every option here speeds up the admin dashboard, which ran about 35 times in
-the last week. On Workers Paid, the D1 cost of the current queries is
-effectively zero, so these are about dashboard speed and future growth, not
-billing.
+What would make the dashboard faster, in order:
 
-## How this was measured
+| Rank | Change                                                                                                  | Schema? | Dashboard time saved                | Evidence                                     |
+| ---- | ------------------------------------------------------------------------------------------------------- | ------- | ----------------------------------- | -------------------------------------------- |
+| 1    | Verify the admin login without calling Supabase each time (`getClaims()` or a short verification cache) | No      | **~1 s per load** (est.)            | 1,230 ms login check in production           |
+| 2    | Send the login check and the data in one request; check the login once per request                      | No      | ~150–300 ms (est.)                  | 2 requests run one after the other today     |
+| 3    | Load the dashboard's 4 queries in one D1 batch                                                          | No      | ~60–70 ms (est.)                    | ~65 ms per sequential D1 round trip from LAX |
+| 4    | Send item previews, load full items on expand                                                           | No      | ~1 ms server; 36 KB → 12 KB gzipped | Measured on production data                  |
+| 5    | Any schema option below                                                                                 | Yes     | under 5 ms                          | Measured                                     |
 
-- Data: production backup from 2026-12-06 (911 lists, 30,413 items, 4,280
-  visits) loaded into a local D1 (Miniflare). Each candidate was applied there.
-  Production was only read, never changed.
-- Rows read come from D1's `meta.rows_read` through a Worker binding. The local
-  copy reproduces production's numbers exactly for every baseline query (for
-  example 3,240 rows for a 50-list item page and 20,091 for a "love" search
-  count), so before and after are comparable.
-- Timings are p50 of 7 runs locally. Local timing has about 1 ms resolution, so
-  treat timings as directional; rows read is the reliable metric. Production
-  timings quoted below come from earlier single runs.
-- "Expected" marks numbers that were reasoned, not measured.
+Ranks 1–4 need no migration. Rank 1 changes a security rule in `AGENTS.md`, so
+it needs a decision (details below).
 
-## 1. Full-text search with FTS5 (trigram)
+## 1. Where dashboard time goes (production)
 
-**Problem.** Admin search uses `LIKE '%term%'` on titles, labels and every item
-value. No index can serve a leading-wildcard `LIKE`, so each search scans all
-30,413 items, once for the page and again for the total count. In production a
-search for a missing word reads about 64,000 rows and takes about 12 ms per
-query. The cost grows linearly with the number of items.
+Only one admin session appears in the last 7 days of Workers logs
+(2026-12-05, LAX):
 
-**Change.** Add external-content FTS5 tables with the `trigram` tokenizer,
-which indexes every 3-character substring and serves substring matches
-directly. D1 supports this (verified on the local D1 runtime).
+| Request                                                    | Wall time | CPU   | What it does                                                             |
+| ---------------------------------------------------------- | --------- | ----- | ------------------------------------------------------------------------ |
+| `auth.getCurrentUser`                                      | 1,230 ms  | 13 ms | Route guard: Supabase `auth.getUser()`                                   |
+| `activity.getRecent` + `listing.getAllPaginated` (batched) | 293 ms    | 29 ms | Supabase `getUser()` again (once per procedure) + 2 sequential D1 stages |
 
-```sql
-CREATE VIRTUAL TABLE ItemSearch USING fts5(
-  value, content='Item', content_rowid='id', tokenize='trigram');
-CREATE VIRTUAL TABLE ListingSearch USING fts5(
-  label, title, content='Listing', content_rowid='id', tokenize='trigram');
-INSERT INTO ItemSearch(ItemSearch) VALUES ('rebuild');
-INSERT INTO ListingSearch(ListingSearch) VALUES ('rebuild');
+The route guard (`beforeLoad`) waits for the first request before the page asks
+for data, so the two run back to back: about 1.5 s of server time before the
+table fills. Inside the data request, SQL execution is about 5 ms (measured
+below); the rest is the login check, D1 round trips, and serializing the
+response.
 
--- Keep the index in sync. Lists and items are never edited, only created and
--- deleted; the Listing update trigger fires only for label/title changes, so
--- the per-visit updatedAt write is unaffected.
-CREATE TRIGGER Item_search_ai AFTER INSERT ON Item BEGIN
-  INSERT INTO ItemSearch(rowid, value) VALUES (new.id, new.value); END;
-CREATE TRIGGER Item_search_ad AFTER DELETE ON Item BEGIN
-  INSERT INTO ItemSearch(ItemSearch, rowid, value)
-  VALUES ('delete', old.id, old.value); END;
-CREATE TRIGGER Listing_search_ai AFTER INSERT ON Listing BEGIN
-  INSERT INTO ListingSearch(rowid, label, title)
-  VALUES (new.id, new.label, new.title); END;
-CREATE TRIGGER Listing_search_ad AFTER DELETE ON Listing BEGIN
-  INSERT INTO ListingSearch(ListingSearch, rowid, label, title)
-  VALUES ('delete', old.id, old.label, old.title); END;
-CREATE TRIGGER Listing_search_au AFTER UPDATE OF label, title ON Listing BEGIN
-  INSERT INTO ListingSearch(ListingSearch, rowid, label, title)
-  VALUES ('delete', old.id, old.label, old.title);
-  INSERT INTO ListingSearch(rowid, label, title)
-  VALUES (new.id, new.label, new.title); END;
-```
+**D1 round trip cost (estimated).** From LAX, a list served from KV took
+8–9 ms, while a missing list (KV miss, then 2 sequential D1 queries) took
+149 ms. That puts one Worker-to-D1 round trip at roughly 60–70 ms, even though
+each query runs in under 1 ms on the database.
 
-Query shape (the page and the count share the `m` CTE):
+**Unknown: why the first login check took 1.2 s.** It may include a session
+refresh, a cold Worker start, or Supabase latency. Before choosing between the
+auth options, add timing (for example a `Server-Timing` header with auth, D1
+and serialization durations) and measure real loads. Everything marked "est."
+in this document is reasoned from the logs above, not measured.
+
+## 2. Every option, compared
+
+"Rows read" is D1's billing metric (`meta.rows_read`). Rows-read numbers are
+measured on a local D1 loaded from the 2026-12-06 production backup (911 lists,
+30,413 items, 4,280 visits), which reproduces production's numbers exactly for
+every baseline query. Production was only read, never changed.
+
+### No schema change
+
+| Option                                                            | Measured                                                              | Dashboard effect            | Status                                         |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------- | ---------------------------------------------- |
+| List pages in `id` order                                          | Page 1: 1,822 → 50 rows; Has Items 2,733 → 100                        | <1 ms                       | _Shipped_ (`perf/admin-queries`)               |
+| Item lookups in index order                                       | 6,380 → 3,240 rows; 10.3 → 4.9 ms                                     | ~5 ms                       | _Shipped_                                      |
+| Featured ranking via the date index                               | 6,116 → 159 rows                                                      | Homepage cron only          | _Shipped_ (`perf/lighter-cron`)                |
+| Login check + data in one request, login checked once per request | —                                                                     | ~150–300 ms (est.)          | Recommended                                    |
+| Dashboard queries in one `db.batch`                               | 2 sequential D1 stages → 1                                            | ~60–70 ms (est.)            | Recommended                                    |
+| Item previews (20 per list) + full items on expand/export         | 141.6 KB → 41.9 KB (36.3 → 11.8 KB gzipped); serialize 1.15 → 0.33 ms | ~1 ms server; less transfer | Optional; needs a UI change for expand and CSV |
+| Merge search page + count into one query                          | "love" 24,981 → 20,968 rows; no match 64,468 → 32,237                 | ~2–5 ms on search           | Optional                                       |
+| Keyset pagination                                                 | Page 18: 900 → 50 rows, same rows                                     | <1 ms                       | Not worth it: the UI jumps to page numbers     |
+| `PRAGMA optimize` / `ANALYZE`                                     | Plan unchanged, 4,285 → 4,285 rows                                    | None                        | Rejected: the `INDEXED BY` hint stays          |
+
+### Schema change
+
+| Option                                            | Measured                                                                             | Dashboard effect          | Cost                                                                      | Verdict                                             |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------- |
+| A. FTS5 trigram search                            | Rare word 64,468 → 4 rows; "love" 24,981 → 3,079; "the" 18,935 → 9,540; same results | Search ~4–10 ms → ~0–2 ms | +1.8 MB (+65%), +32% writes per new list, **breaks `wrangler d1 export`** | Only if search matters and backups don't use export |
+| B. Item/visit counters on `Listing`               | Empty filter 1,822 → 1; counts ~2× fewer; visit query removed (264 → 0)              | ~1 ms                     | +16 KB, no extra writes                                                   | Best schema option, small gain                      |
+| C. One-row totals table                           | `count(*)` 911 → 1                                                                   | <0.5 ms                   | 1 write per create/delete                                                 | Only at much larger scale                           |
+| D. Covering index `Item(listingLabel, id, value)` | 3,240 → 3,240 (no change)                                                            | None                      | +1.3 MB                                                                   | Rejected                                            |
+| E. Index on `Listing(createdAt)`                  | —                                                                                    | None                      | Index writes                                                              | Rejected: `id` order is equivalent (shipped)        |
+| F. Integer foreign keys instead of labels         | Not measured                                                                         | Small                     | Rewrites every item and visit                                             | Rejected at this size                               |
+
+## 3. Auth options in detail (the real bottleneck)
+
+Every protected tRPC procedure calls `getVerifiedUser()`, which calls Supabase
+`auth.getUser()` over the network. A batched request with two protected
+procedures makes two Supabase calls.
+
+1. **Check the login once per request.** Memoize the verified user on the tRPC
+   context. Halves Supabase calls for batched requests. Same security.
+2. **Send the guard and the data together.** Start `getAllPaginated` and
+   `activity.getRecent` in the route's `beforeLoad` alongside
+   `auth.getCurrentUser`. tRPC's batch link sends them as one HTTP request, and
+   with (1) one Supabase call covers all three. The data endpoints are already
+   protected, so an expired session still gets 401 and the redirect. Same
+   security; saves one request and one Supabase call (est. 150–300 ms).
+3. **Verify the session token locally with `auth.getClaims()`.** Checks the
+   JWT signature against cached signing keys instead of calling Supabase.
+   Expected to cut ~1 s per load (est.), and only works if the Supabase project
+   uses asymmetric JWT signing keys. Trade-off: a session revoked in Supabase
+   stays valid until its token expires (1 hour by default). `AGENTS.md`
+   currently requires `getUser()`, so this needs your decision. A middle ground
+   is `getClaims()` for reads and `getUser()` for deletes and notice changes.
+4. **Short verification cache.** Cache "this token is valid" for about 60 s,
+   keyed by a hash of the token. Repeat loads within a minute skip Supabase;
+   revocation takes up to 60 s to apply. Weaker than (1)–(2), simpler than (3).
+
+## 4. Schema option details
+
+### A. Full-text search (FTS5 trigram)
+
+Admin search uses `LIKE '%term%'`, which no index can serve, so every search
+scans all 30,413 items twice (page and count). FTS5 with the `trigram`
+tokenizer indexes every 3-character substring. D1 supports it (verified).
+
+Measured (page + count, rows read; results identical to `LIKE` for all terms):
+
+| Term              | Matching lists | Before | After |
+| ----------------- | -------------- | ------ | ----- |
+| `zzqx` (no match) | 0              | 64,468 | 4     |
+| `kara kara`       | 3              | 64,420 | 33    |
+| `Taylor`          | 4              | 64,374 | 44    |
+| `love`            | 259            | 24,981 | 3,079 |
+| `the`             | 346            | 18,935 | 9,540 |
+
+Costs and caveats:
+
+- **Backups: verified to break.** With the FTS tables present, local
+  `wrangler d1 export` fails with "D1 Export error: cannot export databases
+  with Virtual Tables (fts5)". The `--compatibility sqlite3_cli_only` format
+  includes virtual tables but is remote-only and "cannot be imported into D1".
+  An export-based backup would have to drop the FTS tables before each export
+  and rebuild them after. Time Travel was not tested with FTS.
+- Storage 2.74 MB → 4.53 MB. Creating a 33-item list writes 139 rows instead
+  of 105. Visits are unaffected (the Listing trigger fires only on label/title
+  changes).
+- Terms under 3 characters can't use the index; keep `LIKE` for those.
+- Trigram matching ignores case for all scripts; `LIKE` only for ASCII, so
+  non-ASCII results can differ slightly.
+- Quote the term as an FTS phrase (`"love"`, inner quotes doubled); `ESCAPE` is
+  not supported.
+
+SQL: see `20261206120100_search_fts.sql` in section 5.
+
+Query shape:
 
 ```sql
 WITH m AS (
@@ -87,114 +158,114 @@ WITH m AS (
   WHERE ItemSearch MATCH ?1)
 SELECT id, label, title, createdAt, updatedAt FROM Listing
 WHERE id IN m ORDER BY id DESC LIMIT ? OFFSET ?;
--- ?1 is the term as a quoted phrase: "love" (inner quotes doubled)
 ```
 
-**Measured (page + count, rows read).** All five terms returned exactly the
-same lists as the current `LIKE` search.
+### B. Item and visit counters on `Listing`
 
-| Term              | Matching lists | Before | After | Change         |
-| ----------------- | -------------- | ------ | ----- | -------------- |
-| `zzqx` (no match) | 0              | 64,468 | 4     | ~16,000× fewer |
-| `kara kara`       | 3              | 64,420 | 33    | ~1,950×        |
-| `Taylor`          | 4              | 64,374 | 44    | ~1,460×        |
-| `love`            | 259            | 24,981 | 3,079 | 8×             |
-| `the`             | 346            | 18,935 | 9,540 | 2×             |
+Store `itemCount` and `visitCount` on each list, with partial indexes for the
+Empty and Unvisited cases. Keep them current inside statements that already
+run, so no extra rows are written:
 
-Local p50 for the page plus count went from 4–10 ms to 0–2 ms. Cost now scales
-with the number of matches instead of the total number of items, so searches
-stay fast as the database grows.
+- `listing.create`: set `itemCount` in the `Listing` insert.
+- `updateListingVisited`: add `visitCount = visitCount + 1` to the existing
+  `UPDATE Listing SET updatedAt = ...` (measured: still 5 rows written per
+  visit).
 
-**Costs and caveats.**
+Avoid triggers on `Item` for this; they rewrite the `Listing` row once per item
+(about +33 writes per new list).
 
-- **Backups.** D1's docs state that export is not supported for databases with
-  virtual tables. With FTS in place, `wrangler d1 export` (and any scheduled
-  R2/S3 backup built on it) would stop working unless the FTS tables are
-  dropped before each export and rebuilt after. Time Travel is unaffected as
-  far as the docs say, but that wasn't tested. **This is the main reason not
-  to do this now.**
-- Storage: 2.74 MB → 4.53 MB (+65%).
-- Writes: creating a 33-item list writes 139 rows instead of 105 (+32%).
-  Recording a visit is unchanged (5 rows).
-- Terms shorter than 3 characters can't use a trigram index; keep the current
-  `LIKE` path for those.
-- Case folding: trigram matching is case-insensitive for all scripts, while
-  SQLite `LIKE` only ignores case for ASCII. Results can differ for non-ASCII
-  text (for example `É` vs `é`). The equivalence checks above were ASCII terms.
-- `ESCAPE` isn't supported in FTS queries; quote the term as a phrase instead.
+| Query                               | Before        | After             |
+| ----------------------------------- | ------------- | ----------------- |
+| Empty filter count / page           | 1,822 / 1,823 | 1 / 1             |
+| Has Items count (`total − empty`)   | 1,822         | 912               |
+| Visited count (`total − unvisited`) | 1,647         | 1,086             |
+| Visit counts per page               | 264           | 0 (query removed) |
 
-## 2. Item and visit counters on `Listing`
+Risk: counters drift if rows are written outside the app (manual SQL). Keep the
+backfill `UPDATE` as a repair query in `DEPLOYMENT.md`.
 
-**Problem.** Every dashboard page runs a separate grouped query for visit
-counts (264 rows per page). The Has Items, Empty and Visited filters probe
-`Item` or `Visit` once per list (1,822 / 1,822 / 1,647 rows for their counts),
-and the Empty filter page reads every list to find none.
+## 5. How a schema migration would be run
 
-**Change.**
+The repo's tooling: drizzle-kit generates migrations into `drizzle/`,
+`scripts/sync-d1-migrations.ts` copies them flat into `migrations/`, and
+Wrangler applies them. Wrangler records each applied file in the
+`d1_migrations` table and skips files already applied.
+
+**Rehearsed:** both migrations below were applied with `wrangler d1 migrations
+apply` to a local copy of production in **1.3 s total**, including Wrangler
+startup. Afterwards, the counters matched a fresh count on all 911 lists, FTS
+returned the same 259 lists as `LIKE` for "love", and the current app's insert
+statements (which don't know the new columns) still worked and were indexed.
+
+### Steps
+
+1. **Write the migration.**
+   - Counters (B): add the columns and partial indexes in
+     `src/db/schema.ts` (`integer(...).default(0).notNull()`,
+     `index(...).on(...).where(sql\`...\`)`), run `bun run db:generate`, then
+append the backfill `UPDATE` to the generated SQL.
+   - FTS (A): drizzle-kit can't model virtual tables or triggers. Create an
+     empty migration with `bunx drizzle-kit generate --custom --name
+search_fts`, paste the SQL in, then run
+     `bun scripts/sync-d1-migrations.ts`.
+2. **Test on dev:** `bun run db:migrate:dev` (the `misorter-dev` database),
+   then exercise the dashboard with `bun dev`.
+3. **Take a restore point:** `wrangler d1 time-travel info misorter` and save
+   the bookmark. Also export a backup before adding FTS; afterwards, export
+   no longer works.
+4. **Migrate production before deploying code:** `bun run db:migrate:remote`,
+   then `wrangler d1 migrations list DB --remote` to confirm. Both migrations
+   are additive (new columns with defaults, new tables, triggers), so the
+   deployed code keeps working against the new schema. That is what makes
+   "migrate first, deploy second" safe.
+5. **Deploy the code** that reads the new columns or tables (push to
+   `master`). Workers Builds does not run migrations, and changes under
+   `migrations/*` alone don't trigger a build.
+6. **Roll back if needed:** for code, roll back the Worker version in the
+   dashboard (old code ignores the new columns). For data,
+   `wrangler d1 time-travel restore misorter --bookmark=<saved>` (this
+   overwrites the database in place), or a reverse migration (`DROP TRIGGER`,
+   `DROP TABLE ItemSearch`, `ALTER TABLE Listing DROP COLUMN itemCount`, ...).
+
+### Migration files used in the rehearsal
+
+`20261206120000_listing_counters.sql`:
 
 ```sql
-ALTER TABLE Listing ADD COLUMN itemCount INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE Listing ADD COLUMN visitCount INTEGER NOT NULL DEFAULT 0;
-UPDATE Listing SET
-  itemCount  = (SELECT count(*) FROM Item  WHERE Item.listingLabel  = Listing.label),
-  visitCount = (SELECT count(*) FROM Visit WHERE Visit.listingLabel = Listing.label);
-CREATE INDEX Listing_empty_idx     ON Listing(id) WHERE itemCount = 0;
-CREATE INDEX Listing_unvisited_idx ON Listing(id) WHERE visitCount = 0;
+ALTER TABLE `Listing` ADD `itemCount` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE `Listing` ADD `visitCount` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+UPDATE `Listing` SET
+  `itemCount` = (SELECT count(*) FROM `Item` WHERE `Item`.`listingLabel` = `Listing`.`label`),
+  `visitCount` = (SELECT count(*) FROM `Visit` WHERE `Visit`.`listingLabel` = `Listing`.`label`);--> statement-breakpoint
+CREATE INDEX `Listing_empty_idx` ON `Listing` (`id`) WHERE `itemCount` = 0;--> statement-breakpoint
+CREATE INDEX `Listing_unvisited_idx` ON `Listing` (`id`) WHERE `visitCount` = 0;
 ```
 
-Keep them current in the statements that already run, so no extra rows are
-written:
+`20261206120100_search_fts.sql`:
 
-- `listing.create`: set `itemCount` in the `Listing` insert (the item count is
-  known up front).
-- `updateListingVisited`: add `visitCount = visitCount + 1` to the existing
-  `UPDATE Listing SET updatedAt = ...`. Measured: still 5 rows written per
-  visit.
+```sql
+CREATE VIRTUAL TABLE `ItemSearch` USING fts5(value, content='Item', content_rowid='id', tokenize='trigram');--> statement-breakpoint
+CREATE VIRTUAL TABLE `ListingSearch` USING fts5(label, title, content='Listing', content_rowid='id', tokenize='trigram');--> statement-breakpoint
+INSERT INTO `ItemSearch`(`ItemSearch`) VALUES ('rebuild');--> statement-breakpoint
+INSERT INTO `ListingSearch`(`ListingSearch`) VALUES ('rebuild');--> statement-breakpoint
+CREATE TRIGGER `Item_search_ai` AFTER INSERT ON `Item` BEGIN INSERT INTO `ItemSearch`(rowid, value) VALUES (new.id, new.value); END;--> statement-breakpoint
+CREATE TRIGGER `Item_search_ad` AFTER DELETE ON `Item` BEGIN INSERT INTO `ItemSearch`(`ItemSearch`, rowid, value) VALUES ('delete', old.id, old.value); END;--> statement-breakpoint
+CREATE TRIGGER `Listing_search_ai` AFTER INSERT ON `Listing` BEGIN INSERT INTO `ListingSearch`(rowid, label, title) VALUES (new.id, new.label, new.title); END;--> statement-breakpoint
+CREATE TRIGGER `Listing_search_ad` AFTER DELETE ON `Listing` BEGIN INSERT INTO `ListingSearch`(`ListingSearch`, rowid, label, title) VALUES ('delete', old.id, old.label, old.title); END;--> statement-breakpoint
+CREATE TRIGGER `Listing_search_au` AFTER UPDATE OF label, title ON `Listing` BEGIN INSERT INTO `ListingSearch`(`ListingSearch`, rowid, label, title) VALUES ('delete', old.id, old.label, old.title); INSERT INTO `ListingSearch`(rowid, label, title) VALUES (new.id, new.label, new.title); END;
+```
 
-Avoid triggers on `Item` for this: they would rewrite the `Listing` row once
-per inserted item (about +33 writes per new list).
+## 6. Method and limitations
 
-**Measured.**
-
-| Query                                                 | Before        | After             |
-| ----------------------------------------------------- | ------------- | ----------------- |
-| Empty filter: count                                   | 1,822         | 1 (partial index) |
-| Empty filter: page                                    | 1,823         | 1                 |
-| Has Items count (`total − empty`)                     | 1,822         | 912               |
-| Visited count (`total − unvisited`)                   | 1,647         | 1,086             |
-| Visit counts per page                                 | 264           | 0 (query removed) |
-| Has Items / Visited count without the partial indexes | 1,822 / 1,647 | 911 / 911         |
-
-Storage: +16 KB. The one-time backfill writes 911 rows.
-
-**Risk.** Counters can drift if rows are ever written outside the app, for
-example manual SQL in Drizzle Studio. Keep a one-line repair query
-(the `UPDATE` above) in `DEPLOYMENT.md`.
-
-## 3. One-row totals table (optional)
-
-`count(*)` of all lists reads 911 rows on every dashboard load (0.37 ms in
-production). A `ListingStats(total)` row, incremented in `listing.create` and
-decremented in the delete mutations, would make it 1 row read (expected, not
-measured). Combined with option 2, Has Items and Visited counts would read 2
-and about 176 rows. At 911 lists the absolute saving is small; this becomes
-worthwhile only if the table grows by orders of magnitude.
-
-## Evaluated and rejected
-
-- **Covering index `Item(listingLabel, id, value)`.** Measured no change in
-  rows read (3,240 for a 50-list page, 563 for the largest list) and no timing
-  change, for +1.3 MB. D1 doesn't count the table lookups it would skip.
-- **Index on `Listing(createdAt)`.** Not needed: list pages now order by `id`,
-  which is the same order (already shipped).
-- **Integer foreign keys (`Item.listingId` instead of the 16-character
-  label).** Would shrink indexes, but it is a large data migration touching
-  every item and visit, and wasn't measured. Not worth it at this size.
-
-## Suggested order, if any
-
-1. Option 2 (counters), if dashboard filters feel slow. Low risk, no extra
-   writes.
-2. Option 1 (FTS), only after the backup plan accounts for virtual tables, or
-   if search ever moves to the public site.
-3. Option 3 only at much larger scale.
+- Rows read: D1 `meta.rows_read` from a Worker binding on a local D1
+  (Miniflare) restored from the 2026-12-06 production backup. Baselines match
+  production exactly.
+- Local timings: p50 of 7 runs, about 1 ms resolution; directional only.
+- Payload and serialization: the real `getAllPaginated` handler and superjson
+  run in Bun against the same backup (40 runs, p50). Bun's engine differs from
+  the Workers runtime, so absolute times are indicative.
+- Production latency: Workers logs; a single admin session in 7 days, so
+  login-check and round-trip figures are estimates, not distributions.
+- Not measured: Supabase `getUser()` breakdown, `getClaims()` latency,
+  Time Travel behavior with FTS tables, and anything at much larger data
+  sizes.
