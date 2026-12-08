@@ -16,7 +16,12 @@ export function featureUrls(): Plugin {
     },
     load(id) {
       if (id !== "\0virtual:feature-urls") return;
-      return ["ListImportDialog", "ListExportDialog", "Sort"]
+      return [
+        "ListImportDialog",
+        "ListExportDialog",
+        "Sort",
+        "CreatePollButton",
+      ]
         .map((name) => {
           const source = `/src/components/${name}.tsx`;
           const value = build

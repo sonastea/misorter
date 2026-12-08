@@ -13,7 +13,7 @@ export default defineConfig({
         // This keeps retrying its entry URL sufficient after a failed native import.
         manualChunks(id) {
           if (
-            /\/(?:utils\/(?:feature-loaders|react-keys)\.ts|components\/(?:ConfirmModal|ListTransferStatus)\.tsx|select\/select\.js|hooks\/use-resolve-button-type\.js)$/.test(
+            /\/(?:utils\/(?:feature-loaders|react-keys)\.ts|components\/(?:ConfirmModal|ListTransferStatus)\.tsx|select\/select\.js|hooks\/use-resolve-button-type\.js|@headlessui\/react\/dist\/utils\/bugs\.js|sonner\/dist\/index\.mjs)$/.test(
               id
             )
           )

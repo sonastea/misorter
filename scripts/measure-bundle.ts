@@ -74,9 +74,10 @@ const groups = {
   import: assets([keyFor("/src/components/ListImportDialog.tsx")]),
   export: assets([keyFor("/src/components/ListExportDialog.tsx")]),
   sort: assets([keyFor("/src/components/Sort.tsx")]),
+  poll: assets([keyFor("/src/components/CreatePollButton.tsx")]),
   total: readdirSync(join(dist, "assets")).map((file) => `assets/${file}`),
 };
-for (const feature of ["import", "export", "sort"] as const) {
+for (const feature of ["import", "export", "sort", "poll"] as const) {
   groups[feature] = groups[feature].filter(
     (file) => !groups.homepage.includes(file)
   );

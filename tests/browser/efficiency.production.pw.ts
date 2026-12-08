@@ -19,6 +19,7 @@ const feature = {
   import: fileFor("/src/components/ListImportDialog.tsx"),
   export: fileFor("/src/components/ListExportDialog.tsx"),
   sort: fileFor("/src/components/Sort.tsx"),
+  poll: fileFor("/src/components/CreatePollButton.tsx"),
 };
 const draft = {
   label: "source",
@@ -357,6 +358,87 @@ test("failed sorting and export chunks retry without losing the running session"
   });
   expect(sortAttempts).toBe(2);
   expect(exportAttempts).toBe(2);
+});
+
+async function startSort(page: Page, values: string[]) {
+  for (const value of values) {
+    await page
+      .getByLabel("Add an item to the list", { exact: true })
+      .fill(value);
+    await page
+      .getByRole("button", { name: "Add item to the list", exact: true })
+      .click();
+  }
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+}
+
+test("anonymous Start never requests the Twitch poll chunk", async ({
+  page,
+}) => {
+  await api(page);
+  const requested: string[] = [];
+  page.on("request", (request) =>
+    requested.push(new URL(request.url()).pathname.slice(1))
+  );
+  await page.goto("/");
+  await startSort(page, ["Alpha", "Bravo", "Charlie"]);
+  await expect(
+    page.getByRole("button", {
+      name: "Sign in through twitch to create polls",
+    })
+  ).toBeVisible();
+  await page.locator(".sort-leftField").click();
+  await expect(page.locator(".sort-gridHeader")).toContainText("Battle #2");
+  expect(requested).toContain(feature.sort);
+  expect(requested).not.toContain(feature.poll);
+});
+
+test("a failed Twitch poll chunk retries in the toolbar while battles continue", async ({
+  page,
+  context,
+}) => {
+  await api(page);
+  await page.route("https://id.twitch.tv/oauth2/validate", (route) =>
+    route.fulfill({ json: { user_id: "broadcaster" } })
+  );
+  const pollRequests: string[] = [];
+  await page.route(`**/${feature.poll}*`, (route) => {
+    pollRequests.push(route.request().url());
+    return pollRequests.length === 1 ? route.abort("failed") : route.continue();
+  });
+  await page.goto("/");
+  await context.addCookies([
+    {
+      name: "Authorization",
+      value: "Bearer test-token",
+      url: new URL("/", page.url()).href,
+    },
+  ]);
+  await startSort(page, ["Alpha", "Bravo", "Charlie"]);
+  const retry = page.getByRole("button", {
+    name: "Retry loading Twitch poll",
+  });
+  await expect(retry).toBeVisible();
+  const header = page.locator(".sort-gridHeader");
+  await expect(header).toContainText("Battle #1");
+  await page.locator(".sort-leftField").click();
+  await expect(header).toContainText("Battle #2");
+  const option1 = await page.locator("#leftField").innerText();
+  const retried = page.waitForResponse(
+    (response) =>
+      response.url().includes(`${feature.poll}?retry=1`) && response.ok()
+  );
+  await retry.click();
+  await retried;
+  const poll = page.getByRole("button", { name: "Create a twitch poll" });
+  await expect(poll).toBeFocused();
+  await poll.click();
+  await expect(page.locator(".sort-pollPanel")).toBeVisible();
+  await expect(page.getByLabel("Option 1", { exact: true })).toHaveValue(
+    option1
+  );
+  await expect(header).toContainText("Battle #2");
+  expect(pollRequests).toHaveLength(2);
 });
 
 test("a departed setup ignores its load and returning starts a fresh session without another visit", async ({

@@ -1,15 +1,23 @@
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { deleteCookie, getCookie } from "@utils/cookies";
+
+export type CreatePollButtonProps = {
+  option1: string;
+  option2: string;
+  /** Cookie access stays in Sort's graph so this chunk shares nothing with it. */
+  getAuthorization: () => string | undefined;
+  onUnauthorized: () => void;
+  autoFocus?: boolean;
+};
 
 const CreatePollButton = ({
   option1,
   option2,
-}: {
-  option1: string;
-  option2: string;
-}) => {
+  getAuthorization,
+  onUnauthorized,
+  autoFocus,
+}: CreatePollButtonProps) => {
   const [title, setTitle] = useState<string>(`${option1} or ${option2}`);
   const [newOption1, setNewOption1] = useState<string>(option1);
   const [newOption2, setNewOption2] = useState<string>(option2);
@@ -30,7 +38,7 @@ const CreatePollButton = ({
     const data = await fetch("https://api.twitch.tv/helix/polls", {
       method: "POST",
       headers: {
-        Authorization: `${getCookie("Authorization")}`,
+        Authorization: `${getAuthorization()}`,
         "Client-Id": clientId,
         "Content-Type": "application/json",
       },
@@ -44,7 +52,7 @@ const CreatePollButton = ({
 
     if (data.status === 401) {
       toast.error("Unauthorized to create poll");
-      deleteCookie("Authorization");
+      onUnauthorized();
     }
 
     if (data.status === 403) {
@@ -61,6 +69,7 @@ const CreatePollButton = ({
       <Popover>
         <PopoverButton
           aria-label="Create a twitch poll"
+          autoFocus={autoFocus}
           className="sort-utility"
           type="button"
           title="Create a twitch poll"

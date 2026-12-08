@@ -2207,8 +2207,17 @@ html[data-theme="dark"] .home-start:hover {
   flex: none;
 }
 
+.sort-utility-placeholder {
+  pointer-events: none;
+}
+
 .sort-utility-twitch {
   color: #9146ff;
+}
+
+.sort-utility-twitch[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: progress;
 }
 
 .sort-utility-twitch:hover:not(:disabled) {
