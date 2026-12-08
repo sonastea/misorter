@@ -424,6 +424,11 @@ test("a failed Twitch poll chunk retries in the toolbar while battles continue",
   await page.locator(".sort-leftField").click();
   await expect(header).toContainText("Battle #2");
   const option1 = await page.locator("#leftField").innerText();
+  const option2 = await page.locator("#rightField").innerText();
+  // Battle #2 replaced the right-hand option, so a stale default would show.
+  expect(option2).not.toBe("Bravo");
+  const status = page.getByRole("status").filter({ hasText: "Twitch poll" });
+  await expect(status).toHaveText("Couldn’t load the Twitch poll.");
   const retried = page.waitForResponse(
     (response) =>
       response.url().includes(`${feature.poll}?retry=1`) && response.ok()
@@ -437,8 +442,54 @@ test("a failed Twitch poll chunk retries in the toolbar while battles continue",
   await expect(page.getByLabel("Option 1", { exact: true })).toHaveValue(
     option1
   );
+  await expect(page.getByLabel("Option 2", { exact: true })).toHaveValue(
+    option2
+  );
   await expect(header).toContainText("Battle #2");
   expect(pollRequests).toHaveLength(2);
+});
+
+test("a poll retry that finishes after focus moves on does not steal focus", async ({
+  page,
+  context,
+}) => {
+  await api(page);
+  await page.route("https://id.twitch.tv/oauth2/validate", (route) =>
+    route.fulfill({ json: { user_id: "broadcaster" } })
+  );
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let requests = 0;
+  await page.route(`**/${feature.poll}*`, async (route) => {
+    requests++;
+    if (requests === 1) return route.abort("failed");
+    await held;
+    return route.continue();
+  });
+  await page.goto("/");
+  await context.addCookies([
+    {
+      name: "Authorization",
+      value: "Bearer test-token",
+      url: new URL("/", page.url()).href,
+    },
+  ]);
+  await startSort(page, ["Alpha", "Bravo", "Charlie"]);
+  const retry = page.getByRole("button", {
+    name: "Retry loading Twitch poll",
+  });
+  await retry.click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Twitch poll" })
+  ).toHaveText("Loading the Twitch poll");
+  // The user keeps ranking while the chunk downloads.
+  const left = page.locator(".sort-leftField");
+  await left.focus();
+  release();
+  const poll = page.getByRole("button", { name: "Create a twitch poll" });
+  await expect(poll).toBeVisible();
+  await expect(left).toBeFocused();
+  await expect(poll).not.toBeFocused();
 });
 
 test("a departed setup ignores its load and returning starts a fresh session without another visit", async ({
