@@ -47,6 +47,22 @@ export async function adminFixture(page: Page) {
   });
 }
 
+test("admin inventory metrics summarize the query and the page", async ({
+  page,
+}) => {
+  await adminFixture(page);
+  await page.goto("/admin/dashboard");
+  const cards = page
+    .getByRole("region", { name: "Inventory metrics" })
+    .getByRole("article");
+  await expect(cards).toHaveText([
+    "Total Listings3From current search query",
+    "Items on Page4Across 3 listings",
+    "Visits on Page3Total listing visits in view",
+    "Empty Listings1Listings with zero items",
+  ]);
+});
+
 test("admin disclosures own delayed mouse, touch, cancellation and row timers", async ({
   page,
   context,

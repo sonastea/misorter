@@ -312,29 +312,30 @@ function Dashboard() {
   const totalPages = data
     ? Math.ceil(data.totalCount / DASHBOARD_PAGE_SIZE)
     : 0;
-  const kpiMetrics = useMemo(() => {
-    const listings = filteredListings;
-    const listingsOnPage = listings.length;
-    const totalItems = listings.reduce(
-      (sum, listing) => sum + listing.itemCount,
-      0
-    );
-    const totalVisits = listings.reduce(
-      (sum, listing) => sum + listing.visitCount,
-      0
-    );
-    const zeroItemListings = listings.reduce(
-      (sum, listing) => sum + (listing.itemCount === 0 ? 1 : 0),
-      0
-    );
-
-    return {
-      totalListings: data?.totalCount ?? 0,
-      listingsOnPage,
-      totalItems,
-      totalVisits,
-      zeroItemListings,
-    };
+  const kpiCards = useMemo(() => {
+    let items = 0;
+    let visits = 0;
+    let empty = 0;
+    for (const listing of filteredListings) {
+      items += listing.itemCount;
+      visits += listing.visitCount;
+      if (listing.itemCount === 0) empty++;
+    }
+    const format = numberFormatter.format;
+    return [
+      [
+        "Total Listings",
+        format(data?.totalCount ?? 0),
+        "From current search query",
+      ],
+      [
+        "Items on Page",
+        format(items),
+        `Across ${format(filteredListings.length)} listings`,
+      ],
+      ["Visits on Page", format(visits), "Total listing visits in view"],
+      ["Empty Listings", format(empty), "Listings with zero items"],
+    ];
   }, [data?.totalCount, filteredListings]);
 
   return (
@@ -478,39 +479,13 @@ function Dashboard() {
         className="adminDashboard-kpiStrip"
         aria-label="Inventory metrics"
       >
-        <article className="adminDashboard-kpiCard">
-          <p className="adminDashboard-kpiLabel">Total Listings</p>
-          <p className="adminDashboard-kpiValue">
-            {numberFormatter.format(kpiMetrics.totalListings)}
-          </p>
-          <p className="adminDashboard-kpiMeta">From current search query</p>
-        </article>
-
-        <article className="adminDashboard-kpiCard">
-          <p className="adminDashboard-kpiLabel">Items on Page</p>
-          <p className="adminDashboard-kpiValue">
-            {numberFormatter.format(kpiMetrics.totalItems)}
-          </p>
-          <p className="adminDashboard-kpiMeta">
-            Across {numberFormatter.format(kpiMetrics.listingsOnPage)} listings
-          </p>
-        </article>
-
-        <article className="adminDashboard-kpiCard">
-          <p className="adminDashboard-kpiLabel">Visits on Page</p>
-          <p className="adminDashboard-kpiValue">
-            {numberFormatter.format(kpiMetrics.totalVisits)}
-          </p>
-          <p className="adminDashboard-kpiMeta">Total listing visits in view</p>
-        </article>
-
-        <article className="adminDashboard-kpiCard">
-          <p className="adminDashboard-kpiLabel">Empty Listings</p>
-          <p className="adminDashboard-kpiValue">
-            {numberFormatter.format(kpiMetrics.zeroItemListings)}
-          </p>
-          <p className="adminDashboard-kpiMeta">Listings with zero items</p>
-        </article>
+        {kpiCards.map(([label, value, meta]) => (
+          <article key={label} className="adminDashboard-kpiCard">
+            <p className="adminDashboard-kpiLabel">{label}</p>
+            <p className="adminDashboard-kpiValue">{value}</p>
+            <p className="adminDashboard-kpiMeta">{meta}</p>
+          </article>
+        ))}
       </section>
 
       {visibleSelection.length > 0 && (
