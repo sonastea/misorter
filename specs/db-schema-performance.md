@@ -283,3 +283,41 @@ CREATE TRIGGER `Listing_search_au` AFTER UPDATE OF label, title ON `Listing` BEG
 - Not measured: Supabase `getUser()` breakdown, `getClaims()` latency,
   Time Travel behavior with FTS tables, and anything at much larger data
   sizes.
+
+## 7. List creation: chunked inserts vs `json_each` (measured, rejected)
+
+`listing.create` writes items in multi-row `INSERT ... RETURNING` statements of
+50 rows (D1 allows 100 bound parameters per statement), all in one `db.batch`.
+The alternative binds the whole item array as one JSON string:
+`INSERT INTO Item (value, listingLabel) SELECT j.value, ?1 FROM json_each(?2) AS j ORDER BY j.key RETURNING id, value`
+(2 statements at any size instead of 1 + ceil(n / 50)).
+
+Measured 2026-12-08 against the remote `misorter-dev` D1 (primary, SJC) from a
+`wrangler dev` Worker with a remote binding, using temporary copies of
+`Listing`/`Item` with the same columns and indexes (dropped afterwards).
+Alternating runs after 2 warm-up rounds; `d1 SQL` is the sum of
+`meta.duration` over the batch; wall time includes the local machine's
+round trip to D1, identical for both since each is one batch call.
+
+| Items x chars  | Statements (chunked / json) | d1 SQL p50 ms (chunked / json) | Wall p50 ms (chunked / json) |
+| -------------- | --------------------------: | -----------------------------: | ---------------------------: |
+| 2 x 20         |                       2 / 2 |                    0.36 / 0.42 |                      83 / 84 |
+| 50 x 20        |                       2 / 2 |                    0.56 / 0.59 |                      85 / 81 |
+| 51 x 20        |                       3 / 2 |                    0.61 / 0.52 |                      85 / 85 |
+| 200 x 20 (40)  |                       5 / 2 |                    1.21 / 0.95 |                      79 / 79 |
+| 1000 x 20 (40) |                      21 / 2 |                    4.42 / 3.23 |                      99 / 91 |
+| 1000 x 200     |                      21 / 2 |                    6.41 / 6.12 |                    155 / 141 |
+| 1000 x 1000    |                      21 / 2 |                  12.57 / 12.51 |                    390 / 389 |
+
+15 iterations per row unless marked (40). Verdict: **keep the chunked
+inserts.** The best case saves ~1.2 ms of SQL time on a 1,000-item list and
+nothing measurable near the 1 MiB limit; wall-time differences are within
+run-to-run noise (p90 swings of 20-50 ms). It is not worth a less familiar
+SQL path and a second way of encoding item text.
+
+Both paths round-tripped quotes, newlines, tabs, emoji, astral characters,
+backslashes, JSON-like text, duplicates, combining marks and U+2028 exactly.
+Both also **corrupt lone surrogates** the same way: `"\uD800"` is stored as
+three U+FFFD characters. The list-transfer schema accepts lone surrogates and
+the create path only checks the row count, so such an item is silently
+altered on save. This is pre-existing and independent of the insert method.
