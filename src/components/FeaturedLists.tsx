@@ -34,7 +34,7 @@ const FeaturedLists = ({
   selectedList: string;
   setSelectedList: Dispatch<SetStateAction<string>>;
   title: string;
-  updateList: (data: List, featured: boolean, fromUrl: boolean) => void;
+  updateList: (data: List) => void;
 }) => {
   const navigate = useNavigate();
 
@@ -181,7 +181,7 @@ const FeaturedLists = ({
                     (list) => list.label === selectedList
                   );
                   if (!list) return;
-                  updateList(list, true, false);
+                  updateList(list);
                   toggleOpen();
                   navigate({ to: "/", search: { list: selectedList } });
                 }}

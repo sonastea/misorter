@@ -104,7 +104,7 @@ function Home() {
 
   // Featured Lists
   const [selectedList, setSelectedList] = useState<string>("");
-  const [open, setOpen] = useState(false);
+  // The dialog opens once the user asked for it and the data is in hand.
   const [featuredRequested, setFeaturedRequested] = useState(false);
   const featured = useQuery({
     ...trpc.listing.getFeatured.queryOptions(),
@@ -115,6 +115,7 @@ function Home() {
     retry: false,
   });
   const featuredReady = featured.data !== undefined;
+  const open = featuredRequested && featuredReady;
 
   const { data, isFetching, isError, refetch } = useQuery({
     ...trpc.listing.get.queryOptions({ label: listLabel ?? "" }),
@@ -226,25 +227,10 @@ function Home() {
 
   const toggleFeaturedLists = () => {
     dismissUsageTips();
-    if (open) {
-      setOpen(false);
-      setFeaturedRequested(false);
-    } else if (featuredReady) {
-      setOpen(true);
-    } else {
-      setFeaturedRequested(true);
-      if (!featured.isFetching) void featured.refetch();
-    }
+    setFeaturedRequested(!open);
+    if (!open && !featuredReady && !featured.isFetching)
+      void featured.refetch();
   };
-
-  useEffect(() => {
-    if (featuredRequested && featuredReady) {
-      // Complete the user's pending open request once the query resolves.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setOpen(true);
-      setFeaturedRequested(false);
-    }
-  }, [featuredRequested, featuredReady]);
 
   // Single batched state update for a server-loaded list.
   // Replaces the old setList([]) + N× setList(prev => [...prev]) loop.
@@ -279,10 +265,10 @@ function Home() {
     [createVisit]
   );
 
-  const updateList = useCallback(
-    (data: List, featured: boolean) => {
+  const selectFeaturedList = useCallback(
+    (data: List) => {
       detachedLabelRef.current = undefined;
-      applyServerList(data, featured ? "FEATURED" : "URL");
+      applyServerList(data, "FEATURED");
     },
     [applyServerList]
   );
@@ -458,7 +444,7 @@ function Home() {
           selectedList={selectedList}
           setSelectedList={setSelectedList}
           title="Trending Lists"
-          updateList={updateList}
+          updateList={selectFeaturedList}
         />
 
         <Footer />
