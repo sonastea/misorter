@@ -9,6 +9,12 @@ export type RateLimitOptions = {
   prefix: string;
 };
 
+/** Client IP used as the rate-limit identifier ("unknown" when absent). */
+export const getRequestIp = (request: Request) =>
+  request.headers.get("cf-connecting-ip")?.trim() ||
+  request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+  "unknown";
+
 /**
  * Fixed-window rate limiter stored in D1 (replaces @upstash/ratelimit).
  *

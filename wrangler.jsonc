@@ -4,6 +4,8 @@
   "main": "./src/server/server.ts",
   "compatibility_date": "2026-09-08",
   "compatibility_flags": ["nodejs_compat"],
+  // Minified upload is roughly half the size; stack traces lose local names.
+  "minify": true,
   // The Worker serves the whole app: the Vite build from ./dist plus the tRPC
   // API under /trpc. Run `bun run build` before deploying or previewing.
   // Matching assets and browser navigations (index.html for client-side

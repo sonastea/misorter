@@ -1,5 +1,5 @@
 import { publicProcedure, router } from "@/backend/trpc";
-import { createRateLimit } from "@/utils/rate-limit";
+import { createRateLimit, getRequestIp } from "@/utils/rate-limit";
 import { TRPCError } from "@trpc/server";
 import * as v from "valibot";
 
@@ -22,23 +22,6 @@ const getTwitchCredentials = () => {
   }
 
   return { clientId, clientSecret };
-};
-
-const getRequestIp = (request: Request) => {
-  const cloudflareIp = request.headers.get("cf-connecting-ip")?.trim();
-  if (cloudflareIp) {
-    return cloudflareIp;
-  }
-
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const firstIp = forwardedFor.split(",")[0]?.trim();
-    if (firstIp) {
-      return firstIp;
-    }
-  }
-
-  return "unknown";
 };
 
 type TwitchTokenResponse = {

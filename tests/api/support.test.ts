@@ -1,0 +1,102 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { sendSupportEmail } from "../../src/backend/router/support";
+import { getRequestIp } from "../../src/utils/rate-limit";
+
+const realFetch = globalThis.fetch;
+const env = { ...process.env };
+let requests: { url: string; init: RequestInit }[] = [];
+let reply: Response;
+
+beforeEach(() => {
+  requests = [];
+  reply = Response.json({ id: "email_1" });
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.SUPPORT_FROM_EMAIL = "from@example.com";
+  process.env.SUPPORT_TO_EMAIL = "to@example.com";
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    requests.push({ url, init });
+    return reply;
+  }) as typeof fetch;
+});
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  process.env = { ...env };
+});
+
+const payload = {
+  id: 7,
+  type: "help" as const,
+  topic: "Broken",
+  message: "It broke",
+  email: "user@example.com",
+  createdAt: undefined,
+};
+
+test("posts the submission to the Resend REST API", async () => {
+  await sendSupportEmail(payload);
+
+  expect(requests).toHaveLength(1);
+  const [{ url, init }] = requests;
+  expect(url).toBe("https://api.resend.com/emails");
+  expect(init.method).toBe("POST");
+  expect(new Headers(init.headers).get("authorization")).toBe("Bearer re_test");
+  expect(JSON.parse(String(init.body))).toEqual({
+    from: "from@example.com",
+    to: ["to@example.com"],
+    subject: "[misorter] HELP - Broken",
+    text: [
+      "Submission ID: 7",
+      "Type: help",
+      "Topic: Broken",
+      "Email: user@example.com",
+      "Created At: Unknown",
+      "",
+      "It broke",
+    ].join("\n"),
+    reply_to: "user@example.com",
+  });
+});
+
+test("omits reply_to without a submitter email", async () => {
+  await sendSupportEmail({ ...payload, email: null });
+  const body = JSON.parse(String(requests[0].init.body));
+  expect("reply_to" in body).toBe(false);
+  expect(body.text).toContain("Email: Not provided");
+});
+
+test("rejects with the provider error on a failed response", async () => {
+  reply = Response.json(
+    { name: "validation_error", message: "Invalid from" },
+    { status: 422 }
+  );
+  await expect(sendSupportEmail(payload)).rejects.toThrow(
+    "Resend email request failed: 422 validation_error - Invalid from"
+  );
+});
+
+test("fails before any request when configuration is missing", async () => {
+  delete process.env.RESEND_API_KEY;
+  await expect(sendSupportEmail(payload)).rejects.toThrow("RESEND_API_KEY");
+  process.env.RESEND_API_KEY = "re_test";
+  delete process.env.SUPPORT_TO_EMAIL;
+  await expect(sendSupportEmail(payload)).rejects.toThrow("SUPPORT_TO_EMAIL");
+  expect(requests).toHaveLength(0);
+});
+
+test.each([
+  [
+    { "cf-connecting-ip": " 1.1.1.1 ", "x-forwarded-for": "2.2.2.2" },
+    "1.1.1.1",
+  ],
+  [
+    { "cf-connecting-ip": " ", "x-forwarded-for": " 2.2.2.2 , 3.3.3.3" },
+    "2.2.2.2",
+  ],
+  [{ "x-forwarded-for": " ,3.3.3.3" }, "unknown"],
+  [{}, "unknown"],
+])("getRequestIp(%o) -> %s", (headers, expected) => {
+  expect(getRequestIp(new Request("https://x.test", { headers }))).toBe(
+    expected
+  );
+});

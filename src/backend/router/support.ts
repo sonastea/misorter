@@ -1,10 +1,9 @@
 import { publicProcedure, router } from "@/backend/trpc";
 import { getDb } from "@/db/client";
 import { supportSubmissions } from "@/db/schema";
-import { createRateLimit } from "@/utils/rate-limit";
+import { createRateLimit, getRequestIp } from "@/utils/rate-limit";
 import { TRPCError } from "@trpc/server";
 import { createInsertSchema } from "drizzle-orm/valibot";
-import { Resend } from "resend";
 
 const supportSubmissionsInputSchema = createInsertSchema(supportSubmissions);
 type SubmissionEmailPayload = typeof supportSubmissions.$inferInsert;
@@ -15,39 +14,14 @@ const supportRateLimit = createRateLimit({
   prefix: "ratelimit:support",
 });
 
-let resend: Resend | null = null;
-
-const getResend = () => {
+// Resend's REST API directly: the SDK added ~150 KiB (MIME/webhook deps) to
+// the Worker for this single call.
+export const sendSupportEmail = async (payload: SubmissionEmailPayload) => {
   const resendApiKey = process.env.RESEND_API_KEY;
   if (!resendApiKey) {
     throw new Error("ENV var RESEND_API_KEY is not set!");
   }
 
-  if (!resend) {
-    resend = new Resend(resendApiKey);
-  }
-
-  return resend;
-};
-
-const getRequestIp = (request: Request) => {
-  const cloudflareIp = request.headers.get("cf-connecting-ip")?.trim();
-  if (cloudflareIp) {
-    return cloudflareIp;
-  }
-
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const firstIp = forwardedFor.split(",")[0]?.trim();
-    if (firstIp) {
-      return firstIp;
-    }
-  }
-
-  return "unknown";
-};
-
-const sendSupportEmail = async (payload: SubmissionEmailPayload) => {
   const supportFromEmail = process.env.SUPPORT_FROM_EMAIL;
   const supportToEmail = process.env.SUPPORT_TO_EMAIL;
 
@@ -56,8 +30,6 @@ const sendSupportEmail = async (payload: SubmissionEmailPayload) => {
       "Missing one of required env vars: SUPPORT_FROM_EMAIL, SUPPORT_TO_EMAIL"
     );
   }
-
-  const resendClient = getResend();
 
   const createdAtLocal = payload.createdAt
     ? payload.createdAt.toLocaleString("en-US", {
@@ -71,25 +43,36 @@ const sendSupportEmail = async (payload: SubmissionEmailPayload) => {
       })
     : "Unknown";
 
-  const { error } = await resendClient.emails.send({
-    from: supportFromEmail,
-    to: [supportToEmail],
-    subject: `[misorter] ${payload.type.toUpperCase()} - ${payload.topic}`,
-    text: [
-      `Submission ID: ${payload.id}`,
-      `Type: ${payload.type}`,
-      `Topic: ${payload.topic}`,
-      `Email: ${payload.email ?? "Not provided"}`,
-      `Created At: ${createdAtLocal}`,
-      "",
-      payload.message,
-    ].join("\n"),
-    replyTo: payload.email ?? undefined,
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${resendApiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: supportFromEmail,
+      to: [supportToEmail],
+      subject: `[misorter] ${payload.type.toUpperCase()} - ${payload.topic}`,
+      text: [
+        `Submission ID: ${payload.id}`,
+        `Type: ${payload.type}`,
+        `Topic: ${payload.topic}`,
+        `Email: ${payload.email ?? "Not provided"}`,
+        `Created At: ${createdAtLocal}`,
+        "",
+        payload.message,
+      ].join("\n"),
+      reply_to: payload.email ?? undefined,
+    }),
   });
 
-  if (error) {
+  if (!response.ok) {
+    const error = (await response.json().catch(() => ({}))) as {
+      name?: string;
+      message?: string;
+    };
     throw new Error(
-      `Resend email request failed: ${error.name} - ${error.message}`
+      `Resend email request failed: ${response.status} ${error.name ?? ""} - ${error.message ?? response.statusText}`
     );
   }
 };
