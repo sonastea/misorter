@@ -1,11 +1,19 @@
 import { publicProcedure, router } from "@/backend/trpc";
 import { getDb } from "@/db/client";
-import { supportSubmissions } from "@/db/schema";
+import { supportSubmissions, supportSubmissionTypes } from "@/db/schema";
 import { createRateLimit, getRequestIp } from "@/utils/rate-limit";
 import { TRPCError } from "@trpc/server";
-import { createInsertSchema } from "drizzle-orm/valibot";
+import * as v from "valibot";
 
-const supportSubmissionsInputSchema = createInsertSchema(supportSubmissions);
+// Hand-written rather than drizzle-orm/valibot's createInsertSchema, whose
+// generic column converter added ~10 KiB to the Worker. Mirrors the
+// SupportSubmission column constraints (tests/api/support.test.ts checks).
+export const SupportInputSchema = v.object({
+  type: v.picklist(supportSubmissionTypes),
+  topic: v.pipe(v.string(), v.maxLength(255)),
+  message: v.string(),
+  email: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(255)))),
+});
 type SubmissionEmailPayload = typeof supportSubmissions.$inferInsert;
 
 const supportRateLimit = createRateLimit({
@@ -81,7 +89,7 @@ export const sendSupportEmail = async (payload: SubmissionEmailPayload) => {
 
 export const supportRouter = router({
   submit: publicProcedure
-    .input(supportSubmissionsInputSchema)
+    .input(SupportInputSchema)
     .mutation(async ({ input, ctx }) => {
       const ip = getRequestIp(ctx.req);
       const ratelimitResult = await supportRateLimit.limit(`support:ip:${ip}`);

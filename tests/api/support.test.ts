@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { sendSupportEmail } from "../../src/backend/router/support";
+import { createInsertSchema } from "drizzle-orm/valibot";
+import * as v from "valibot";
+import {
+  SupportInputSchema,
+  sendSupportEmail,
+} from "../../src/backend/router/support";
+import { supportSubmissions } from "../../src/db/schema";
 import { getRequestIp } from "../../src/utils/rate-limit";
 
 const realFetch = globalThis.fetch;
@@ -100,4 +106,32 @@ test.each([
   expect(getRequestIp(new Request("https://x.test", { headers }))).toBe(
     expected
   );
+});
+
+test("the support input schema accepts exactly what the table's insert schema does", () => {
+  const generated = createInsertSchema(supportSubmissions);
+  const long = "x".repeat(256);
+  const cases: unknown[] = [
+    { type: "help", topic: "Bug", message: "Hi" },
+    { type: "feedback", topic: "x".repeat(255), message: "", email: null },
+    { type: "help", topic: "Bug", message: "Hi", email: "a@b.c" },
+    { type: "help", topic: "Bug", message: "Hi", email: "x".repeat(255) },
+    { type: "help", topic: "Bug", message: "Hi", email: long },
+    { type: "help", topic: long, message: "Hi" },
+    { type: "other", topic: "Bug", message: "Hi" },
+    { type: "help", message: "Hi" },
+    { type: "help", topic: "Bug" },
+    { type: "help", topic: 1, message: "Hi" },
+    { type: "help", topic: "Bug", message: "Hi", email: 5 },
+    null,
+    "help",
+  ];
+  for (const input of cases) {
+    const ours = v.safeParse(SupportInputSchema, input);
+    expect([input, ours.success]).toEqual([
+      input,
+      v.safeParse(generated, input).success,
+    ]);
+    if (ours.success) expect(ours.output).toEqual(input as typeof ours.output);
+  }
 });
