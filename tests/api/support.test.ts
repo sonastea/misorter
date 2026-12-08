@@ -41,6 +41,7 @@ test("posts the submission to the Resend REST API", async () => {
   expect(url).toBe("https://api.resend.com/emails");
   expect(init.method).toBe("POST");
   expect(new Headers(init.headers).get("authorization")).toBe("Bearer re_test");
+  expect(new Headers(init.headers).get("user-agent")).toBe("misorter");
   expect(JSON.parse(String(init.body))).toEqual({
     from: "from@example.com",
     to: ["to@example.com"],

@@ -48,6 +48,8 @@ export const sendSupportEmail = async (payload: SubmissionEmailPayload) => {
     headers: {
       Authorization: `Bearer ${resendApiKey}`,
       "Content-Type": "application/json",
+      // Required: Resend rejects requests without a User-Agent (403).
+      "User-Agent": "misorter",
     },
     body: JSON.stringify({
       from: supportFromEmail,
