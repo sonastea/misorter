@@ -367,3 +367,29 @@ test("published JSON Schema agrees on independent shape and field corpus; sample
     expect(v.safeParse(NativeListSchema, input).success).toBe(valid);
   }
 });
+
+test("code-point limits count astral pairs and lone surrogates exactly", () => {
+  // Four code points in six UTF-16 units. The low then high surrogates are
+  // unpaired; the high surrogate is also the last unit in the field.
+  const mixed = "😀\u{20000}\uDC00\uD800";
+  const title = "x".repeat(251) + mixed;
+  const value = "x".repeat(1996) + mixed;
+
+  expect(
+    parseNativeJson(JSON.stringify(document(title, [value])))
+  ).toMatchObject({ success: true, draft: { title, items: [{ value }] } });
+
+  const result = parseNativeJson(
+    JSON.stringify(document("x" + title, ["x" + value]))
+  );
+  expect(result.success).toBe(false);
+  expect(result.issues).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: "title_length", path: ["title"] }),
+      expect.objectContaining({
+        code: "item_length",
+        path: ["items", 0, "value"],
+      }),
+    ])
+  );
+});

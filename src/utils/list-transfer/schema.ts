@@ -25,12 +25,32 @@ const messages = {
     "The native JSON document must be at most 1 MiB (1,048,576 bytes).",
 } as const;
 
+/**
+ * Same result as `[...text].length <= max` (a surrogate pair is one code
+ * point, a lone surrogate is one) without allocating an array per string.
+ */
+const hasAtMostCodePoints = (text: string, max: number): boolean => {
+  const length = text.length;
+  if (length <= max) return true;
+  if (length > 2 * max) return false;
+  let count = 0;
+  for (let i = 0; i < length; i++) {
+    if (++count > max) return false;
+    const high = text.charCodeAt(i);
+    if (high >= 0xd800 && high <= 0xdbff && i + 1 < length) {
+      const low = text.charCodeAt(i + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) i++;
+    }
+  }
+  return true;
+};
+
 const textSchema = (max: number, message: string) =>
   v.pipe(
     v.string(),
     v.check((text) => text.trim().length > 0, messages.blank),
     v.check((text) => !text.includes("\0"), messages.nul),
-    v.check((text) => [...text].length <= max, message)
+    v.check((text) => hasAtMostCodePoints(text, max), message)
   );
 
 export const ListTitleSchema = textSchema(
