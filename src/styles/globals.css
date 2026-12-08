@@ -89,12 +89,10 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem 0.875rem;
-  padding: 0.875rem;
   border-radius: 6px;
-  background: var(--color-bg-secondary);
 }
 .transfer-file-name {
-  flex: 1 1 12rem;
+  flex: 1 1 8rem;
   min-width: 0;
   font-size: 0.875rem;
 }
@@ -112,13 +110,11 @@
   border-width: 2px;
 }
 .transfer-source {
-  min-height: 9rem;
   resize: vertical;
 }
 .transfer-mapping {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
 }
 .transfer-mapping > .transfer-field {
   flex: 1 1 15rem;
@@ -190,18 +186,13 @@ html[data-theme="dark"] .transfer-status-error {
   color: var(--color-red-400);
 }
 .transfer-preview {
-  max-height: 24rem;
   overflow-y: auto;
   overscroll-behavior: contain;
   border-block: 1px solid
     color-mix(in srgb, var(--color-text-primary) 20%, var(--color-bg-primary));
 }
 .transfer-row {
-  display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0.5rem;
-  padding: 1rem 0;
 }
 .transfer-row + .transfer-row {
   border-top: 1px solid var(--color-bg-secondary);
@@ -253,7 +244,6 @@ html[data-theme="dark"] .transfer-status-error {
     gap: 0.5rem;
   }
   .transfer-export-actions .transfer-button {
-    flex: 1 0 auto;
     min-width: max-content;
     white-space: nowrap;
     padding-inline: 0.5rem;
@@ -275,7 +265,6 @@ html[data-theme="dark"] .transfer-button:hover:not(:disabled) {
   background: var(--color-text-once);
   color: var(--color-light-text-primary);
   border-color: transparent;
-  font-weight: 600;
 }
 .transfer-primary:hover:not(:disabled) {
   background: var(--color-once-hover);
@@ -320,9 +309,6 @@ html[data-theme="dark"] .transfer-primary:hover:not(:disabled) {
 }
 .transfer-errors > li + li {
   margin-top: 0.5rem;
-}
-.transfer-summary {
-  font-weight: 600;
 }
 .transfer-item-editor {
   flex: 1;
@@ -421,9 +407,6 @@ html[data-theme="dark"] .transfer-primary:hover:not(:disabled) {
   padding: 0;
   background: transparent;
 }
-.transfer-import-panel .transfer-file-name {
-  flex-basis: 8rem;
-}
 .transfer-import-panel .transfer-source {
   min-height: 6rem;
   max-height: 12rem;
@@ -510,7 +493,6 @@ html[data-theme="dark"] .transfer-primary:hover:not(:disabled) {
   margin-right: auto;
   flex-direction: row;
   align-items: center;
-  gap: 0.75rem;
 }
 .transfer-import-mode > label {
   white-space: nowrap;
@@ -597,9 +579,6 @@ html[data-theme="dark"] .transfer-primary:hover:not(:disabled) {
   }
   .transfer-actions:not(.transfer-import-footer) > .transfer-button {
     flex: 1;
-  }
-  .transfer-preview {
-    max-height: 40vh;
   }
 }
 
@@ -1375,7 +1354,6 @@ html[data-theme="dark"] .featuredLists-try {
 }
 
 html[data-theme="dark"] .featuredLists-try:hover:enabled {
-  color: var(--color-bg-primary);
   background: var(--color-bg-once-dark-hover);
 }
 
@@ -1396,12 +1374,11 @@ html[data-theme="dark"] .featuredLists-try:hover:enabled {
 }
 
 .home-main {
-  padding: 3rem 0 2rem 0;
+  padding: 3rem 0 31rem;
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-bottom: 31rem;
 }
 
 .home-titleContainer {
@@ -2150,7 +2127,6 @@ html[data-theme="dark"] .home-inputButton {
 }
 
 html[data-theme="dark"] .home-inputButton:hover {
-  color: var(--color-bg-secondary);
   background: var(--color-bg-once-dark-hover);
 }
 
@@ -2158,16 +2134,12 @@ html[data-theme="dark"] .home-item {
   color: var(--color-text-primary);
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-control-border);
-  border-radius: 1.3rem;
   box-shadow: var(--md-shadow-dp1);
 }
 
 html[data-theme="dark"] .home-item:hover {
-  color: var(--color-text-primary);
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-text-secondary);
-  border-radius: 1.3rem;
-  box-shadow: var(--md-shadow-dp1);
 }
 
 html[data-theme="dark"] .home-removeItem {
@@ -2179,12 +2151,10 @@ html[data-theme="dark"] .home-removeItem:hover {
 }
 
 html[data-theme="dark"] .home-reset {
-  color: var(--color-text-primary);
   background: var(--color-bg-primary);
 }
 
 html[data-theme="dark"] .home-reset:hover {
-  color: var(--color-text-primary);
   background: var(--color-bg-secondary);
 }
 
@@ -2411,9 +2381,6 @@ html[data-theme="light"] .sort-both:hover:enabled {
 .sort-both {
   overflow-wrap: anywhere;
   min-width: 0;
-}
-
-.sort-both {
   grid-area: both;
 }
 
@@ -2589,7 +2556,6 @@ html[data-theme="dark"] .sort-rightField,
 html[data-theme="dark"] .sort-both {
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-control-border);
-  box-shadow: var(--md-shadow-dp1);
 }
 
 html[data-theme="dark"] .sort-back {
@@ -2599,18 +2565,15 @@ html[data-theme="dark"] .sort-back {
 
 html[data-theme="dark"] .sort-back:hover {
   color: #56a0ff;
-  font-weight: 700;
 }
 
 html[data-theme="dark"] .sort-pollForm {
   border: transparent;
-  background: var(--color-bg-secondary);
   box-shadow: var(--md-shadow-dp2);
 }
 
 html[data-theme="dark"] .sort-pollInput {
   color: var(--color-text-primary);
-  border-radius: 0.15rem;
   background: var(--color-bg-tertiary);
 }
 
@@ -2628,7 +2591,6 @@ html[data-theme="dark"] .sort-pollCancel:hover {
 
 html[data-theme="dark"] .sort-pollConfirm {
   color: var(--color-text-once);
-  border-color: transparent;
 }
 
 html[data-theme="dark"] .sort-pollConfirm:hover {
@@ -2652,8 +2614,6 @@ html[data-theme="dark"] .sort-export {
 }
 
 html[data-theme="dark"] .sort-export:hover {
-  color: var(--color-bg-secondary);
-  border-color: var(--color-bg-once-dark-hover);
   background: var(--color-bg-once-dark-hover);
 }
 
@@ -3073,7 +3033,6 @@ html[data-theme="light"] .supportForm-trigger {
   }
 
   .sort-container {
-    margin: 0.5rem;
     grid-gap: 0.5rem;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     grid-template-areas:
@@ -3100,7 +3059,6 @@ html[data-theme="light"] .supportForm-trigger {
   }
 
   .sort-resultsTable {
-    width: 100%;
     max-width: 98vw;
   }
 
@@ -3122,7 +3080,6 @@ html[data-theme="light"] .supportForm-trigger {
     bottom: 4rem;
     left: 0;
     justify-content: center;
-    padding: 1rem;
   }
 
   .supportForm-panel {
@@ -3136,10 +3093,6 @@ html[data-theme="light"] .supportForm-trigger {
     pointer-events: none;
     transform: translateY(100%);
   }
-}
-
-html[data-theme="dark"] .supportForm-typeButton:hover {
-  background: var(--color-bg-tertiary);
 }
 
 html[data-theme="dark"] .supportForm-typeButton-active:hover {
