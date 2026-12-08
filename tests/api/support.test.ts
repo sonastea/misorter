@@ -135,3 +135,17 @@ test("the support input schema accepts exactly what the table's insert schema do
     if (ours.success) expect(ours.output).toEqual(input as typeof ours.output);
   }
 });
+
+test("client-supplied id and createdAt are stripped, not stored", () => {
+  // Intentional difference from createInsertSchema, which validated these:
+  // the database assigns both, so the router never reads them.
+  const result = v.safeParse(SupportInputSchema, {
+    type: "help",
+    topic: "Bug",
+    message: "Hi",
+    id: "not-a-number",
+    createdAt: "yesterday",
+  });
+  expect(result.success).toBe(true);
+  expect(result.output).toEqual({ type: "help", topic: "Bug", message: "Hi" });
+});
