@@ -7,15 +7,14 @@ export const LIST_TRANSFER_LIMITS = {
   maxItemCodePoints: 2_000,
 } as const;
 
-export const ImportIssueSchema = v.object({
-  severity: v.picklist(["error", "info"]),
-  code: v.string(),
-  message: v.string(),
-  path: v.optional(v.array(v.union([v.string(), v.number()]))),
-  sourceLine: v.optional(v.number()),
-  sourceRecord: v.optional(v.number()),
-});
-export type ImportIssue = v.InferOutput<typeof ImportIssueSchema>;
+export type ImportIssue = {
+  severity: "error" | "info";
+  code: string;
+  message: string;
+  path?: (string | number)[];
+  sourceLine?: number;
+  sourceRecord?: number;
+};
 
 const messages = {
   blank: "Enter a nonblank value.",
@@ -98,7 +97,6 @@ export const CreateListSchema = v.pipe(
   )
 );
 export type ListDraft = v.InferOutput<typeof ListDraftSchema>;
-export type NativeList = v.InferOutput<typeof NativeListSchema>;
 
 export type DraftResult =
   | { success: true; draft: ListDraft; issues: ImportIssue[] }

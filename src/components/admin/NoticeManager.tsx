@@ -15,11 +15,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type SubmitEvent, useState } from "react";
 import { toast } from "sonner";
 import ConfirmModal from "@/components/ConfirmModal";
-import { noticeTypes, type NoticeType } from "@/db/schema";
+import {
+  NOTICE_MESSAGE_MAX,
+  noticeTypes,
+  type NoticeType,
+} from "@/utils/notice";
 import { trpc } from "@/utils/trpc";
-
-// Mirrors NOTICE_MESSAGE_MAX in the notice router, which enforces it.
-const MESSAGE_MAX = 500;
 
 const typeLabels: Record<NoticeType, string> = {
   info: "Info",
@@ -169,14 +170,14 @@ const NoticeForm = ({
           className="adminNotice-textarea"
           value={message}
           onChange={(e) => setMessage(e.target.value)}
-          maxLength={MESSAGE_MAX}
+          maxLength={NOTICE_MESSAGE_MAX}
           required
           disabled={isBusy}
           autoFocus
         />
         <Description className="adminNotice-hint">
-          {message.trim().length}/{MESSAGE_MAX} characters. Shown at the top of
-          the homepage.
+          {message.trim().length}/{NOTICE_MESSAGE_MAX} characters. Shown at the
+          top of the homepage.
         </Description>
       </Field>
 

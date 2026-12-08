@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { trpc } from "@utils/trpc";
 import { useState } from "react";
-import { type NoticeType } from "@/db/schema";
+import { type NoticeType } from "@/utils/notice";
 
 const NoticeBanner = () => {
   const [dismissed, setDismissed] = useState(false);

@@ -1,11 +1,8 @@
 import { sqliteTable, integer, text, index } from "drizzle-orm/sqlite-core";
 import { defineRelations, sql } from "drizzle-orm";
-
-export const noticeTypes = ["info", "warning", "error", "success"] as const;
-export type NoticeType = (typeof noticeTypes)[number];
+import { noticeTypes } from "@/utils/notice";
 
 export const supportSubmissionTypes = ["help", "feedback"] as const;
-export type SupportSubmissionType = (typeof supportSubmissionTypes)[number];
 
 export const activityLogActions = [
   "listing_delete",
@@ -15,7 +12,6 @@ export const activityLogActions = [
   "notice_update",
   "notice_delete",
 ] as const;
-export type ActivityLogAction = (typeof activityLogActions)[number];
 
 // SQLite has no native timestamp type. Dates are stored as Unix epoch
 // milliseconds so they keep the precision Postgres `timestamp` had, and the

@@ -1,6 +1,7 @@
 import { protectedProcedure, publicProcedure, router } from "@/backend/trpc";
 import { DbClient, getDb } from "@/db/client";
-import { activityLogs, noticeTypes, notices } from "@/db/schema";
+import { activityLogs, notices } from "@/db/schema";
+import { NOTICE_MESSAGE_MAX, noticeTypes } from "@/utils/notice";
 import { getCache } from "@/utils/cache";
 import { storeRefreshed } from "@/utils/cache-refresh";
 import { TRPCError } from "@trpc/server";
@@ -24,7 +25,6 @@ type Notice = typeof notices.$inferSelect;
 export const NOTICE_SCHEDULE_KEY = "notice:schedule";
 const NOTICE_SCHEDULE_TTL = 24 * 60 * 60; // seconds
 const NOTICE_SCHEDULE_LIMIT = 100;
-export const NOTICE_MESSAGE_MAX = 500;
 
 const isoDate = v.pipe(v.string(), v.isoTimestamp(), v.toDate());
 const CachedScheduleSchema = v.array(
