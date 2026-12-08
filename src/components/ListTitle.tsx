@@ -1,4 +1,4 @@
-import { Button, Popover } from "@headlessui/react";
+import { Button } from "@headlessui/react";
 import { RefObject, useEffect, useId, useRef, useState } from "react";
 import UsageTips from "@/components/UsageTips";
 
@@ -47,7 +47,7 @@ const ListTitle = ({
   }, [focusRef]);
 
   return (
-    <Popover
+    <div
       ref={containerRef}
       className="home-titleContainer"
       data-revealed={hovered || focused || showTips}
@@ -131,7 +131,7 @@ const ListTitle = ({
       {showTips && (
         <UsageTips onDismiss={onDismissTips} returnFocusRef={buttonRef} />
       )}
-    </Popover>
+    </div>
   );
 };
 

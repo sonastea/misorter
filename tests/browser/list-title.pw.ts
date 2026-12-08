@@ -190,6 +190,23 @@ test("keyboard focus reveals editing and Escape dismisses the one-time tip", asy
   await expect(hint).toHaveCount(0);
 });
 
+test("Escape after clicking inside a hint returns focus to its control", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.clock.runFor(1000);
+  const hint = page.getByRole("complementary", { name: "Quick tips" });
+  await hint.getByRole("heading", { name: "Quick tips" }).click();
+  await expect(hint).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Edit title", exact: true })
+  ).toBeFocused();
+});
+
 test("the discovery tip stays out of loaded lists and active drafts", async ({
   page,
 }) => {

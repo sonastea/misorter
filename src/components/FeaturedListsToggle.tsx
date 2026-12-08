@@ -1,4 +1,4 @@
-import { Button, Popover, PopoverPanel, Transition } from "@headlessui/react";
+import { Button, Transition } from "@headlessui/react";
 import { useEffect, useRef, useState } from "react";
 
 const discoveryKey = "misorter:trending-discovery-dismissed:v1";
@@ -48,7 +48,7 @@ const FeaturedListsToggle = ({
   };
 
   return (
-    <Popover className="featuredLists-discovery">
+    <div className="featuredLists-discovery">
       <Button
         ref={buttonRef}
         className="toggle featuredLists group"
@@ -80,9 +80,9 @@ const FeaturedListsToggle = ({
       )}
       <Transition show={visible && showDiscovery && !open && !dismissed}>
         {/* Visibility is controlled by first-visit state, not a toggle click. */}
-        <PopoverPanel
-          static
-          as="aside"
+        <aside
+          // A click inside focuses the panel so its Escape handler still runs.
+          tabIndex={-1}
           className="featuredLists-callout"
           aria-label="Discover trending lists"
           onKeyDown={(event) => {
@@ -111,9 +111,9 @@ const FeaturedListsToggle = ({
               Dismiss
             </Button>
           </div>
-        </PopoverPanel>
+        </aside>
       </Transition>
-    </Popover>
+    </div>
   );
 };
 

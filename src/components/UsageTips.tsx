@@ -1,4 +1,4 @@
-import { Button, PopoverPanel } from "@headlessui/react";
+import { Button } from "@headlessui/react";
 import { type RefObject, useEffect, useRef } from "react";
 
 const discoveryKey = "misorter:usage-tips-dismissed:v1";
@@ -78,10 +78,11 @@ const UsageTips = ({
   };
 
   return (
-    <PopoverPanel
-      static
-      as="aside"
+    <aside
       ref={panelRef}
+      // Like the former PopoverPanel: a click inside focuses the panel, so
+      // Escape still returns focus to the Edit button.
+      tabIndex={-1}
       className="usageTips-region"
       aria-label="Quick tips"
     >
@@ -131,7 +132,7 @@ const UsageTips = ({
           </Button>
         </div>
       </div>
-    </PopoverPanel>
+    </aside>
   );
 };
 
