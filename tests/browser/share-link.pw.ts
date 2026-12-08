@@ -284,3 +284,44 @@ for (const replacement of ["edit", "import", "navigation"]) {
     expect(api.visits.some(({ source }) => source === "NEW")).toBe(false);
   });
 }
+
+test("ties have dense ranks and results survive collapse and reopen", async ({
+  page,
+}) => {
+  await sharingApi(page);
+  await page.goto("/?list=source");
+  await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
+    "Alpha"
+  );
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+
+  const header = page.locator(".sort-gridHeader");
+  const tie = page.getByRole("button", { name: "Tie", exact: true });
+  await expect(header).toBeFocused();
+  await expect(header).toContainText("Gamma versus Delta");
+  await tie.click();
+  await expect(header).toContainText("Alpha versus Beta");
+  await tie.click();
+  await expect(header).toContainText("Alpha versus Gamma");
+  await page.getByRole("button", { name: "Alpha", exact: true }).click();
+
+  const toggle = page.getByRole("button", { name: "Collapse results" });
+  const show = page.getByRole("button", { name: "Show results" });
+  const table = page.getByRole("table", { name: "Ranking results" });
+  const png = page.getByRole("button", { name: "Download as png" });
+  const cells = ["1", "Alpha", "1", "Beta", "2", "Gamma", "2", "Delta"];
+
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(table.getByRole("cell")).toHaveText(cells);
+
+  await toggle.click();
+  await expect(show).toBeFocused();
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await expect(table).toHaveCount(0);
+  await expect(png).toHaveCount(0);
+
+  await show.click();
+  await expect(table.getByRole("cell")).toHaveText(cells);
+  await expect(png).toBeEnabled();
+});

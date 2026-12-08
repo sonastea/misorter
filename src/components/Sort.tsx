@@ -1,6 +1,4 @@
 import {
-  ReactElement,
-  RefObject,
   Suspense,
   lazy,
   useCallback,
@@ -40,23 +38,58 @@ type SortEngine = {
   finishFlag: number;
 };
 
-const createSortEngine = (): SortEngine => {
+// Thanks to https://biasorter.tumblr.com/ for the sorting algorithm.
+// Split the input into halves until every member list has one item; merges
+// then run from the last pair back to the root.
+const createSortEngine = (size: number): SortEngine => {
+  const lstMember = [Array.from({ length: size }, (_, index) => index)];
+  const parent = [-1];
+  let totalSize = 0;
+  for (let i = 0; i < lstMember.length; i++) {
+    const members = lstMember[i];
+    if (members.length < 2) continue;
+    const mid = Math.ceil(members.length / 2);
+    lstMember.push(members.slice(0, mid), members.slice(mid));
+    parent.push(i, i);
+    totalSize += members.length;
+  }
   return {
-    lstMember: [],
-    parent: [],
-    equal: [],
-    rec: [],
-    cmp1: 0,
-    cmp2: 0,
+    lstMember,
+    parent,
+    // equal[i] links item i to the item it tied with (-1: none).
+    equal: new Array<number>(size + 1).fill(-1),
+    rec: new Array<number>(size).fill(0),
+    cmp1: lstMember.length - 2,
+    cmp2: lstMember.length - 1,
     head1: 0,
     head2: 0,
     nrec: 0,
-    numQuestion: 0,
-    totalSize: 0,
+    numQuestion: 2, // Battle #1 is shown by the initial state.
+    totalSize,
     finishSize: 0,
     finishFlag: 0,
   };
 };
+
+type ResultRow = { id: string; rank: number; value: string };
+
+/** Dense ranking: tied items (linked via `equal`) share a rank. */
+function rankResults(eng: SortEngine, list: ListItem[]): ResultRow[] | null {
+  const order = eng.lstMember[0];
+  if (!order || order.length !== list.length) return null;
+  const rows: ResultRow[] = [];
+  let rank = 1;
+  for (let i = 0; i < order.length; i++) {
+    const item = list[order[i]];
+    if (!item) {
+      console.error(`Item not found at index ${order[i]}`);
+      return null;
+    }
+    rows.push({ id: item.id, rank, value: item.value });
+    if (i < order.length - 1 && eng.equal[order[i]] !== order[i + 1]) rank++;
+  }
+  return rows;
+}
 
 const Sort = ({
   title,
@@ -191,67 +224,7 @@ const SortSession = ({
   const openExport = () => {
     void exporter.request(() => setExportOpen(true));
   };
-  // Thanks to biasorter.tumblr.com for the code
-  // https://biasorter.tumblr.com/
-  function initList(eng: SortEngine, ogList: ListItem[]) {
-    let n = 0;
-    let mid;
-
-    // Clear previous state completely
-    eng.lstMember.length = 0;
-    eng.parent.length = 0;
-    eng.equal.length = 0;
-    eng.rec.length = 0;
-
-    // The sequence that you should sort
-    eng.lstMember[n] = Array.from({ length: ogList.length }, (_, i) => i);
-    eng.parent[n] = -1;
-    eng.totalSize = 0;
-    n++;
-
-    for (let i = 0; i < eng.lstMember.length; i++) {
-      // And element divides it in two/more than two
-      // Increase divided sequence of last in first member
-      if (eng.lstMember[i].length >= 2) {
-        mid = Math.ceil(eng.lstMember[i].length / 2);
-
-        eng.lstMember[n] = eng.lstMember[i].slice(0, mid);
-        eng.totalSize += eng.lstMember[n].length;
-        eng.parent[n] = i;
-        n++;
-
-        eng.lstMember[n] = eng.lstMember[i].slice(mid);
-        eng.totalSize += eng.lstMember[n].length;
-        eng.parent[n] = i;
-        n++;
-      }
-    }
-
-    // Preserve this sequence
-    eng.rec.length = ogList.length;
-    eng.rec.fill(0);
-    eng.nrec = 0;
-
-    // List that keeps your results
-    // Value of link initial
-    eng.equal.length = ogList.length + 1;
-    eng.equal.fill(-1);
-
-    eng.cmp1 = eng.lstMember.length - 2;
-    eng.cmp2 = eng.lstMember.length - 1;
-    eng.head1 = 0;
-    eng.head2 = 0;
-    eng.numQuestion = 1;
-    eng.finishSize = 0;
-    eng.finishFlag = 0;
-  }
-
-  const [initialEngine] = useState(() => {
-    const eng = createSortEngine();
-    initList(eng, ogList);
-    eng.numQuestion++;
-    return eng;
-  });
+  const [initialEngine] = useState(() => createSortEngine(ogList.length));
   const engineRef = useRef(initialEngine);
   const [finishedSort, setFinishedSort] = useState(false);
   const [goBack, setGoBack] = useState(false);
@@ -263,30 +236,21 @@ const SortSession = ({
     () => "" + ogList[initialEngine.lstMember[initialEngine.cmp2][0]]?.value
   );
   const [battle, setBattle] = useState({ num: 1, percent: 0 });
-  const [results, setResults] = useState<SortResults | null>(null);
-  const ref = useRef<HTMLTableElement>(null);
+  const [results, setResults] = useState<ResultRow[] | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   useEffect(() => headerRef.current?.focus(), []);
 
-  // Helper function to add element and its equal chain to rec
+  // Append the chosen head and every item tied to it.
   function addToRecWithEquals(
     eng: SortEngine,
-    listIndex: number,
+    listIndex: 1 | 2,
     headRef: { value: number }
   ) {
-    eng.rec[eng.nrec++] =
-      listIndex === 1
-        ? eng.lstMember[eng.cmp1][headRef.value++]
-        : eng.lstMember[eng.cmp2][headRef.value++];
-    eng.finishSize++;
-
-    while (eng.equal[eng.rec[eng.nrec - 1]] !== -1) {
-      eng.rec[eng.nrec++] =
-        listIndex === 1
-          ? eng.lstMember[eng.cmp1][headRef.value++]
-          : eng.lstMember[eng.cmp2][headRef.value++];
+    const members = eng.lstMember[listIndex === 1 ? eng.cmp1 : eng.cmp2];
+    do {
+      eng.rec[eng.nrec++] = members[headRef.value++];
       eng.finishSize++;
-    }
+    } while (eng.equal[eng.rec[eng.nrec - 1]] !== -1);
   }
 
   function sortList(eng: SortEngine, flag: number) {
@@ -360,11 +324,8 @@ const SortSession = ({
 
       setFinishedSort(true);
       setShowResults(true);
-      setResults({
-        lstMember: eng.lstMember.map((members) => [...members]),
-        equal: [...eng.equal],
-        list: ogList,
-      });
+      // Rank once; later renders (share, export, toggle) reuse the rows.
+      setResults(rankResults(eng, ogList));
 
       eng.finishFlag = 1;
     } else {
@@ -498,111 +459,40 @@ const SortSession = ({
 
       {finishedSort && results && (
         <Results
-          eng={results}
-          ogList={ogList}
-          finishedSort={finishedSort}
+          rows={results}
           showResults={showResults}
           onToggleResults={() => setShowResults((prev) => !prev)}
-          tableRef={ref}
         />
       )}
     </>
   );
 };
 
-const ResultsItem = ({ ranking, item }: { ranking: number; item: string }) => {
-  return (
-    <tr className="sort-itemRow">
-      <td className="sort-leftItemRow">{ranking}</td>
-      <td className="sort-rightItemRow">{item}</td>
-    </tr>
-  );
-};
-
-type SortResults = Pick<SortEngine, "lstMember" | "equal"> & {
-  list: ListItem[];
-};
-
 const Results = ({
-  eng,
-  ogList,
-  finishedSort,
+  rows,
   showResults,
   onToggleResults,
-  tableRef,
 }: {
-  eng: SortResults;
-  ogList: ListItem[];
-  finishedSort: boolean;
+  rows: ResultRow[];
   showResults: boolean;
   onToggleResults: () => void;
-  tableRef: RefObject<HTMLTableElement | null>;
 }) => {
-  let ranking: number = 1;
-  const resultsItems: ReactElement<typeof ResultsItem>[] = [];
-
-  // Safety check: ensure data is valid and consistent
-  // lstMember[0] should exist, have the right length, and all indices should be valid
-  if (
-    !eng.lstMember[0] ||
-    eng.lstMember[0].length !== ogList.length ||
-    !finishedSort ||
-    ogList !== eng.list
-  ) {
-    return null;
-  }
-
-  for (let i = 0; i < ogList.length; i++) {
-    const itemIndex = eng.lstMember[0][i];
-
-    // Safety check: ensure the index is valid
-    if (itemIndex === undefined || itemIndex >= ogList.length) {
-      console.error(`Invalid index ${itemIndex} at position ${i}`);
-      return null;
-    }
-
-    const item = ogList[itemIndex];
-
-    // Safety check: ensure the item exists
-    if (!item) {
-      console.error(`Item not found at index ${itemIndex}`);
-      return null;
-    }
-
-    resultsItems.push(
-      <ResultsItem key={i} ranking={ranking} item={item.value} />
-    );
-
-    if (
-      i < ogList.length - 1 &&
-      eng.equal[eng.lstMember[0][i]] !== eng.lstMember[0][i + 1]
-    ) {
-      ranking++;
-    }
-  }
-
   return (
     <div className="sort-resultsContainer">
-      {finishedSort && (
-        <button
-          className="sort-toggleResults"
-          type="button"
-          autoFocus
-          aria-expanded={showResults}
-          aria-controls="ResultsContainer"
-          onClick={onToggleResults}
-        >
-          {showResults ? "Collapse results" : "Show results"}
-        </button>
-      )}
+      <button
+        className="sort-toggleResults"
+        type="button"
+        autoFocus
+        aria-expanded={showResults}
+        aria-controls="ResultsContainer"
+        onClick={onToggleResults}
+      >
+        {showResults ? "Collapse results" : "Show results"}
+      </button>
       {showResults && (
         <>
           <div id="ResultsContainer" className="sort-resultsContainer">
-            <table
-              id="ResultsTable"
-              className="sort-resultsTable"
-              ref={tableRef}
-            >
+            <table className="sort-resultsTable">
               <caption className="sr-only">Ranking results</caption>
               <thead className="sort-resultsHeaderContainer">
                 <tr>
@@ -610,7 +500,14 @@ const Results = ({
                   <th className="sort-resultsHeader">options</th>
                 </tr>
               </thead>
-              <tbody>{resultsItems}</tbody>
+              <tbody>
+                {rows.map(({ id, rank, value }) => (
+                  <tr key={id} className="sort-itemRow">
+                    <td className="sort-leftItemRow">{rank}</td>
+                    <td className="sort-rightItemRow">{value}</td>
+                  </tr>
+                ))}
+              </tbody>
             </table>
           </div>
           <Suspense fallback={<DownloadAsPngSkeleton />}>
