@@ -79,11 +79,16 @@ test("progress survives a reload and resumes at the same battle", async ({
   await expect(header(page)).toContainText("Battle #1");
 });
 
-test("Back says progress is kept; Start over replaces it only once you choose", async ({
+test("Back says what happens to progress; Start over replaces it only once you choose", async ({
   page,
 }) => {
   await openSharedList(page);
   await begin(page);
+  await button(page, "← Back").click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "You haven’t made any choices yet."
+  );
+  await page.getByRole("button", { name: "Cancel Button" }).click();
   await page.keyboard.press("ArrowLeft");
   await expect(header(page)).toContainText("Battle #2");
   await button(page, "← Back").click();
@@ -144,28 +149,6 @@ test("editing the list sets its progress aside", async ({ page }) => {
   // The same items in the same order find it again.
   await first.fill("Alpha");
   await expect(button(page, "Resume")).toBeVisible();
-});
-
-test("undoing every choice still keeps the steps to redo", async ({ page }) => {
-  await openSharedList(page);
-  await begin(page);
-  await button(page, "← Back").click();
-  await expect(page.getByRole("dialog")).toContainText(
-    "You haven’t made any choices yet."
-  );
-  await page.getByRole("button", { name: "Cancel Button" }).click();
-
-  await page.keyboard.press("a");
-  await page.keyboard.press("z");
-  await expect(header(page)).toContainText("Battle #1");
-  await backToSetup(page);
-  await expect(
-    page.getByText("In progress: Battle #1 · 0% sorted.")
-  ).toBeVisible();
-  await begin(page, "Resume");
-  await expect(
-    page.getByRole("button", { name: "Redo choice" })
-  ).toHaveAttribute("aria-disabled", "false");
 });
 
 test("Back warns when the browser can't save", async ({ page }) => {

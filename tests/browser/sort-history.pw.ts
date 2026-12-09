@@ -6,7 +6,7 @@ const source = {
   items: ["Alpha", "Beta", "Gamma", "Delta"].map((value) => ({ value })),
 };
 
-async function startSharedList(page: Page) {
+async function startSharedList(page: Page, list = source) {
   await page.route("**/trpc/**", async (route) => {
     const url = new URL(route.request().url());
     const names = url.pathname.split("/trpc/")[1].split(",");
@@ -15,7 +15,7 @@ async function startSharedList(page: Page) {
         data: {
           json:
             name === "listing.get"
-              ? source
+              ? list
               : name === "listing.getFeatured"
                 ? []
                 : null,
@@ -31,7 +31,7 @@ async function startSharedList(page: Page) {
   );
   await page.goto("/?list=source");
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
-    "Alpha"
+    list.items[0].value
   );
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(header(page)).toBeFocused();
@@ -155,4 +155,30 @@ test("redo steps survive a reload", async ({ page }) => {
   await page.keyboard.press("Shift+Z");
   await page.keyboard.press("Shift+Z");
   await expect(header(page)).toContainText("Battle #3");
+});
+
+test("long histories show 100 battles either side of now", async ({ page }) => {
+  // 40 items take well over 100 battles.
+  const items = Array.from({ length: 40 }, (_, i) => ({ value: `Item ${i}` }));
+  await startSharedList(page, { ...source, items });
+  for (let i = 0; i < 120; i++) await page.keyboard.press(i % 3 ? "a" : "d");
+  await expect(header(page)).toContainText("Battle #121");
+
+  await historyToggle(page).click();
+  const earlier = page.getByRole("button", { name: "Show earlier battles" });
+  await expect(step(page, 20)).toHaveCount(0);
+  await expect(step(page, 21)).toBeVisible();
+  await expect(step(page, 120)).toBeVisible();
+  await earlier.click();
+  await expect(step(page, 1)).toBeVisible();
+  await expect(earlier).toHaveCount(0);
+
+  // From the start, later battles page the same way.
+  await step(page, 1).click();
+  await expect(header(page)).toContainText("Battle #1");
+  const later = page.getByRole("button", { name: "Show later battles" });
+  await expect(step(page, 100)).toBeVisible();
+  await expect(step(page, 101)).toHaveCount(0);
+  await later.click();
+  await expect(step(page, 120)).toBeVisible();
 });

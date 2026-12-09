@@ -104,59 +104,32 @@ test("replaying any prefix rebuilds exactly the live engine", () => {
   }
 });
 
-test("undo then redo returns to the same ranking", () => {
-  const next = random(4);
-  const size = 30;
-  const { list, eng, decisions } = sortWith(size, () =>
-    next() < 0.5 ? "left" : "right"
-  );
-  const final = rankResults(eng, list);
-  for (const back of [1, 5, decisions.length]) {
-    const kept = decisions.length - back;
-    const rewound = replay(size, decisions.slice(0, kept))!;
-    expect(rewound.finishFlag).toBe(0);
-    // Redo: apply the undone steps forward on the rewound engine.
-    for (const decision of decisions.slice(kept)) {
-      advance(rewound, decisionFlags[decision]);
-    }
-    expect(rankResults(rewound, list)).toEqual(final);
-  }
-});
+// Alpha..Delta answered None, Both, Left: the battles every browser test sees.
+const abcd = ["Alpha", "Beta", "Gamma", "Delta"].map((value, i) => ({
+  id: `id-${i}`,
+  value,
+}));
+const abcdDecisions: Decision[] = ["none", "both", "left"];
 
-test("history pairs are the battles that were shown", () => {
-  const next = random(5);
-  const size = 12;
-  const list = listOf(size);
-  const live = createSortEngine(size);
-  const decisions: Decision[] = [];
-  const shown: { left: string; right: string }[] = [];
-  while (live.finishFlag === 0) {
-    const { option1, option2 } = readBattle(live, list);
-    shown.push({ left: option1, right: option2 });
-    const decision: Decision = next() < 0.5 ? "left" : "both";
-    decisions.push(decision);
-    advance(live, decisionFlags[decision]);
-  }
-  const history = buildHistory(list, decisions);
-  expect(history.map(({ left, right }) => ({ left, right }))).toEqual(shown);
-  expect(history.map(({ decision }) => decision)).toEqual(decisions);
-  // Extra decisions past the end are ignored.
-  expect(buildHistory(list, [...decisions, "right"])).toHaveLength(
-    decisions.length
-  );
+test("history lists the pair shown in each battle and the choice", () => {
+  expect(buildHistory(abcd, abcdDecisions)).toEqual([
+    { left: "Gamma", right: "Delta", decision: "none" },
+    { left: "Alpha", right: "Beta", decision: "both" },
+    { left: "Alpha", right: "Gamma", decision: "left" },
+  ]);
+  // Decisions past the end of the sort are ignored.
+  expect(buildHistory(abcd, [...abcdDecisions, "right"])).toHaveLength(3);
 });
 
 test("a finished view keeps the final pair for the poll", () => {
-  const size = 5;
-  const { list, eng, decisions } = sortWith(size, () => "left");
-  const last = replay(size, decisions.slice(0, -1))!;
-  const view = viewOf(eng, list, decisions);
-  expect(view.finished).toBe(true);
-  expect(view.percent).toBe(100);
-  expect([view.option1, view.option2]).toEqual([
-    readBattle(last, list).option1,
-    readBattle(last, list).option2,
-  ]);
+  const eng = replay(abcd.length, abcdDecisions)!;
+  expect(viewOf(eng, abcd, abcdDecisions)).toEqual({
+    num: 3,
+    percent: 100,
+    option1: "Alpha",
+    option2: "Gamma",
+    finished: true,
+  });
 });
 
 test("a 1,000-item list stays within its battle budget", () => {

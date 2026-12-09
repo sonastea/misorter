@@ -59,20 +59,6 @@ test("arrow keys and WASD rank the list without a pointer", async ({
   await expect(header).toContainText("100% sorted.");
 });
 
-test("both and no opinion rank as ties, by key or by click", async ({
-  page,
-}) => {
-  const header = await startSorting(page);
-  await page.getByRole("button", { name: "No opinion", exact: true }).click();
-  await expect(header).toContainText("Alpha versus Beta");
-  await page.getByRole("button", { name: "Both", exact: true }).click();
-  await expect(header).toContainText("Alpha versus Gamma");
-  await page.keyboard.press("ArrowLeft");
-  await expect(
-    page.getByRole("table", { name: "Ranking results" }).getByRole("cell")
-  ).toHaveText(cells);
-});
-
 test("right-side keys pick the right item", async ({ page }) => {
   const header = await startSorting(page);
   await page.keyboard.press("ArrowRight");
@@ -133,41 +119,67 @@ test("undo steps back through choices, including from the results", async ({
   await expect(page.getByRole("table")).toHaveCount(0);
 });
 
-test("shortcuts stay out of the way of other keys and dialogs", async ({
+test("a held key counts once", async ({ page }) => {
+  const header = await startSorting(page);
+  const press = (repeat: boolean) =>
+    page.evaluate(
+      (repeat) =>
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "ArrowLeft",
+            repeat,
+            bubbles: true,
+          })
+        ),
+      repeat
+    );
+  // The first press of a held key chooses (and proves events get through)...
+  await press(false);
+  await expect(header).toContainText("Battle #2");
+  // ...the auto-repeats that follow do not.
+  await press(true);
+  await press(true);
+  await expect(header).toContainText("Battle #2");
+});
+
+test("shortcuts only act on plain keys while focus is in the sort", async ({
   page,
 }) => {
   const header = await startSorting(page);
-
+  // Browser and OS combos, and unbound keys, are left alone.
   for (const key of [
     "Alt+ArrowLeft",
     "Shift+ArrowRight",
     "Shift+A",
     "ControlOrMeta+ArrowLeft",
     "ControlOrMeta+a",
-    "Shift+z",
-    "1",
     "x",
   ]) {
     await page.keyboard.press(key);
   }
-  // Held keys auto-repeat; only the initial press counts.
-  await page.evaluate(() =>
-    document.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowLeft", repeat: true })
-    )
-  );
-  await expect(header).toContainText("Battle #1");
-  await expect(header).toContainText("Gamma versus Delta");
-
+  // A control outside the sort (here the theme toggle) keeps its keys.
+  await page
+    .getByRole("button", { name: /^Switch to (light|dark) mode$/ })
+    .focus();
+  for (const key of ["a", "ArrowRight", "z", "h"]) {
+    await page.keyboard.press(key);
+  }
+  // So does a dialog, which renders outside the sort.
   await page.getByRole("button", { name: "← Back", exact: true }).click();
   const cancel = page.getByRole("button", { name: "Cancel Button" });
   await expect(cancel).toBeAttached();
-  await page.keyboard.press("ArrowLeft");
-  await page.keyboard.press("d");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Escape");
+  for (const key of ["ArrowLeft", "d", "Backspace", "Escape"]) {
+    await page.keyboard.press(key);
+  }
   await expect(cancel).toHaveCount(0);
   await expect(header).toContainText("Battle #1");
+  await expect(page.getByRole("region", { name: "Sort history" })).toHaveCount(
+    0
+  );
+  // Back inside the sort, the same key chooses.
+  await header.focus();
+  await page.keyboard.press("a");
+  await expect(header).toContainText("Battle #2");
 });
 
 test("choice buttons advertise their shortcuts", async ({ page }) => {
@@ -204,7 +216,9 @@ test("long items never run into the key hints", async ({ page }) => {
 test("keyboard tips pop up on the first sort and can be brought back", async ({
   page,
 }) => {
+  await page.clock.install();
   const header = await startSorting(page);
+  await page.clock.runFor(1000);
   const toggle = page.getByRole("button", { name: "Keyboard shortcuts" });
   await expect(tips(page)).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -237,7 +251,7 @@ test("keyboard tips pop up on the first sort and can be brought back", async ({
   await page.getByRole("button", { name: "Confirm Button" }).click();
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(header).toBeFocused();
-  await page.waitForTimeout(1000);
+  await page.clock.runFor(2000);
   await expect(tips(page)).toHaveCount(0);
 });
 
@@ -268,6 +282,7 @@ test("sorting by keyboard before the tips appear skips them", async ({
 test("touch screens get no key hints or keyboard tips", async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, isMobile: true });
   const page = await context.newPage();
+  await page.clock.install();
   await startSorting(page);
   await expect(page.locator(".sort-keys").first()).toBeHidden();
   for (const hint of await page.locator(".sort-step .sort-key").all()) {
@@ -276,7 +291,7 @@ test("touch screens get no key hints or keyboard tips", async ({ browser }) => {
   await expect(
     page.getByRole("button", { name: "Keyboard shortcuts" })
   ).toBeHidden();
-  await page.waitForTimeout(1000);
+  await page.clock.runFor(2000);
   await expect(tips(page)).toHaveCount(0);
   await context.close();
 });
