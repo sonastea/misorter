@@ -13,7 +13,7 @@ the revised milestone 4 scope. This records readiness, not a production deployme
 
 Update (2026-12-07): storage moved from PostgreSQL and Redis to Cloudflare D1 and
 Workers KV. Read "PostgreSQL" and "Redis" in this file as the database and cache of
-2026-09-16; the AI budget and rate limits in V1.1 use D1, not KV.
+2026-09-16.
 
 ## Release scope and tracking
 
@@ -24,9 +24,8 @@ Workers KV. Read "PostgreSQL" and "Redis" in this file as the database and cache
 - [x] Complete milestone 4: persistence alignment.
 - [x] Complete milestone 5: documentation and release verification.
 
-Milestones 1–5 deliver deterministic V1 import/export for v3.1.0. AI extraction is
-the spec's V1.1 follow-up; its app release version is still to be decided. The
-native document's `version: 1` is independent of the app version.
+Milestones 1–5 deliver deterministic V1 import/export for v3.1.0. The native
+document's `version: 1` is independent of the app version.
 
 For each milestone, design cases using the
 [contract-first test-writing prompt](test-writing-prompt.md) before inspecting
@@ -429,24 +428,7 @@ review used local Playwright Chromium against the production preview instead.
 complete. v3.1.0 is release-ready within the agreed scope; it has not been deployed
 by this task. Real PostgreSQL rollback, persisted ordering/reload, Redis consistency,
 and source-record immutability remain explicit assumptions, not live-tested
-guarantees. V1.1 AI extraction remains follow-up scope.
-
-## 6. V1.1 AI adapter — follow-up
-
-- [ ] Wire Workers AI binding and exact feature-flag checks for production/preview,
-      generated binding types, request-scoped context, and deployment documentation.
-- [ ] Add anonymous capabilities/extraction procedures and a provider-isolated
-      service with schema validation, normalized source-order matching, and
-      content-free error handling.
-- [ ] Enforce input/item/token limits, timeout handling, trusted-IP limiting,
-      atomic daily quota reservation, and one provider call per accepted request.
-- [ ] Reuse the editable preview with explicit extraction, source-revision guards,
-      preserved state on failure, and no automatic retries.
-- [ ] Test disabled/missing configuration, fixed model outputs, duplicates/order,
-      invalid/truncated output, quotas, timeouts, stale responses, and absence of
-      persistence. Verify quota concurrency at the real store boundary.
-- [ ] Run a deliberate live smoke test for the pinned model's envelope, structured
-      output, quality, latency, and usage before enabling the rollout flag.
+guarantees.
 
 Later scope remains ranked-result portability, archives, documents/images, remote
 URLs, and sorting-session restoration; define their contracts separately.

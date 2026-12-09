@@ -12,7 +12,7 @@ UI, persistence, and download integration belong to later milestones.
 | §6 item limits            | 1 and 1,000 accepted; 0 and 1,001 rejected; creation requires 2                                                                | Off-by-one bounds or imposing creation minimum on backups                               |
 | §6 byte limits            | Raw and canonical output independently accepted at 1,048,576 bytes and rejected above; compact input may exceed canonical size | Character counting instead of bytes or ignoring serialization overhead                  |
 | §8 editable errors        | Validly shaped invalid fields retain a candidate with path-specific issues                                                     | Losing repairable preview data                                                          |
-| §10 published schema      | Same valid/invalid shape and field boundary corpus evaluated by runtime and JSON Schema validators                             | Drift between published contract and runtime                                            |
+| §9 published schema       | Same valid/invalid shape and field boundary corpus evaluated by runtime and JSON Schema validators                             | Drift between published contract and runtime                                            |
 
 JSON Schema describes document structure and string/array constraints. UTF-8 input
 and canonical serialized byte limits are application-level checks, documented in

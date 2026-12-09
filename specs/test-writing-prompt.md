@@ -110,10 +110,9 @@ for browser setup and commands.
   and name. Avoid private functions, hook state, CSS class names, component trees,
   internal cache keys, SQL text, and incidental helper-call order.
 - Assert external calls or their absence only when that boundary behavior is a
-  requirement: export makes no request, preview creates no list, quota exhaustion
-  prevents inference, or an explicit extraction makes at most one provider call.
+  requirement: export makes no request, or preview creates no list.
   Do not assert internal call counts simply to match the current code path.
-- Do not use broad snapshots of DOM trees, provider payloads, or arbitrary objects.
+- Do not use broad snapshots of DOM trees, API payloads, or arbitrary objects.
   A small reviewed golden file is appropriate for a documented portable format;
   never regenerate it from current output merely to make a failure pass.
 - Random IDs need relational assertions such as “new identity differs from source”
@@ -128,21 +127,18 @@ for browser setup and commands.
 - Control asynchronous completion with deferred responses and fake clocks at the
   external boundary. Do not use arbitrary sleeps, repeated retries, or real network
   timing to make race/timeout tests pass.
-- Mock only genuine external boundaries, such as a model response, network failure,
-  or clock. Do not mock the behavior being tested or replace application validators,
+- Mock only genuine external boundaries, such as a network failure or clock. Do not mock the behavior being tested or replace application validators,
   parsers, state transitions, and persistence logic with prearranged success values.
 - A mocked D1 batch cannot prove rollback or atomicity. Verify those rules against
   an isolated real SQLite database built from the D1 migrations, as
   `tests/api/admin-listings.test.ts` does; Bun's SQLite driver has no `batch()`, so
   state which D1 batch guarantee, if any, that setup cannot show. Likewise, a mocked
   KV `CACHE` binding cannot establish consistency, and a fake counter cannot
-  establish rate-limit or budget concurrency: those counters live in D1 (single
+  establish rate-limit concurrency: those counters live in D1 (single
   primary, atomic upsert), not KV, whose writes are eventually consistent. If the
   required environment is unavailable, report the unverified guarantee rather than
   claiming the mock proves it.
-- Keep normal suites offline and repeatable. Live model checks are separately run
-  integration/evaluation checks, not exact-output unit tests. AI wording is not a
-  deterministic oracle; the app's handling of fixed valid/invalid responses is.
+- Keep normal suites offline and repeatable.
 
 ## 6. Prove that the tests can detect a defect
 
@@ -195,7 +191,7 @@ business outcomes, not the proposed filenames or component structure:
 
 The list above is a case-design guide, not a mandatory count or a reason to repeat
 existing coverage. Add a case only when the contract map exposes a distinct gap.
-CSV, text-adapter, and AI behavior belong to their own implementation milestones.
+CSV and text-adapter behavior belong to their own implementation milestones.
 
 ## 8. Completion report
 

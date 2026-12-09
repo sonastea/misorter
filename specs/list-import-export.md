@@ -16,17 +16,6 @@ Flexible input should be an adapter into the canonical list model. It should not
 make the saved format ambiguous. Most useful inputs—spreadsheet columns, one item
 per line, and bulleted lists—can be parsed deterministically in the browser.
 
-Implement **AI-assisted extraction as a small, opt-in server-side addition** once
-the deterministic preview flow works. Use a **Cloudflare Workers AI binding in the
-existing backend Worker**: the browser submits text through tRPC, the Worker calls
-a hosted model, and the response populates the same editable preview.
-
-The binding uses the app's Cloudflare account, so users need no login, API key, or
-model download. The integration needs no provider SDK or separate backend service.
-AI proposes a draft; ordinary parsing and exports stay local and predictable.
-Users choose AI with a single “Extract with AI” action rather than a separate
-setup or chat flow. Section 9 specifies this incremental V1.1 addition.
-
 ## 2. Goals and scope
 
 ### V1
@@ -38,13 +27,6 @@ setup or chat flow. Section 9 specifies this incremental V1.1 addition.
   append items to it.
 - Work for anonymous users, matching the existing list creation flow.
 - Keep deterministic parsing and download generation client-side.
-
-### V1.1: server-assisted import
-
-- Extract list items from pasted prose or irregular copied content through the
-  existing tRPC backend and a Workers AI binding.
-- Reuse the import dialog, editable preview, and replace/append behavior.
-- Keep access anonymous, with bounded requests and server-side usage limits.
 
 ### Follow-up scope
 
@@ -73,10 +55,7 @@ the UI must name that action “Export input list.”
 | Existing download    | `src/components/DownloadAsPngButton.tsx` exports a rendered results image.                                                | Structured list downloads use list state rather than the rendered results table.           |
 
 No database migration, file storage service, or new API endpoint is required for
-V1. V1.1 adds a Workers AI binding, a backend feature flag, one extraction mutation,
-and a lightweight availability query. The current Worker ignores its `env`
-argument, and `src/backend/context.ts` only exposes request headers and `waitUntil`;
-V1.1 must explicitly pass the binding into request-scoped tRPC context.
+V1.
 
 ## 4. Canonical format: Misorter List v1
 
@@ -118,7 +97,7 @@ on TEN: The Story Goes On.
   a new version and a deliberate reader implementation.
 - Recognize the format/version before validating its remaining fields. An unknown
   version gets “This file uses an unsupported Misorter format version.” Do not
-  reinterpret an unsupported or malformed native file as text or send it to AI.
+  reinterpret an unsupported or malformed native file as text.
 - Emit UTF-8, two-space-indented JSON with a trailing newline. Import accepts
   ordinary JSON whitespace and an optional leading UTF-8 BOM.
 
@@ -238,8 +217,7 @@ Proposed V1 limits, shared between import preview, export, and server creation:
 1. Add an **Import list** action beside the setup controls. Open a dialog with file
    selection and a paste textarea, a format selector, and a downloadable example.
 2. Parse locally into a temporary preview. Reading/parsing never changes the active
-   list, navigates, creates a visit, or writes to the server. When V1.1 is enabled,
-   “Extract with AI” submits pasted text to the backend and fills this same preview.
+   list, navigates, creates a visit, or writes to the server.
 3. Show the detected/selected format, editable title, item count, editable item
    rows, source row/line references, and validation messages. Allow removing rows;
    embedded line breaks must be visible and editable as part of a single item.
@@ -360,206 +338,7 @@ draft; field validation errors should keep an editable candidate.
 - Keep nonblocking cache/analytics side effects in `ctx.waitUntil(...)`, logging
   and swallowing background failures. Persistence itself is awaited.
 
-## 9. V1.1: frictionless server-side AI extraction
-
-### Architecture choice
-
-Use **Cloudflare Workers AI directly through `env.AI.run(...)`**, exposed only to
-the existing backend. This is the smallest integration for the current hosting
-setup: Cloudflare runs inference, the Worker validates the result, and the browser
-renders it. Use one provider call per extraction, awaited as an ordinary tRPC
-mutation. A single structured response fits the preview workflow without streaming,
-background jobs, model hosting, or an agent framework.
-
-```text
-Import dialog: pasted text + Extract with AI
-  → listing.extractImport (existing /trpc endpoint)
-  → Worker: validate input, reserve quota, call env.AI.run
-  → Worker: validate structured output and source matches
-  → Existing editable preview
-  → Use imported list (local draft)
-  → Start (existing listing.create flow)
-```
-
-Keep the provider-specific code in `src/backend/services/list-import-ai.ts` with a
-single extraction function accepting the request's binding and validated input.
-Pass the binding per request rather than storing it in a module-level singleton.
-Shared schemas contain only data contracts; the frontend must not import the
-service implementation. The native export format stays provider-independent.
-
-### User experience
-
-- Add **Extract with AI** beside the paste input, available even when plain-text
-  parsing succeeds: messy prose can be syntactically valid plain text.
-- Add brief helper text: “Turn messy text into list items using Cloudflare AI.”
-  Clicking the action submits the text directly; reuse the existing preview as the
-  review step. No account setup, model selector, chat history, or extra consent
-  dialog is needed.
-- Accept pasted text only for the first AI release. This also covers copied tables
-  and bullet lists without adding file-upload infrastructure.
-- Keep deterministic parsing as the default. Do not automatically send parser
-  failures, native JSON documents, or exports to AI.
-- Show “Extracting…” while pending and disable duplicate submissions. Retain the
-  source and previous preview until a valid response arrives. Mark the new preview
-  “Extracted with AI”; suggested titles remain editable.
-- Tie the response to a client-side source revision. Editing the source, switching
-  parser modes, closing the dialog, or starting another extraction invalidates
-  older responses. A response must not overwrite preview edits made while pending.
-- On failure, show an inline message and keep both text and preview. Users can retry
-  explicitly, edit manually, or use ordinary text/CSV parsing.
-
-### Worker wiring and deployment
-
-When implementing V1.1:
-
-1. Add an AI binding and nonsecret feature flag to `wrangler.jsonc`. Configure the
-   binding and flag explicitly for production and `env.preview`; do not assume
-   bindings or environment variables are inherited. The relevant fragment is:
-
-   ```jsonc
-   {
-     "ai": { "binding": "AI" },
-     "vars": { "AI_IMPORT_ENABLED": "false" },
-   }
-   ```
-
-2. Generate Worker binding types with `wrangler types` and use them in the server
-   `Env` type. In `src/server/server.ts`, use `env` and pass its AI binding and parsed
-   feature flag to `createContext`. Extend `src/backend/context.ts` accordingly;
-   do not put the binding object into `process.env`.
-3. Treat the feature as enabled only when the flag is exactly `"true"` and the
-   binding is present. Missing/disabled AI configuration must not break ordinary
-   list routes or imports. The native binding needs no provider API secret.
-4. Document the flag in `.env.example` and the backend environment-variable section
-   of `DEPLOYMENT.md`. Show Wrangler configuration and Cloudflare Dashboard steps
-   for the flag and the **Workers AI → AI** binding, including preview deployment.
-   If external-provider credentials are added later, document their server-only
-   Wrangler secret commands and Dashboard setup then.
-5. Keep local AI disabled by default via `.dev.vars`. An explicitly enabled
-   `wrangler dev` session uses remote Workers AI and consumes the Cloudflare
-   account's allowance. Mock the extraction service in automated tests.
-
-Additional files touched by V1.1 are `src/server/server.ts`,
-`src/backend/context.ts`, `src/backend/router/listing.ts`,
-`src/backend/services/list-import-ai.ts`, `wrangler.jsonc`, and deployment docs.
-
-### tRPC contracts
-
-Use `publicProcedure`, matching anonymous list creation. Do not reuse the
-admin-oriented protected flow.
-
-- **`listing.importCapabilities` query:** no input; returns
-  `{ ai: { enabled: boolean, maxInputBytes: number, maxItems: number } }`.
-  Fetch only when the import dialog opens. It reads configuration without calling
-  a model or checking the budget store. If unavailable, keep local import working and hide
-  the AI action. The mutation still checks configuration and quotas independently.
-- **`listing.extractImport` mutation input:** `{ text: string }`. Keep model choice,
-  prompts, output limits, and provider options server-controlled. A custom
-  instruction field is unnecessary for the initial extraction flow.
-- **Success result:** `{ draft: { title: string, items: { value: string }[] }, titleSuggested: boolean, issues: ImportIssue[] }`. Reuse the shared issue shape
-  and draft schema. Return source locations computed by the server as issue/preview
-  metadata where useful, not as fields in the portable document.
-- **No items found:** return `UNPROCESSABLE_CONTENT` with “No list items found.
-  Try pasting the items or a shorter excerpt.” Do not synthesize placeholder items.
-- Extraction never calls `getDb()`, creates a visit, persists a list, or seeds a
-  listing cache. Ordinary Start/creation validation remains authoritative.
-
-### Model request and validation
-
-Proposed starting model: **`@cf/google/gemma-4-26b-a4b-it`**, with reasoning disabled
-using `chat_template_kwargs: { enable_thinking: false }`, `temperature: 0`,
-`stream: false`, and a schema-constrained `response_format`. Its documented binding
-supports structured output and a context window sufficient for the bounds below.
-Pin the model ID in the server service and verify the actual response envelope and
-JSON-schema support with a live development smoke test before enabling it. Model
-quality and latency on representative imports determine whether this default stays.
-
-Request only this small shape; all keys are required and unknown keys are rejected:
-
-```json
-{
-  "title": null,
-  "items": [{ "value": "Hades" }, { "value": "Outer Wilds" }]
-}
-```
-
-- `title` is a suggested nonblank string or `null`; use `misorter` when null. The
-  Worker sets `titleSuggested` when a suggestion is present. An empty item array
-  represents no items found, before conversion to a valid draft.
-- The system instruction asks for verbatim item extraction in source order,
-  preserving duplicates and spelling. It may omit list markers and surrounding
-  prose, but must not paraphrase, translate, enrich, invent, or rank items.
-- Normalize CRLF/CR to LF before sending and checking the text. Send the input as
-  user data, never concatenate it into the system instruction. Give the model no
-  tools or external access.
-- **Do not ask the model to calculate character offsets.** After schema validation,
-  find each returned value in the normalized source, searching forward from the end
-  of the previous match. This preserves occurrence order and duplicate counts and
-  lets the server derive source positions. If a value cannot be matched, reject the
-  extraction as invalid rather than silently removing it or making another AI call.
-  Matching checks source presence, not semantic correctness or completeness; the
-  editable preview is still necessary.
-- Validate the parsed provider envelope, generated object, per-field constraints,
-  source matches, item count, and canonical document size server-side. JSON mode
-  can fail; a structured-output option does not replace runtime validation.
-- Do not accept partial/truncated generations, repair invalid JSON with another
-  model call, or present model-generated confidence scores. Preview edits are user
-  edits and use the ordinary draft validation rules.
-
-### Bounds, cost, and failure behavior
-
-Initial AI-specific defaults are deliberately below the ordinary import limits:
-
-- Nonblank source text, maximum **16 KiB UTF-8**, checked in browser and Worker.
-- Maximum **200 extracted items** and **4,096 completion tokens** per call. Use the
-  model's `max_completion_tokens` parameter; reject a length-limited completion even
-  if its partial content happens to parse. Large structured lists use local import.
-- A **15-second response deadline**. Attempt cancellation if the binding supports
-  it; always ignore late results and handle late promise rejection. A response
-  timeout or closing the dialog does not guarantee cancellation of billed inference.
-- **5 attempts per IP per 10 minutes**, using the D1 fixed-window limiter
-  (`createRateLimit` in `src/utils/rate-limit.ts`) following the existing
-  support-router pattern. Use Cloudflare's trusted client-IP header
-  in production, not a caller-supplied identity or unrestricted forwarded header.
-- **100 model calls per UTC day** across deployments sharing one D1 budget row,
-  as a starting rollout cap. Reserve a slot atomically in D1 before calling AI
-  (one upsert, as the rate limiter does; Workers KV writes are eventually
-  consistent and cannot enforce the cap), keyed to the UTC day so the count resets
-  at the day's boundary. Include failed/timed-out calls in the
-  count; do not refund a slot when inference may have run. Together with fixed input
-  and output limits, this bounds exposure without adding a billing subsystem.
-- If the limiter/budget store is unavailable, return a temporary AI error before
-  inference. Do not bypass the cap. Constants can be tuned after observing usage;
-  the feature flag provides an immediate off switch.
-- One model call per accepted request, with tRPC mutation retries disabled and no
-  application-level automatic provider retries. An explicit retry is a new attempt.
-- Await quota reservation and extraction. Use `ctx.waitUntil(...)` only for
-  nonblocking, content-free metrics. Do not store raw text or log prompts, generated
-  titles/items, or raw provider errors that may contain input/output content.
-
-Map malformed/oversized input to `BAD_REQUEST`, no extractable items to
-`UNPROCESSABLE_CONTENT`, application quota exhaustion to `TOO_MANY_REQUESTS`, the
-response deadline to `TIMEOUT`, invalid/truncated model output to `BAD_GATEWAY`,
-and disabled AI/provider or quota-store outages to `SERVICE_UNAVAILABLE`. Return
-actionable messages while preserving the source and existing preview. Do not show
-provider internals in client errors.
-
-Workers AI has a daily free allocation and usage-based billing beyond it on paid
-plans. Do not describe AI as unlimited or free; exact cost depends on the pinned
-model and token usage. Before rollout, measure accuracy, latency, and per-import
-usage on messy prose, copied tables, duplicates, and multilingual examples.
-
-### Provider documentation
-
-Reviewed 2026-09-15:
-
-- [Workers AI bindings](https://developers.cloudflare.com/workers-ai/configuration/bindings/)
-- [Workers/Wrangler setup and remote local-development behavior](https://developers.cloudflare.com/workers-ai/get-started/workers-wrangler/)
-- [Gemma model parameters and response format](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)
-- [Structured JSON output](https://developers.cloudflare.com/workers-ai/features/json-mode/)
-- [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
-
-## 10. Implementation sequence
+## 9. Implementation sequence
 
 1. **Portable contract:** implement shared schemas/limits, JSON parser/serializer,
    and round-trip fixtures. Publish a native sample and machine-readable JSON Schema
@@ -573,13 +352,9 @@ Reviewed 2026-09-15:
 5. **Release documentation:** document formats, limits, title/order preservation,
    and the distinction between input lists and sorting results. Make samples
    accessible from the import dialog.
-6. **V1.1 AI adapter:** wire the binding/context, availability query, bounded
-   extraction mutation, and existing preview together. Verify fixtures and one live
-   model smoke test, then enable the server feature flag for the intended deployment.
-7. **Later:** tune AI using observed import examples and scope ranked-result
-   portability as a separate addition.
+6. **Later:** scope ranked-result portability as a separate addition.
 
-## 11. Acceptance criteria and verification
+## 10. Acceptance criteria and verification
 
 ### Required test-writing prompt
 
@@ -656,45 +431,20 @@ Meaningful automated coverage for the applicable milestone:
   defines the tested scope and the real-database assumptions.
 - Completed sorting does not change the meaning of “Export input list.”
 
-Additional V1.1 coverage:
-
-- Browser requests go only to the app's tRPC endpoint; inference runs through the
-  server binding. The frontend bundle includes no provider client or credentials.
-- Missing/disabled AI configuration leaves ordinary list routes and deterministic
-  import working. Availability and mutation checks agree in production/preview.
-- Extraction works anonymously and returns only a preview candidate. No database
-  write, list-cache update, or visit is caused by an extraction request.
-- Unicode/newline normalization, repeated values, source-order validation, a null
-  title, no items, invalid schema, unmatched values, and output truncation have
-  explicit outcomes. Model-generated offsets are not required.
-- Concurrent requests cannot exceed the daily reserved-call cap. Per-IP quotas,
-  quota-store outages, and disabled configuration prevent provider calls.
-- Timeout/provider failures retain the source and prior preview, do not trigger
-  automatic retries, and cannot apply a late response after edits or cancellation.
-- Fixture-based tests mock the model; a deliberate live smoke test checks the
-  pinned model's JSON envelope, extraction quality, token cap, and deadline behavior.
-
 ### Verification tooling
 
 Use Bun's test runner for pure business-contract tests, consistent with the existing
 Bun tooling; add a focused test script when implementing. Cover state/persistence
 guarantees at real integration boundaries; mocked transactions cannot prove
 rollback. Browser coverage should exercise user workflows and actual downloads,
-with keyboard/mobile/light-dark checks appropriate to the UI changes. Keep live AI
-evaluation separate from deterministic suites and mock only the provider boundary
-when checking how the app handles fixed model responses.
+with keyboard/mobile/light-dark checks appropriate to the UI changes.
 Run the relevant tests, TypeScript checks, `bun run lint`, `bun run build`, and
 `bun run build:worker` as implementation checks. This spec-only change requires
 Markdown formatting/link review rather than application tests.
 
-## 12. Product decisions to revisit
+## 11. Product decisions to revisit
 
-These defaults make the three layers independently deliverable:
-
-- **Formats:** native JSON, CSV, and text in V1; opt-in, server-side AI in V1.1.
-- **AI integration:** Cloudflare Workers AI through the existing Worker/tRPC stack;
-  anonymous access and the same editable preview. Start with the bounded defaults
-  in section 9 and adjust model/quotas based on measured results.
+- **Formats:** native JSON, CSV, and plain text, all parsed in the browser.
 - **Import destination:** local draft with replace/append; persistence happens on
   Start, as it does today.
 - **Limits:** 1,000 items, 2,000 code points per item, and 1 MiB per native document.
