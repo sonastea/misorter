@@ -2,8 +2,8 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "misorter",
   "main": "./src/server/server.ts",
-  "compatibility_date": "2026-09-08",
-  "compatibility_flags": ["nodejs_compat"],
+  // Node.js compatibility is on by default from 2026-08-04; no flag needed.
+  "compatibility_date": "2026-12-07",
   // Minified upload is roughly half the size; stack traces lose local names.
   "minify": true,
   // The Worker serves the whole app: the Vite build from ./dist plus the tRPC
