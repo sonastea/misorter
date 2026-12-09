@@ -397,8 +397,10 @@ const SortSession = ({
       return;
     }
 
-    // Shift+Z, Ctrl/Cmd+Shift+Z and Ctrl+Y redo, as in most editors.
+    // R redoes; Shift+Z, Ctrl/Cmd+Shift+Z and Ctrl+Y also do, as in most
+    // editors. Ctrl/Cmd+R stays the browser's reload.
     if (
+      (key === "r" && !command && !event.shiftKey) ||
       (key === "z" && event.shiftKey) ||
       (key === "y" && event.ctrlKey && !event.shiftKey)
     ) {
@@ -596,8 +598,8 @@ const SortSession = ({
             className="sort-step"
             type="button"
             aria-label="Redo choice"
-            title="Redo choice (Shift+Z)"
-            aria-keyshortcuts="Shift+Z Control+Shift+Z Meta+Shift+Z Control+Y"
+            title="Redo choice (R)"
+            aria-keyshortcuts="R Shift+Z Control+Shift+Z Meta+Shift+Z Control+Y"
             aria-disabled={!canRedo}
             onClick={redoStep}
           >
@@ -617,6 +619,9 @@ const SortSession = ({
               />
             </svg>
             Redo
+            <kbd className="sort-key" aria-hidden="true">
+              R
+            </kbd>
           </Button>
           <Button
             className="sort-step"

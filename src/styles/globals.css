@@ -2416,27 +2416,40 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   bottom: 0.3rem;
   display: none;
   gap: 0.125rem;
-  opacity: 0.55;
+  opacity: 0.75;
   pointer-events: none;
   transition: opacity 0.15s ease-out;
 }
 
-.sort-keys .sort-key {
-  min-width: 0.95rem;
+/*
+ * Card corners and step buttons share one small, quiet chip style. Resting
+ * at 0.75 opacity keeps the letter above 4.5:1 in both themes.
+ */
+.sort-keys .sort-key,
+.sort-step .sort-key {
+  min-width: 1.05rem;
   padding: 0 0.2rem;
   border-width: 1px;
   border-color: color-mix(
     in srgb,
-    var(--color-text-secondary) 40%,
+    var(--color-text-secondary) 60%,
     transparent
   );
   border-radius: 0.2rem;
-  font-size: 0.5625rem;
-  line-height: 0.875rem;
+  font-size: 0.625rem;
+  line-height: 0.9375rem;
 }
 
+/*
+ * Dim at rest so the label leads; full strength on hover or focus. Only
+ * opacity changes (never display), so the buttons don't shift width, and a
+ * disabled step keeps its chip under the button's own dimming.
+ */
 .sort-step .sort-key {
   display: none;
+  margin-inline-start: 0.1rem;
+  opacity: 0.75;
+  transition: opacity 0.15s ease-out;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2446,6 +2459,11 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
 
   .sort-step .sort-key {
     display: inline-block;
+  }
+
+  .sort-step:hover:not([aria-disabled="true"]) .sort-key,
+  .sort-step:focus-visible .sort-key {
+    opacity: 1;
   }
 
   /* Keep the bottom edge clear so wrapped text never meets the chip. */
@@ -2470,7 +2488,8 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sort-keys {
+  .sort-keys,
+  .sort-step .sort-key {
     transition: none;
   }
 }
@@ -2530,6 +2549,8 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   color: var(--color-text-secondary);
   font: inherit;
   font-size: 0.9rem;
+  /* Wrap whole buttons, never a chip under its label. */
+  white-space: nowrap;
   cursor: pointer;
   transition:
     color 0.15s ease-out,

@@ -35,7 +35,7 @@ const shortcuts: { keys: Key[]; action: string }[] = [
   { keys: [key("↑", "Up arrow"), key("W")], action: "Both" },
   { keys: [key("↓", "Down arrow"), key("S")], action: "No opinion" },
   { keys: [key("Z")], action: "Undo" },
-  { keys: [key("⇧Z", "Shift Z")], action: "Redo" },
+  { keys: [key("R")], action: "Redo" },
   { keys: [key("H")], action: "History" },
 ];
 

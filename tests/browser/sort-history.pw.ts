@@ -96,7 +96,7 @@ test("going back keeps later battles to redo until a new choice", async ({
   await expect(redo(page)).toHaveAttribute("aria-disabled", "false");
 
   // Redo walks forward; choosing a later row jumps ahead.
-  await page.keyboard.press("Shift+Z");
+  await page.keyboard.press("r");
   await expect(header(page)).toContainText("Battle #2");
   await step(page, 3).click();
   await expect(header(page)).toHaveText(third!);
