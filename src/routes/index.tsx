@@ -76,6 +76,7 @@ function Home() {
     if (wasEmpty !== (value.length === 0)) setHasItemDraft(value.length > 0);
   }, []);
   const [startSort, setStartSort] = useState<boolean>(false);
+  const [resumeSort, setResumeSort] = useState(false);
   const [sortModule, setSortModule] =
     useState<Awaited<ReturnType<typeof loadSort>>>();
   const Sort = sortModule?.default;
@@ -151,9 +152,11 @@ function Home() {
 
   const startSorting = (
     module: Awaited<ReturnType<typeof loadSort>>,
-    draft: ListDraft
+    draft: ListDraft,
+    resume: boolean
   ) => {
     setSortModule(module);
+    setResumeSort(resume);
     setStartSort(true);
     if (shareLabel || activeShareRequestRef.current) return;
 
@@ -409,6 +412,7 @@ function Home() {
               setStartSort={setStartSort}
               shareLabel={shareLabel}
               sharePending={sharePending}
+              resume={resumeSort}
             />
           )}
         </main>

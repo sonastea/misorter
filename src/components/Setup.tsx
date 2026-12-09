@@ -2,6 +2,7 @@ import {
   KeyboardEvent,
   memo,
   useCallback,
+  useId,
   type RefObject,
   useLayoutEffect,
   useMemo,
@@ -16,11 +17,17 @@ import { CreateListSchema, type ListDraft } from "@/utils/list-transfer/schema";
 import * as v from "valibot";
 import { type ImportMode } from "@/utils/list-transfer/draft";
 import type { ListItem } from "@/routes/index";
+import {
+  hasSortProgress,
+  loadSortProgress,
+  sortProgressKey,
+} from "@/utils/sort-progress";
 
 interface SetupProps {
   onStartSort: (
     module: Awaited<ReturnType<typeof loadSort>>,
-    draft: ListDraft
+    draft: ListDraft,
+    resume: boolean
   ) => void;
   onImport: (draft: ListDraft, mode: ImportMode) => void;
   title: string;
@@ -178,8 +185,19 @@ const Setup = ({
   );
   const exportSnapshotRef = useRef<ListDraft>(undefined);
   const latestStartRef = useRef<
-    (module: Awaited<ReturnType<typeof loadSort>>) => void
+    (module: Awaited<ReturnType<typeof loadSort>>, resume: boolean) => void
   >(() => {});
+  const resumeRequestRef = useRef(false);
+  const progressId = useId();
+  // Read fresh on mount, so returning from a sort shows its latest save.
+  // Hashing is skipped entirely while nothing is saved.
+  const savedProgress = useMemo(
+    () =>
+      list.length >= 2 && hasSortProgress()
+        ? loadSortProgress(sortProgressKey(list.map(({ value }) => value)))
+        : null,
+    [list]
+  );
   const openImport = () => {
     void importer.request(() => setImportOpen(true));
   };
@@ -208,16 +226,17 @@ const Setup = ({
   };
   // Read the latest editor state after a delayed download, then repeat preflight.
   useLayoutEffect(() => {
-    latestStartRef.current = (module) => {
+    latestStartRef.current = (module, resume) => {
       if (!checkList()) return;
-      onStartSort(module, currentDraft);
+      onStartSort(module, currentDraft, resume);
       window.scrollTo({ top: 0 });
     };
   });
-  const start = () => {
+  const start = (resume = resumeRequestRef.current) => {
+    resumeRequestRef.current = resume;
     if (!checkList()) return;
     void sorter.request((module) => {
-      latestStartRef.current(module);
+      latestStartRef.current(module, resume);
     });
   };
 
@@ -311,7 +330,7 @@ const Setup = ({
         name="sorting"
         {...sorter}
         onCancel={sorter.cancel}
-        onRetry={start}
+        onRetry={() => start()}
       />
       <ul className="home-listTable">
         {list.map((item, index) => (
@@ -332,17 +351,38 @@ const Setup = ({
           {validationError}
         </p>
       )}
+      {savedProgress && (
+        <p className="home-progress" id={progressId}>
+          {savedProgress.finished
+            ? "You finished ranking this list."
+            : `In progress: Battle #${savedProgress.battle} · ${savedProgress.percent}% sorted.`}
+        </p>
+      )}
       <div className="home-listButtons">
         <button className="home-reset" onClick={resetList}>
           Reset
         </button>
+        {savedProgress && (
+          <button
+            className="home-reset"
+            onClick={() => start(false)}
+            aria-disabled={sorter.loading}
+          >
+            Start over
+          </button>
+        )}
         <button
           className="home-start"
-          onClick={start}
+          onClick={() => start(!!savedProgress)}
           aria-disabled={sorter.loading}
           aria-busy={sorter.loading}
+          aria-describedby={savedProgress ? progressId : undefined}
         >
-          Start
+          {!savedProgress
+            ? "Start"
+            : savedProgress.finished
+              ? "View results"
+              : "Resume"}
         </button>
       </div>
       {importOpen && ListImportDialog && (

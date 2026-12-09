@@ -1691,9 +1691,17 @@ html[data-theme="dark"] .featuredLists-try:hover:enabled {
   border-color: var(--color-red-700);
 }
 
-.home-hint {
+.home-hint,
+.home-progress {
   color: var(--color-text-secondary);
   font-size: 0.875rem;
+}
+
+/* Saved sort progress, above the Resume button. */
+.home-progress {
+  margin: 0.5rem 0 0;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .home-inputErrorMessage {
@@ -2080,7 +2088,7 @@ html[data-theme="light"] .home-removeItem {
   display: flex;
   justify-content: center;
   align-items: center;
-  width: 4.5rem;
+  min-width: 4.5rem;
 }
 
 .home-start:hover {
@@ -2114,7 +2122,7 @@ html[data-theme="light"] .home-start:hover {
   background: transparent;
   border: 1px solid transparent;
   display: inline-block;
-  width: 5rem;
+  min-width: 5rem;
 }
 
 .home-reset:hover {

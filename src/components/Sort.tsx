@@ -20,6 +20,24 @@ import { Button } from "@headlessui/react";
 import { loadExport } from "@/utils/feature-loaders";
 import { useFeatureRequest } from "@/hooks/useFeatureRequest";
 import FeatureLoadStatus from "@/components/FeatureLoadStatus";
+import {
+  type Decision,
+  loadSortProgress,
+  saveSortProgress,
+  clearSortProgress,
+  sortProgressKey,
+} from "@/utils/sort-progress";
+import {
+  type BattleView,
+  createSortEngine,
+  decisionFlags,
+  advance,
+  rankResults,
+  readBattle,
+  replay,
+  type ResultRow,
+  viewOf,
+} from "@/utils/sort-engine";
 import SortShortcutTips, {
   rememberSortShortcutTipsDismissal,
   shouldShowSortShortcutTips,
@@ -27,157 +45,12 @@ import SortShortcutTips, {
 
 const DownloadAsPng = lazy(() => import("../components/DownloadAsPngButton"));
 
-type SortEngine = {
-  lstMember: number[][];
-  parent: number[];
-  equal: number[];
-  rec: number[];
-  cmp1: number;
-  cmp2: number;
-  head1: number;
-  head2: number;
-  nrec: number;
-  numQuestion: number;
-  totalSize: number;
-  finishSize: number;
-  finishFlag: number;
-};
-
-// Thanks to https://biasorter.tumblr.com/ for the sorting algorithm.
-// Split the input into halves until every member list has one item; merges
-// then run from the last pair back to the root.
-const createSortEngine = (size: number): SortEngine => {
-  const lstMember = [Array.from({ length: size }, (_, index) => index)];
-  const parent = [-1];
-  let totalSize = 0;
-  for (let i = 0; i < lstMember.length; i++) {
-    const members = lstMember[i];
-    if (members.length < 2) continue;
-    const mid = Math.ceil(members.length / 2);
-    lstMember.push(members.slice(0, mid), members.slice(mid));
-    parent.push(i, i);
-    totalSize += members.length;
-  }
-  return {
-    lstMember,
-    parent,
-    // equal[i] links item i to the item it tied with (-1: none).
-    equal: new Array<number>(size + 1).fill(-1),
-    rec: new Array<number>(size).fill(0),
-    cmp1: lstMember.length - 2,
-    cmp2: lstMember.length - 1,
-    head1: 0,
-    head2: 0,
-    nrec: 0,
-    numQuestion: 2, // Battle #1 is shown by the initial state.
-    totalSize,
-    finishSize: 0,
-    finishFlag: 0,
-  };
-};
-
-/** -1: left wins, 0: tie, 1: right wins. */
-type Flag = -1 | 0 | 1;
-
-/**
- * What the person picked in one battle. "both" and "none" rank as ties, but
- * the decision log keeps them apart.
- */
-export type Decision = "left" | "both" | "none" | "right";
-
-const decisionFlags: Record<Decision, Flag> = {
-  left: -1,
-  both: 0,
-  none: 0,
-  right: 1,
-};
-
-// Append the chosen head and every item tied to it.
-function addToRecWithEquals(eng: SortEngine, listIndex: 1 | 2) {
-  const members = eng.lstMember[listIndex === 1 ? eng.cmp1 : eng.cmp2];
-  const head = listIndex === 1 ? "head1" : "head2";
-  do {
-    eng.rec[eng.nrec++] = members[eng[head]++];
-    eng.finishSize++;
-  } while (eng.equal[eng.rec[eng.nrec - 1]] !== -1);
-}
-
-/** Apply one choice to the engine; returns true once the sort is complete. */
-function advance(eng: SortEngine, flag: Flag): boolean {
-  if (flag < 0) {
-    addToRecWithEquals(eng, 1);
-  } else if (flag > 0) {
-    addToRecWithEquals(eng, 2);
-  } else {
-    addToRecWithEquals(eng, 1);
-    eng.equal[eng.rec[eng.nrec - 1]] = eng.lstMember[eng.cmp2][eng.head2];
-    addToRecWithEquals(eng, 2);
-  }
-
-  const length1 = eng.lstMember[eng.cmp1].length;
-  const length2 = eng.lstMember[eng.cmp2].length;
-  // Once one side is exhausted, the rest of the other side follows in order.
-  if (eng.head1 < length1 && eng.head2 === length2) {
-    while (eng.head1 < length1) {
-      eng.rec[eng.nrec++] = eng.lstMember[eng.cmp1][eng.head1++];
-      eng.finishSize++;
-    }
-  } else if (eng.head1 === length1 && eng.head2 < length2) {
-    while (eng.head2 < length2) {
-      eng.rec[eng.nrec++] = eng.lstMember[eng.cmp2][eng.head2++];
-      eng.finishSize++;
-    }
-  }
-
-  // Both sides merged: store the result in the parent and move to the next pair.
-  if (eng.head1 === length1 && eng.head2 === length2) {
-    eng.lstMember[eng.parent[eng.cmp1]] = eng.rec.slice(0, length1 + length2);
-    eng.lstMember.pop();
-    eng.lstMember.pop();
-    eng.cmp1 -= 2;
-    eng.cmp2 -= 2;
-    eng.head1 = 0;
-    eng.head2 = 0;
-    eng.rec.fill(0);
-    eng.nrec = 0;
-  }
-
-  if (eng.cmp1 < 0) {
-    eng.finishFlag = 1;
-    return true;
-  }
-  eng.numQuestion++;
-  return false;
-}
-
-type BattleView = {
-  num: number;
-  percent: number;
-  option1: string;
-  option2: string;
-  finished: boolean;
-};
-
-function readBattle(eng: SortEngine, list: ListItem[]): BattleView {
-  const finished = eng.finishFlag === 1;
-  return {
-    num: eng.numQuestion - 1,
-    percent: Math.floor((eng.finishSize * 100) / eng.totalSize),
-    option1: finished
-      ? ""
-      : "" + list[eng.lstMember[eng.cmp1][eng.head1]]?.value,
-    option2: finished
-      ? ""
-      : "" + list[eng.lstMember[eng.cmp2][eng.head2]]?.value,
-    finished,
-  };
-}
-
-/** Undo rebuilds from the decision log; the engine is deterministic. */
-function replay(size: number, decisions: readonly Decision[]): SortEngine {
-  const eng = createSortEngine(size);
-  for (const decision of decisions) advance(eng, decisionFlags[decision]);
-  return eng;
+/** The engine and log a session starts from: saved progress, or none. */
+function startingPoint(size: number, progressKey: string, resume: boolean) {
+  const saved = resume ? loadSortProgress(progressKey) : null;
+  const eng = saved && replay(size, saved.decisions);
+  if (saved && eng) return { eng, decisions: saved.decisions };
+  return { eng: createSortEngine(size), decisions: [] };
 }
 
 /** Keyed by lowercased `KeyboardEvent.key`: arrows and WASD. */
@@ -216,38 +89,21 @@ function isEditable(target: Element) {
   );
 }
 
-type ResultRow = { id: string; rank: number; value: string };
-
-/** Dense ranking: tied items (linked via `equal`) share a rank. */
-function rankResults(eng: SortEngine, list: ListItem[]): ResultRow[] | null {
-  const order = eng.lstMember[0];
-  if (!order || order.length !== list.length) return null;
-  const rows: ResultRow[] = [];
-  let rank = 1;
-  for (let i = 0; i < order.length; i++) {
-    const item = list[order[i]];
-    if (!item) {
-      console.error(`Item not found at index ${order[i]}`);
-      return null;
-    }
-    rows.push({ id: item.id, rank, value: item.value });
-    if (i < order.length - 1 && eng.equal[order[i]] !== order[i + 1]) rank++;
-  }
-  return rows;
-}
-
 const Sort = ({
   title,
   ogList,
   setStartSort,
   shareLabel,
   sharePending,
+  resume,
 }: {
   title: string;
   ogList: ListItem[];
   setStartSort: (value: boolean) => void;
   shareLabel?: string;
   sharePending: boolean;
+  /** Continue from progress saved for this exact list, if any. */
+  resume: boolean;
 }) => {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   // Reset sort state on list replacement without remounting authentication.
@@ -340,6 +196,7 @@ const Sort = ({
       isLoggedIn={isLoggedIn}
       shareLabel={shareLabel}
       sharePending={sharePending}
+      resume={resume}
     />
   );
 };
@@ -351,6 +208,7 @@ const SortSession = ({
   isLoggedIn,
   shareLabel,
   sharePending,
+  resume,
 }: {
   title: string;
   ogList: ListItem[];
@@ -358,6 +216,7 @@ const SortSession = ({
   isLoggedIn: boolean;
   shareLabel?: string;
   sharePending: boolean;
+  resume: boolean;
 }) => {
   const [exportOpen, setExportOpen] = useState(false);
   const exporter = useFeatureRequest(loadExport);
@@ -369,16 +228,47 @@ const SortSession = ({
   const openExport = () => {
     void exporter.request(() => setExportOpen(true));
   };
-  const [initialEngine] = useState(() => createSortEngine(ogList.length));
-  const engineRef = useRef(initialEngine);
+  const [progressKey] = useState(() =>
+    sortProgressKey(ogList.map(({ value }) => value))
+  );
+  const [start] = useState(() =>
+    startingPoint(ogList.length, progressKey, resume)
+  );
+  const engineRef = useRef(start.eng);
   // Every decision in order; with the input list, it reproduces the sort.
-  const [decisions, setDecisions] = useState<readonly Decision[]>([]);
-  const [view, setView] = useState(() => readBattle(initialEngine, ogList));
+  const [decisions, setDecisions] = useState<readonly Decision[]>(
+    start.decisions
+  );
+  const [view, setView] = useState(() =>
+    viewOf(start.eng, ogList, start.decisions)
+  );
   const finishedSort = view.finished;
   const { option1, option2 } = view;
   const [goBack, setGoBack] = useState(false);
-  const [showResults, setShowResults] = useState(false);
-  const [results, setResults] = useState<ResultRow[] | null>(null);
+  const [backMessage, setBackMessage] = useState("");
+  const [showResults, setShowResults] = useState(view.finished);
+  const [results, setResults] = useState<ResultRow[] | null>(() =>
+    start.eng.finishFlag === 1 ? rankResults(start.eng, ogList) : null
+  );
+  // Save after every decision. Starting over leaves the old save alone until
+  // the first new choice replaces it; undoing back to nothing clears it.
+  const savedRef = useRef(start.decisions.length > 0);
+  const progressSavedRef = useRef(false);
+  useEffect(() => {
+    if (decisions.length === 0) {
+      if (savedRef.current) clearSortProgress(progressKey);
+      savedRef.current = false;
+      progressSavedRef.current = false;
+      return;
+    }
+    savedRef.current = true;
+    progressSavedRef.current = saveSortProgress(progressKey, {
+      decisions: [...decisions],
+      battle: view.num,
+      percent: view.percent,
+      finished: view.finished,
+    });
+  }, [decisions, progressKey, view.num, view.percent, view.finished]);
   const [tipsOpen, setTipsOpen] = useState(false);
   const headerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<HTMLDivElement>(null);
@@ -427,6 +317,7 @@ const SortSession = ({
     if (!canUndo) return;
     const previous = decisions.slice(0, -1);
     const eng = replay(ogList.length, previous);
+    if (!eng) return; // A prefix of a replayable log always replays.
     engineRef.current = eng;
     setDecisions(previous);
     showBattle(readBattle(eng, ogList));
@@ -519,6 +410,13 @@ const SortSession = ({
   }, []);
 
   const goBackConfirmation = () => {
+    setBackMessage(
+      decisions.length === 0
+        ? "You haven’t made any choices yet."
+        : progressSavedRef.current
+          ? "Your progress is saved on this device. Choose Resume to pick up where you left off, as long as the list stays the same."
+          : "This browser couldn’t save your progress, so the battles done here will be lost."
+    );
     setGoBack(true);
   };
 
@@ -535,7 +433,7 @@ const SortSession = ({
         {goBack && (
           <ConfirmModal
             title="Would you like to return and edit the current list, or create a new one?"
-            message="Any battles done will be lost."
+            message={backMessage}
             onCancel={() => setGoBack(false)}
             onConfirm={() => setStartSort(false)}
             open={goBack}

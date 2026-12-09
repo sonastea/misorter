@@ -127,7 +127,8 @@ for (const finishFirst of [false, true]) {
       .toEqual([{ label: "created", source: "NEW" }]);
     expect(api.reads).toEqual([]);
     await backToSetup(page);
-    await page.getByRole("button", { name: "Start", exact: true }).click();
+    // Battles were saved, so the fresh restart is "Start over".
+    await page.getByRole("button", { name: "Start over", exact: true }).click();
     await expect(page.locator(".sort-gridHeader")).toContainText("Battle #1");
     await expect(share).toBeEnabled();
     expect(api.creates).toHaveLength(1);
