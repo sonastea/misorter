@@ -10,7 +10,10 @@ import {
 } from "@headlessui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type ListDraft } from "@/utils/list-transfer/schema";
-import { serializeList } from "@/utils/list-transfer/serialize";
+import {
+  type ExportProgress,
+  serializeList,
+} from "@/utils/list-transfer/serialize";
 import type { TransferFormat } from "@/utils/list-transfer/adapters";
 import { downloadList } from "@/utils/list-transfer/download";
 import ListTransferStatus from "@/components/ListTransferStatus";
@@ -18,9 +21,12 @@ import { withContentKeys } from "@/utils/react-keys";
 
 export default function ListExportDialog({
   draft,
+  progress,
   onClose,
 }: {
   draft: ListDraft;
+  /** The sort of this exact list so far; saved only in Misorter JSON. */
+  progress?: ExportProgress | null;
   onClose: () => void;
 }) {
   const [error, setError] = useState("");
@@ -36,7 +42,10 @@ export default function ListExportDialog({
     },
     []
   );
-  const result = useMemo(() => serializeList(draft, format), [draft, format]);
+  const result = useMemo(
+    () => serializeList(draft, format, progress ?? undefined),
+    [draft, format, progress]
+  );
   const copy = async () => {
     if (!result.success || copyState === "copying") return;
     const request = ++copyRevisionRef.current;
@@ -68,8 +77,10 @@ export default function ListExportDialog({
             </Description>
           </header>
           <p className="transfer-description">
-            {draft.items.length} items in their original input order. Rankings
-            are not included.
+            {draft.items.length} items in their original input order.{" "}
+            {progress && progress.decisions.length + progress.redo.length > 0
+              ? "Misorter JSON also saves your sort progress, so importing it lets you resume."
+              : "Rankings are not included."}
           </p>
           <Field className="transfer-field">
             <Label>Export format</Label>

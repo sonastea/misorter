@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 const source = {
   label: "source",
@@ -15,7 +16,8 @@ async function openSharedList(page: Page) {
       result: {
         data: {
           json:
-            name === "listing.get"
+            // An imported list is new, so Start or Resume creates a link.
+            name === "listing.get" || name === "listing.create"
               ? source
               : name === "listing.getFeatured"
                 ? []
@@ -163,5 +165,138 @@ test("Back warns when the browser can't save", async ({ page }) => {
   await button(page, "← Back").click();
   await expect(page.getByRole("dialog")).toContainText(
     "This browser couldn’t save your progress"
+  );
+});
+
+/** Downloads the Misorter JSON export from the open export dialog. */
+async function downloadJson(page: Page) {
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download JSON" }).click();
+  const path = await (await download).path();
+  if (!path) throw new Error("Download missing");
+  const text = await readFile(path, "utf8");
+  await button(page, "Close").click();
+  return text;
+}
+
+async function importText(page: Page, text: string) {
+  await button(page, "Import list").click();
+  await page.getByLabel("Paste list").fill(text);
+  await button(page, "Preview list").click();
+}
+
+const applyReplace = (page: Page) =>
+  page.getByRole("button", { name: /^Use imported list · Replace/ }).click();
+
+test("an exported sort resumes on another device after import", async ({
+  page,
+  browser,
+}) => {
+  await openSharedList(page);
+  await begin(page);
+  // Nothing to save before the first choice.
+  await button(page, "Export input list").click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "Rankings are not included."
+  );
+  await button(page, "Close").click();
+  await page.keyboard.press("d");
+  await page.keyboard.press("w");
+  await expect(header(page)).toContainText("Battle #3");
+  const battle = await header(page).textContent();
+  await button(page, "Export input list").click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "Misorter JSON also saves your sort progress"
+  );
+  const file = await downloadJson(page);
+  expect(JSON.parse(file)).toEqual({
+    format: "misorter-list",
+    version: 2,
+    title: "Original",
+    items: source.items,
+    progress: { decisions: "rb" },
+  });
+
+  // A fresh browser has no saved progress until the file is imported.
+  const other = await browser.newContext();
+  const device = await other.newPage();
+  await openSharedList(device);
+  await expect(button(device, "Start")).toBeVisible();
+  await importText(device, file);
+  await expect(device.getByRole("dialog")).toContainText(
+    "Includes sort progress (Battle #3 · 50% sorted)."
+  );
+  await applyReplace(device);
+  await expect(button(device, "Resume")).toHaveAccessibleDescription(
+    "In progress: Battle #3 · 50% sorted."
+  );
+  await begin(device, "Resume");
+  await expect(header(device)).toHaveText(battle!);
+  // The decisions themselves came across: undo walks them back.
+  await device.keyboard.press("z");
+  await expect(header(device)).toContainText("Battle #2");
+  await other.close();
+});
+
+const file = JSON.stringify({
+  format: "misorter-list",
+  version: 2,
+  title: "Original",
+  items: source.items,
+  progress: { decisions: "rb" },
+});
+
+test("imported progress is dropped once the items change", async ({ page }) => {
+  await openSharedList(page);
+  await importText(page, file);
+  await page.getByLabel(/^Item 1/).fill("Alpha!");
+  await expect(page.getByRole("dialog")).toContainText(
+    "Sort progress is kept only when replacing the list with its items unchanged."
+  );
+  await applyReplace(page);
+  await expect(button(page, "Start")).toBeVisible();
+
+  // Appending changes the list too, even with the items untouched.
+  await importText(page, file);
+  await page.getByLabel("Apply as").selectOption("append");
+  await page
+    .getByRole("button", { name: /^Use imported list · Append/ })
+    .click();
+  await expect(button(page, "Start")).toBeVisible();
+  // Nor was it saved for the file's own items, behind the appended list.
+  await importText(page, file.replace(/,\s*"progress"[^}]*}/, ""));
+  await applyReplace(page);
+  await expect(button(page, "Start")).toBeVisible();
+  await expect(button(page, "Resume")).toHaveCount(0);
+});
+
+test("importing over this device's progress asks which to keep", async ({
+  page,
+}) => {
+  await openSharedList(page);
+  await begin(page);
+  await page.keyboard.press("a");
+  await backToSetup(page);
+  await expect(page.getByText("In progress: Battle #2")).toBeVisible();
+
+  await importText(page, file);
+  const choice = page.getByLabel("Sort progress");
+  await expect(choice).toHaveValue("file");
+  await choice.selectOption({
+    label: "Keep this device's (Battle #2 · 25% sorted)",
+  });
+  await applyReplace(page);
+  await expect(page.getByText("In progress: Battle #2")).toBeVisible();
+
+  await importText(page, file);
+  await expect(choice).toHaveValue("file");
+  await applyReplace(page);
+  await expect(page.getByText("In progress: Battle #3")).toBeVisible();
+
+  // Once they match there is nothing to choose.
+  await importText(page, file);
+  await expect(choice).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toContainText(
+    "Includes sort progress (Battle #3 · 50% sorted)."
   );
 });

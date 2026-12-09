@@ -21,8 +21,13 @@ Published assets:
 
 - [Native sample](../../../public/examples/twice-this-is-for.misorter.json)
   served at `/examples/twice-this-is-for.misorter.json`
-- [JSON Schema](../../../public/schemas/misorter-list-v1.schema.json)
-  served at `/schemas/misorter-list-v1.schema.json`
+- [JSON Schema](../../../public/schemas/misorter-list-v2.schema.json)
+  served at `/schemas/misorter-list-v2.schema.json` (versions 1 and 2; the
+  version 1 schema stays published for existing references)
+
+Version 2 adds optional `progress` (decision letters; see
+`docs/list-import-export.md`). `parseNativeJson` replays it against the items
+and returns it as `SortProgress` only when it fits; it is never sent to the API.
 
 The hand-maintained JSON Schema is checked with Ajv against the same independent
 contract corpus as runtime validation. Standard JSON Schema covers structure and

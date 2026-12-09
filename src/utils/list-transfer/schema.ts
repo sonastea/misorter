@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import type { SortProgress } from "@/utils/sort-progress";
 
 export const LIST_TRANSFER_LIMITS = {
   maxBytes: 1_048_576,
@@ -23,6 +24,8 @@ const messages = {
   item_length: "Item must contain at most 2,000 Unicode code points.",
   canonical_size:
     "The native JSON document must be at most 1 MiB (1,048,576 bytes).",
+  progress_codes:
+    "Sort progress may only use the letters l, b, n and r, one per battle.",
 } as const;
 
 /**
@@ -72,17 +75,29 @@ const draftEntries = {
   ),
 };
 
-/** The single canonical encoding used by size validation and JSON export. */
-export function encodeNativeJson(draft: {
-  title: string;
-  items: { value: string }[];
-}): string {
+/**
+ * Sort progress as written in a version 2 document: one letter per battle
+ * (l left, b both, n no opinion, r right). `redo` holds steps after a jump
+ * back in history. Replaying the decisions over the items rebuilds the sort.
+ */
+export type NativeProgress = { decisions: string; redo?: string };
+
+/**
+ * The single canonical encoding used by size validation and JSON export.
+ * Without progress it is a version 1 document, so lists that were never
+ * sorted stay readable by version 1 readers.
+ */
+export function encodeNativeJson(
+  draft: { title: string; items: { value: string }[] },
+  progress?: NativeProgress
+): string {
   return `${JSON.stringify(
     {
       format: "misorter-list",
-      version: 1,
+      version: progress ? 2 : 1,
       title: draft.title,
       items: draft.items.map(({ value }) => ({ value })),
+      ...(progress && { progress }),
     },
     null,
     2
@@ -92,22 +107,46 @@ export function encodeNativeJson(draft: {
 export const utf8ByteLength = (text: string): number =>
   new TextEncoder().encode(text).byteLength;
 
-const fitsCanonicalSize = (draft: {
-  title: string;
-  items: { value: string }[];
-}) => utf8ByteLength(encodeNativeJson(draft)) <= LIST_TRANSFER_LIMITS.maxBytes;
+const fitsCanonicalSize = (
+  draft: { title: string; items: { value: string }[] },
+  progress?: NativeProgress
+) =>
+  utf8ByteLength(encodeNativeJson(draft, progress)) <=
+  LIST_TRANSFER_LIMITS.maxBytes;
 
 export const ListDraftSchema = v.pipe(
   v.strictObject(draftEntries),
   v.check((draft) => fitsCanonicalSize(draft), messages.canonical_size)
 );
+const ProgressSchema = v.strictObject({
+  decisions: v.pipe(v.string(), v.regex(/^[lbnr]*$/, messages.progress_codes)),
+  redo: v.optional(
+    v.pipe(v.string(), v.regex(/^[lbnr]+$/, messages.progress_codes))
+  ),
+});
+const nativeFormat = v.literal("misorter-list");
 export const NativeListSchema = v.pipe(
-  v.strictObject({
-    format: v.literal("misorter-list"),
-    version: v.literal(1),
-    ...draftEntries,
-  }),
-  v.check((draft) => fitsCanonicalSize(draft), messages.canonical_size)
+  v.variant("version", [
+    v.strictObject({
+      format: nativeFormat,
+      version: v.literal(1),
+      ...draftEntries,
+    }),
+    v.strictObject({
+      format: nativeFormat,
+      version: v.literal(2),
+      ...draftEntries,
+      progress: v.optional(ProgressSchema),
+    }),
+  ]),
+  v.check(
+    (document) =>
+      fitsCanonicalSize(
+        document,
+        document.version === 2 ? document.progress : undefined
+      ),
+    messages.canonical_size
+  )
 );
 export const CreateListSchema = v.pipe(
   ListDraftSchema,
@@ -119,7 +158,13 @@ export const CreateListSchema = v.pipe(
 export type ListDraft = v.InferOutput<typeof ListDraftSchema>;
 
 export type DraftResult =
-  | { success: true; draft: ListDraft; issues: ImportIssue[] }
+  | {
+      success: true;
+      draft: ListDraft;
+      issues: ImportIssue[];
+      /** From a version 2 document; it fits `draft.items` exactly. */
+      progress?: SortProgress;
+    }
   | { success: false; draft?: ListDraft; issues: ImportIssue[] };
 
 export function validationIssues(

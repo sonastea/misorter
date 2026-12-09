@@ -673,6 +673,7 @@ const SortSession = ({
       {exportOpen && ListExportDialog && (
         <ListExportDialog
           draft={exportDraft}
+          progress={{ decisions, redo }}
           onClose={() => setExportOpen(false)}
         />
       )}

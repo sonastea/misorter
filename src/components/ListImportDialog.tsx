@@ -22,11 +22,21 @@ import {
 } from "@/utils/list-transfer/adapters";
 import { combineDrafts, type ImportMode } from "@/utils/list-transfer/draft";
 import {
+  loadSortProgress,
+  sortProgressKey,
+  type SortProgress,
+} from "@/utils/sort-progress";
+import {
   type ImportIssue,
   type ListDraft,
   LIST_TRANSFER_LIMITS,
   validateDraft,
 } from "@/utils/list-transfer/schema";
+
+const describe = (progress: SortProgress) =>
+  progress.finished
+    ? "finished"
+    : `Battle #${progress.battle} · ${progress.percent}% sorted`;
 
 const repairableCodes = new Set([
   "blank",
@@ -44,7 +54,12 @@ export default function ListImportDialog({
   onClose,
 }: {
   current: ListDraft;
-  onApply: (draft: ListDraft, mode: ImportMode) => void;
+  /** `progress` is passed only when it still fits the applied items. */
+  onApply: (
+    draft: ListDraft,
+    mode: ImportMode,
+    progress: SortProgress | undefined
+  ) => void;
   onClose: () => void;
 }) {
   const [source, setSource] = useState("");
@@ -63,9 +78,19 @@ export default function ListImportDialog({
   const [itemColumn, setItemColumn] = useState<number>();
   const [titleColumn, setTitleColumn] = useState<number | null>();
   const [mapping, setMapping] = useState<AdapterResult>();
+  // Sort progress from a version 2 file, and the items it was recorded on.
+  // Item edits replace the items array; title edits keep it.
+  const [fileProgress, setFileProgress] = useState<{
+    progress: SortProgress;
+    items: ListDraft["items"];
+    /** Progress this device already has for the same items, if different. */
+    local: SortProgress | null;
+  }>();
+  const [keepLocal, setKeepLocal] = useState(false);
   const selectedFormat = detectFormat(source, { format, filename: file?.name });
   const revisionRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const sourceRef = useRef<HTMLTextAreaElement>(null);
   useEffect(
     () => () => {
       revisionRef.current++;
@@ -90,11 +115,21 @@ export default function ListImportDialog({
     setItemColumn(undefined);
     setTitleColumn(undefined);
   };
-  const parse = async () => {
+  const replaceSource = (text: string) => {
+    invalidate();
+    resetMapping();
+    setSource(text);
+    setFile(undefined);
+    setSourceChanged(true);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+  /** `pasted` stands in for the source state, which updates after render. */
+  const parse = async (pasted?: string) => {
     const request = ++revisionRef.current;
+    const pickedFile = pasted === undefined ? file : undefined;
     setPending(true);
     try {
-      if (file && file.size > LIST_TRANSFER_LIMITS.maxBytes) {
+      if (pickedFile && pickedFile.size > LIST_TRANSFER_LIMITS.maxBytes) {
         setIssues([
           {
             severity: "error",
@@ -105,11 +140,13 @@ export default function ListImportDialog({
         setSourceChanged(true);
         return;
       }
-      const input = file ? new Uint8Array(await file.arrayBuffer()) : source;
+      const input = pickedFile
+        ? new Uint8Array(await pickedFile.arrayBuffer())
+        : (pasted ?? source);
       if (request !== revisionRef.current) return;
       const result = await parseList(input, {
         format,
-        filename: file?.name,
+        filename: pickedFile?.name,
         header,
         itemColumn,
         titleColumn,
@@ -125,6 +162,23 @@ export default function ListImportDialog({
         )
       );
       if (result.draft) {
+        const progress = result.success ? result.progress : undefined;
+        const items = result.draft.items;
+        const local =
+          progress &&
+          loadSortProgress(sortProgressKey(items.map(({ value }) => value)));
+        setFileProgress(
+          progress && {
+            progress,
+            items,
+            local:
+              local &&
+              JSON.stringify([local.decisions, local.redo]) !==
+                JSON.stringify([progress.decisions, progress.redo])
+                ? local
+                : null,
+          }
+        );
         setPreview(result.draft);
         setRecords(
           result.records || result.draft.items.map((_, index) => index)
@@ -171,6 +225,9 @@ export default function ListImportDialog({
     !pending &&
     !sourceChanged;
   const previewItems = preview?.items;
+  // Decisions refer to item positions: any item edit or append drops them.
+  const progressFits =
+    !!fileProgress && mode === "replace" && previewItems === fileProgress.items;
   const duplicateCount = useMemo(
     () =>
       previewItems
@@ -188,7 +245,32 @@ export default function ListImportDialog({
     <Dialog open onClose={close} className="transfer-dialog">
       <div className="transfer-backdrop" aria-hidden="true" />
       <div className="transfer-position transfer-import-position">
-        <DialogPanel className="transfer-panel transfer-import-panel">
+        <DialogPanel
+          className="transfer-panel transfer-import-panel"
+          onPaste={(event) => {
+            // Ctrl/Cmd+V, the context menu and Edit > Paste all land here.
+            const text = event.clipboardData.getData("text/plain");
+            const box = sourceRef.current;
+            const target = event.target;
+            if (!text) return;
+            if (target === box) {
+              // Adding to text already in the box keeps the normal paste.
+              if (
+                box.value &&
+                (box.selectionStart !== 0 ||
+                  box.selectionEnd !== box.value.length)
+              )
+                return;
+            } else if (
+              target instanceof HTMLElement &&
+              target.closest("input, textarea, select, [contenteditable]")
+            )
+              return;
+            event.preventDefault();
+            replaceSource(text);
+            void parse(text);
+          }}
+        >
           <header className="transfer-header transfer-import-header">
             <div>
               <DialogTitle className="transfer-heading">
@@ -249,15 +331,12 @@ export default function ListImportDialog({
                     rows={3}
                     placeholder="One item per line, or paste JSON or CSV"
                     value={source}
-                    onChange={(event) => {
-                      invalidate();
-                      resetMapping();
-                      setSource(event.target.value);
-                      setFile(undefined);
-                      setSourceChanged(true);
-                      if (fileInputRef.current) fileInputRef.current.value = "";
-                    }}
+                    ref={sourceRef}
+                    onChange={(event) => replaceSource(event.target.value)}
                   />
+                  <Description className="transfer-help">
+                    Paste anywhere in this dialog to preview it right away.
+                  </Description>
                 </Field>
                 <Field className="transfer-field">
                   <Label>Import format</Label>
@@ -450,6 +529,36 @@ export default function ListImportDialog({
                     {preview.items.length} items · {duplicateCount} duplicate
                     item(s) preserved
                   </div>
+                  {fileProgress && !(progressFits && fileProgress.local) && (
+                    <p className="transfer-help" role="status">
+                      {progressFits
+                        ? `Includes sort progress (${describe(fileProgress.progress)}). After importing, choose ${fileProgress.progress.finished ? "View results" : "Resume"}.`
+                        : "Sort progress is kept only when replacing the list with its items unchanged."}
+                    </p>
+                  )}
+                  {progressFits && fileProgress.local && (
+                    <Field className="transfer-field">
+                      <Label>Sort progress</Label>
+                      <Select
+                        className="transfer-input"
+                        value={keepLocal ? "local" : "file"}
+                        onChange={(event) =>
+                          setKeepLocal(event.target.value === "local")
+                        }
+                      >
+                        <option value="file">
+                          Use the file's ({describe(fileProgress.progress)})
+                        </option>
+                        <option value="local">
+                          Keep this device's ({describe(fileProgress.local)})
+                        </option>
+                      </Select>
+                      <Description className="transfer-help">
+                        This device already has different progress for this
+                        list. Only the one you choose is kept.
+                      </Description>
+                    </Field>
+                  )}
                   <Field className="transfer-field">
                     <Label>Preview title</Label>
                     <Input
@@ -631,7 +740,13 @@ export default function ListImportDialog({
               onClick={() => {
                 if (canApply && preview) {
                   invalidate();
-                  onApply(preview, mode);
+                  onApply(
+                    preview,
+                    mode,
+                    progressFits && !keepLocal
+                      ? fileProgress?.progress
+                      : undefined
+                  );
                 }
               }}
             >

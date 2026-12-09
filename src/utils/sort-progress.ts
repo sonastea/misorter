@@ -113,7 +113,11 @@ function writeStore(store: Store) {
   }
 }
 
-function decodeDecisions(text: string): Decision[] | null {
+/**
+ * One letter per decision (l, b, n, r): the compact form saved on this
+ * device and written into exported Misorter JSON. Null on any other letter.
+ */
+export function decodeDecisions(text: string): Decision[] | null {
   const decisions: Decision[] = [];
   for (const code of text) {
     const decision = decisionsByCode[code];
@@ -123,7 +127,7 @@ function decodeDecisions(text: string): Decision[] | null {
   return decisions;
 }
 
-const encodeDecisions = (decisions: readonly Decision[]) =>
+export const encodeDecisions = (decisions: readonly Decision[]) =>
   decisions.map((decision) => codes[decision]).join("");
 
 function decode(entry: StoredEntry): SortProgress | null {

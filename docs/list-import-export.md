@@ -6,13 +6,19 @@ offline after the app has loaded. **Start** needs a connection to create a new
 shareable list.
 
 An exported list contains its **title and original ordered input items**, including
-duplicates. It does not contain ranks, ties, sorting progress, or share-link
-identity. During sorting and on the results screen, **Export input list** still
-exports that original input order, even if your final ranking differs.
+duplicates, never share-link identity. During sorting and on the results screen,
+**Export input list** still exports that original input order, even if your final
+ranking differs. If you've started sorting the list, a Misorter JSON export also
+saves your [sort progress](#sort-progress) so you can resume it elsewhere; CSV and
+TXT never include it.
 
 ## Import, review, and apply
 
-1. Choose **Import list**, then select a file or fill **Paste list**.
+1. Choose **Import list**, then select a file or fill **Paste list**. Pasting
+   anywhere in the dialog (Ctrl/⌘+V or any paste command) previews it right away:
+   it replaces the paste box unless you're adding to text already in it or pasting
+   into another field. A well-formed list is ready to apply; malformed input shows
+   its errors and can't be applied.
 2. Choose a format and select **Preview list**. Auto recognizes JSON, CSV, and TXT
    file extensions. For pasted content or unknown extensions, a leading `{` or `[`
    selects JSON; other content is plain text. **Select CSV explicitly for pasted
@@ -56,17 +62,51 @@ line breaks without trimming or normalization.
 Downloads use `.misorter.json`, UTF-8, two-space indentation, and a final newline.
 Import also accepts a leading UTF-8 BOM. All shown fields are required; unknown
 fields, unrelated JSON, bare arrays, and unsupported versions are rejected rather
-than interpreted as plain text. IDs, share labels, and sort state are not included.
-The document's `version: 1` is independent of the app's `3.1.0` version.
+than interpreted as plain text. IDs and share labels are not included. The
+document's `version` is independent of the app's version.
 
 - [Download the full native example](../public/examples/twice-this-is-for.misorter.json)
   (also available directly in the import dialog).
-- [Machine-readable JSON Schema](../public/schemas/misorter-list-v1.schema.json).
+- [Machine-readable JSON Schema](../public/schemas/misorter-list-v2.schema.json)
+  (accepts version 1 and 2; the
+  [version 1 schema](../public/schemas/misorter-list-v1.schema.json) is still served).
 
 On a deployed app, these resources are served at
 `/examples/twice-this-is-for.misorter.json` and
-`/schemas/misorter-list-v1.schema.json`. The schema describes document structure
-and field limits; runtime validation additionally enforces the UTF-8 byte limits.
+`/schemas/misorter-list-v2.schema.json`. The schema describes document structure
+and field limits; runtime validation additionally enforces the UTF-8 byte limits
+and checks that progress fits the items.
+
+#### Sort progress
+
+A list with no choices made exports as `version: 1`, exactly as above. Once you've
+made a choice, JSON exports `version: 2` with a `progress` field:
+
+```json
+{
+  "format": "misorter-list",
+  "version": 2,
+  "title": "Favorite games",
+  "items": [{ "value": "Hades" }, { "value": "Outer Wilds" }],
+  "progress": { "decisions": "r" }
+}
+```
+
+`decisions` has one letter per battle in order: `l` left, `b` both, `n` no opinion,
+`r` right. The optional `redo` holds steps after a jump back in history. To rewind,
+delete letters from the end. Battles follow from the items and their order, so the
+letters are all the app needs to rebuild the sort, its history, and its results. A
+1,000-item sort takes at most 8,977 battles, so its progress stays under 9 KB.
+
+Progress is kept only on your device; nothing is sent to the server. Importing a
+version 2 file with **Replace**, and its items unchanged, saves the progress on this
+device, and setup then offers **Resume** or **View results**. If this device already
+has different progress for the same items, the preview asks which to keep: the
+file's (the default) or this device's. Only the one you choose is kept. Editing or removing items in the preview, or
+choosing **Append**, imports the list without its progress. If the progress doesn't
+fit the file's items (for example, after hand edits), the list is imported alone
+with a notice. If including progress would push the file past 1 MiB, the export
+leaves it out and says so. Version 1 files import as before, with no progress.
 
 ### CSV — spreadsheet
 

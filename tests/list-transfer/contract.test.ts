@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv from "ajv";
 import * as v from "valibot";
-import publishedSchema from "../../public/schemas/misorter-list-v1.schema.json";
+import publishedSchema from "../../public/schemas/misorter-list-v2.schema.json";
 import { parseNativeJson } from "@/utils/list-transfer/parse";
 import { serializeNativeJson } from "@/utils/list-transfer/serialize";
 import {
@@ -9,6 +9,7 @@ import {
   NativeListSchema,
   validateDraft,
 } from "@/utils/list-transfer/schema";
+import type { Decision } from "@/utils/sort-progress";
 
 const exactDraft = {
   title: "  Games 🎮 e\u0301  ",
@@ -106,6 +107,34 @@ const shapeCases: {
     input: { ...document(), items: [{ value: "A", id: 9 }] },
     path: ["items", 0, "id"],
   },
+  {
+    name: "progress in a version 1 document",
+    input: { ...document(), progress: { decisions: "l" } },
+    path: ["progress"],
+  },
+  {
+    name: "unknown progress letter",
+    input: { ...document(), version: 2, progress: { decisions: "lx" } },
+    path: ["progress", "decisions"],
+  },
+  {
+    name: "empty redo",
+    input: {
+      ...document(),
+      version: 2,
+      progress: { decisions: "l", redo: "" },
+    },
+    path: ["progress", "redo"],
+  },
+  {
+    name: "unknown progress field",
+    input: {
+      ...document(),
+      version: 2,
+      progress: { decisions: "l", ranking: [0] },
+    },
+    path: ["progress", "ranking"],
+  },
 ];
 
 describe("strict native shape", () => {
@@ -116,7 +145,7 @@ describe("strict native shape", () => {
       expect.objectContaining({ severity: "error", path })
     );
   });
-  test.each([2, 0, "1", null])(
+  test.each([3, 0, "1", null])(
     "unsupported version %j precedes invalid fields",
     (version) => {
       expect(
@@ -359,7 +388,9 @@ test("published JSON Schema agrees on independent shape and field corpus; sample
     ...shapeCases.map(({ input }) => ({ input, valid: false })),
     { input: sample, valid: true },
     { input: JSON.parse(fixture) as unknown, valid: true },
-    { input: { ...document(), version: 2 }, valid: false },
+    { input: { ...document(), version: 2 }, valid: true },
+    { input: JSON.parse(progressFixture) as unknown, valid: true },
+    { input: { ...document(), version: 3 }, valid: false },
     { input: { ...document(), format: "other" }, valid: false },
   ];
   for (const { input, valid } of cases) {
@@ -391,5 +422,114 @@ test("code-point limits count astral pairs and lone surrogates exactly", () => {
         path: ["items", 0, "value"],
       }),
     ])
+  );
+});
+
+const progressFixture = `{
+  "format": "misorter-list",
+  "version": 2,
+  "title": "Letters",
+  "items": [
+    {
+      "value": "A"
+    },
+    {
+      "value": "B"
+    },
+    {
+      "value": "C"
+    },
+    {
+      "value": "D"
+    }
+  ],
+  "progress": {
+    "decisions": "rb",
+    "redo": "l"
+  }
+}
+`;
+const letters = {
+  title: "Letters",
+  items: ["A", "B", "C", "D"].map((value) => ({ value })),
+};
+
+test("version 2 carries sort progress in both directions", () => {
+  // Four items take two single-item merges first; each places two of the
+  // eight merge slots, so two decisions put the sort on battle 3 at 50%.
+  const progress: { decisions: Decision[]; redo: Decision[] } = {
+    decisions: ["right", "both"],
+    redo: ["left"],
+  };
+  const parsed = parseNativeJson(progressFixture);
+  expect(parsed).toEqual({
+    success: true,
+    draft: letters,
+    issues: [],
+    progress: { ...progress, battle: 3, percent: 50, finished: false },
+  });
+  expect(serializeNativeJson(letters, progress)).toEqual({
+    success: true,
+    text: progressFixture,
+    mediaType: "application/json;charset=utf-8",
+  });
+});
+
+test("a list with no decisions exports as version 1", () => {
+  const exported = serializeNativeJson(letters, { decisions: [], redo: [] });
+  expect(exported.success && JSON.parse(exported.text)).toEqual({
+    format: "misorter-list",
+    version: 1,
+    ...letters,
+  });
+});
+
+test("progress that doesn't fit its items imports the list alone", () => {
+  // Two items take one battle; a second decision cannot belong to them.
+  for (const progress of [{ decisions: "ll" }, { decisions: "l", redo: "r" }])
+    expect(
+      parseNativeJson(
+        JSON.stringify({
+          ...document("Pair", ["A", "B"]),
+          version: 2,
+          progress,
+        })
+      )
+    ).toEqual({
+      success: true,
+      draft: { title: "Pair", items: [{ value: "A" }, { value: "B" }] },
+      issues: [
+        expect.objectContaining({
+          severity: "info",
+          code: "progress_mismatch",
+        }),
+      ],
+    });
+});
+
+test("progress that would pass 1 MiB is left out, not the list", () => {
+  const input = documentAtCanonicalBytes(1_048_576);
+  const draft = { title: input.title, items: input.items };
+  const exported = serializeNativeJson(draft, {
+    decisions: ["left"],
+    redo: [],
+  });
+  expect(exported).toMatchObject({
+    success: true,
+    notices: [expect.stringContaining("Sort progress was left out")],
+  });
+  if (!exported.success) throw new Error("Expected export");
+  expect(JSON.parse(exported.text)).toEqual({ ...input, version: 1 });
+});
+
+test("the 1 MiB canonical limit on import counts the progress", () => {
+  const input = { ...documentAtCanonicalBytes(1_048_576), version: 2 };
+  expect(parseNativeJson(JSON.stringify(input)).success).toBe(true);
+  const result = parseNativeJson(
+    JSON.stringify({ ...input, progress: { decisions: "" } })
+  );
+  expect(result.success).toBe(false);
+  expect(result.issues).toContainEqual(
+    expect.objectContaining({ code: "canonical_size" })
   );
 });

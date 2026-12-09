@@ -51,7 +51,9 @@ setup or chat flow. Section 9 specifies this incremental V1.1 addition.
 - Ranked-result exports/imports with explicit tie semantics.
 - Multiple-list archives, spreadsheet workbooks, document/image extraction, and
   imports from remote URLs.
-- Restoring an in-progress sorting session or synchronizing existing share links.
+- Synchronizing existing share links. (Restoring an in-progress sort now ships as
+  optional `progress` in native JSON version 2, kept on the device only; see
+  `docs/list-import-export.md`.)
 
 In this spec, a **list** means its title and ordered input items. It does not mean
 the final ranking. An export made while sorting contains the original input list;

@@ -6,26 +6,56 @@ import {
   utf8ByteLength,
 } from "@/utils/list-transfer/schema";
 import type { TransferFormat } from "@/utils/list-transfer/adapters";
+import { type Decision, encodeDecisions } from "@/utils/sort-progress";
 
 export type SerializeResult =
   | { success: true; text: string; mediaType: string; notices?: string[] }
   | { success: false; issues: ImportIssue[] };
 
-export function serializeNativeJson(input: unknown): SerializeResult {
+/** The sort so far, as kept in memory and on this device. */
+export type ExportProgress = {
+  decisions: readonly Decision[];
+  redo: readonly Decision[];
+};
+
+/**
+ * Writes a version 2 document when there is progress to keep, otherwise
+ * version 1. Progress that would push the file past 1 MiB is left out with a
+ * notice rather than blocking the export of the list itself.
+ */
+export function serializeNativeJson(
+  input: unknown,
+  progress?: ExportProgress
+): SerializeResult {
   const result = validateDraft(input);
   if (!result.success) return { success: false, issues: result.issues };
-  return {
+  const plain = {
     success: true,
     text: encodeNativeJson(result.draft),
     mediaType: "application/json;charset=utf-8",
-  };
+  } as const;
+  if (!progress || progress.decisions.length + progress.redo.length === 0)
+    return plain;
+  const text = encodeNativeJson(result.draft, {
+    decisions: encodeDecisions(progress.decisions),
+    ...(progress.redo.length > 0 && { redo: encodeDecisions(progress.redo) }),
+  });
+  return utf8ByteLength(text) <= LIST_TRANSFER_LIMITS.maxBytes
+    ? { ...plain, text }
+    : {
+        ...plain,
+        notices: [
+          "Sort progress was left out: with it, this file would exceed 1 MiB.",
+        ],
+      };
 }
 
 export function serializeList(
   input: unknown,
-  format: TransferFormat
+  format: TransferFormat,
+  progress?: ExportProgress
 ): SerializeResult {
-  if (format === "json") return serializeNativeJson(input);
+  if (format === "json") return serializeNativeJson(input, progress);
   const result = validateDraft(input);
   if (!result.success) return { success: false, issues: result.issues };
   const { title, items } = result.draft;

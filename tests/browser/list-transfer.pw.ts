@@ -1076,3 +1076,64 @@ test("a late source response after navigation cannot overwrite an accepted local
   });
   await expect(page).toHaveURL(/http:\/\/127\.0\.0\.1:\d+\/$/);
 });
+
+async function pasteFromClipboard(page: Page, text: string) {
+  await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+  await page.keyboard.press("ControlOrMeta+V");
+}
+
+test("pasting into the import dialog previews a well-formed list at once", async ({
+  page,
+  context,
+}) => {
+  await sourceRoutes(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  const dialog = page.getByRole("dialog");
+  const apply = page.getByRole("button", { name: /^Use imported list/ });
+
+  // Malformed: errors, nothing to apply.
+  await page.getByRole("button", { name: "Import list", exact: true }).click();
+  await page.getByRole("button", { name: "Choose file" }).focus();
+  await pasteFromClipboard(page, '{"format":"misorter-list","version":1}');
+  await expect(dialog.getByRole("alert")).toContainText("title");
+  await expect(apply).toBeDisabled();
+
+  // Well-formed: replaces the box, previews, and can be applied.
+  await page.getByRole("button", { name: "Choose file" }).focus();
+  await pasteFromClipboard(page, native("Pasted", ["Zulu", "Alpha"]));
+  await expect(page.getByLabel("Paste list")).toHaveValue(
+    native("Pasted", ["Zulu", "Alpha"])
+  );
+  await expect(page.getByText("Preview ready to apply.")).toBeVisible();
+  await expect(page.getByLabel(/^Item 2/)).toHaveValue("Alpha");
+
+  // Pasting into a field edits that field only.
+  await page.getByLabel(/^Item 2/).fill("");
+  await pasteFromClipboard(page, "Beta");
+  await expect(page.getByLabel(/^Item 2/)).toHaveValue("Beta");
+  await apply.click();
+  await expect(page.getByLabel("Edit item 2", { exact: true })).toHaveValue(
+    "Beta"
+  );
+});
+
+test("pasting onto text already in the paste box adds to it without parsing", async ({
+  page,
+  context,
+}) => {
+  await sourceRoutes(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Import list", exact: true }).click();
+  const box = page.getByLabel("Paste list");
+  await box.fill("Zulu\n");
+  await pasteFromClipboard(page, "Alpha");
+  await expect(box).toHaveValue("Zulu\nAlpha");
+  await expect(page.getByLabel(/^Item 1/)).toHaveCount(0);
+
+  // Replacing everything in the box previews, as an empty box does.
+  await box.selectText();
+  await pasteFromClipboard(page, "Kilo\nLima");
+  await expect(page.getByLabel(/^Item 2/)).toHaveValue("Lima");
+});

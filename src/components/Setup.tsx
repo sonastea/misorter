@@ -20,8 +20,10 @@ import type { ListItem } from "@/routes/index";
 import {
   hasSortProgress,
   loadSortProgress,
+  saveSortProgress,
   sortProgressKey,
 } from "@/utils/sort-progress";
+import { toast } from "sonner";
 
 interface SetupProps {
   onStartSort: (
@@ -389,7 +391,18 @@ const Setup = ({
         <ListImportDialog
           current={currentDraft}
           onClose={() => setImportOpen(false)}
-          onApply={(draft, mode) => {
+          onApply={(draft, mode, progress) => {
+            // Saved before the list changes, so Resume appears with it.
+            if (
+              progress &&
+              !saveSortProgress(
+                sortProgressKey(draft.items.map(({ value }) => value)),
+                progress
+              )
+            )
+              toast.error(
+                "The list was imported, but its sort progress couldn't be saved on this device."
+              );
             onImport(draft, mode);
             setInputVersion((version) => version + 1);
             setImportOpen(false);
@@ -400,6 +413,7 @@ const Setup = ({
       {exportDraft && ListExportDialog && (
         <ListExportDialog
           draft={exportDraft}
+          progress={savedProgress}
           onClose={() => setExportDraft(undefined)}
         />
       )}
