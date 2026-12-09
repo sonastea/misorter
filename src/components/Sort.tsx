@@ -34,13 +34,11 @@ import SortShortcutTips, {
 } from "@/components/SortShortcutTips";
 
 import {
-  type BattleView,
   buildHistory,
   createSortEngine,
   decisionFlags,
   advance,
   rankResults,
-  readBattle,
   replay,
   type ResultRow,
   viewOf,
@@ -64,32 +62,31 @@ function startingPoint(size: number, progressKey: string, resume: boolean) {
   return { eng: createSortEngine(size), decisions: [], redo: [] };
 }
 
-/** Keyed by lowercased `KeyboardEvent.key`: arrows and WASD. */
-const decisionKeys: Record<string, Decision> = {
-  arrowleft: "left",
-  a: "left",
-  arrowup: "both",
-  w: "both",
-  arrowdown: "none",
-  s: "none",
-  arrowright: "right",
-  d: "right",
-};
-
-/** DOM order is also tab order: left, the middle column, then right. */
+/**
+ * The choice cards and their keys (arrows and WASD). DOM order is also tab
+ * order: left, the middle column, then right.
+ */
 const choiceButtons = [
-  { decision: "left", className: "sort-leftField", hint: ["←", "A"] },
-  { decision: "both", className: "sort-both", hint: ["↑", "W"] },
-  { decision: "none", className: "sort-noOpinion", hint: ["↓", "S"] },
-  { decision: "right", className: "sort-rightField", hint: ["→", "D"] },
+  { decision: "left", className: "sort-leftField", arrow: "Left", letter: "A" },
+  { decision: "both", className: "sort-both", arrow: "Up", letter: "W" },
+  { decision: "none", className: "sort-noOpinion", arrow: "Down", letter: "S" },
+  {
+    decision: "right",
+    className: "sort-rightField",
+    arrow: "Right",
+    letter: "D",
+  },
 ] as const;
 
-const choiceShortcuts: Record<Decision, string> = {
-  left: "ArrowLeft A",
-  both: "ArrowUp W",
-  none: "ArrowDown S",
-  right: "ArrowRight D",
-};
+const arrowGlyphs = { Left: "←", Up: "↑", Down: "↓", Right: "→" } as const;
+
+/** Keyed by lowercased `KeyboardEvent.key`. */
+const decisionKeys = new Map<string, Decision>(
+  choiceButtons.flatMap(({ decision, arrow, letter }) => [
+    [`arrow${arrow.toLowerCase()}`, decision],
+    [letter.toLowerCase(), decision],
+  ])
+);
 
 function isEditable(target: Element) {
   return (
@@ -284,7 +281,6 @@ const SortSession = ({
   );
   const [tipsOpen, setTipsOpen] = useState(false);
   const headerRef = useRef<HTMLDivElement>(null);
-  const resultsRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const tipsButtonRef = useRef<HTMLButtonElement>(null);
@@ -302,15 +298,6 @@ const SortSession = ({
     return () => window.clearTimeout(timer);
   }, []);
 
-  const showBattle = (next: BattleView) => {
-    // The poll keeps offering the final pair once the ranking is complete.
-    setView((prev) =>
-      next.finished
-        ? { ...next, option1: prev.option1, option2: prev.option2 }
-        : next
-    );
-  };
-
   const choose = (decision: Decision) => {
     const eng = engineRef.current;
     if (eng.finishFlag !== 0) return;
@@ -320,7 +307,7 @@ const SortSession = ({
     setDecisions((prev) => [...prev, decision]);
     // Repeating the next redo step keeps the rest; anything else replaces it.
     setRedo((prev) => (prev[0] === decision ? prev.slice(1) : []));
-    showBattle(readBattle(eng, ogList));
+    setView(viewOf(eng, ogList, [...decisions, decision]));
     if (finished) {
       setShowResults(true);
       // Rank once; later renders (share, export, toggle) reuse the rows.
@@ -347,7 +334,7 @@ const SortSession = ({
       setResults(rankResults(eng, ogList));
     } else if (finishedSort) {
       // The results unmount; don't strand focus that was inside them.
-      if (resultsRef.current?.contains(document.activeElement)) {
+      if (document.activeElement?.closest(".sort-resultsContainer")) {
         headerRef.current?.focus();
       }
       setShowResults(false);
@@ -383,7 +370,6 @@ const SortSession = ({
 
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || event.isComposing) return;
-    if (goBack || exportOpen) return;
     const target = event.target;
     if (!(target instanceof Element) || isEditable(target)) return;
     // Popovers and dialogs render in portals outside the session; their own
@@ -439,7 +425,7 @@ const SortSession = ({
       return;
     }
 
-    const decision = decisionKeys[key];
+    const decision = decisionKeys.get(key);
     if (decision === undefined || finishedSort) return;
     event.preventDefault();
     // Someone sorting by keyboard doesn't need the keyboard introduction.
@@ -543,7 +529,7 @@ const SortSession = ({
             calloutRef={tipsCalloutRef}
           />
         </div>
-        {choiceButtons.map(({ decision, className, hint }) => (
+        {choiceButtons.map(({ decision, className, arrow, letter }) => (
           <Button
             key={decision}
             ref={(button: HTMLButtonElement | null) => {
@@ -552,7 +538,7 @@ const SortSession = ({
             type="button"
             className={className}
             disabled={finishedSort}
-            aria-keyshortcuts={choiceShortcuts[decision]}
+            aria-keyshortcuts={`Arrow${arrow} ${letter}`}
             onClick={() => choose(decision)}
             onAnimationEnd={(event) =>
               event.currentTarget.removeAttribute("data-pressed")
@@ -571,11 +557,8 @@ const SortSession = ({
               {choiceLabels[decision]}
             </span>
             <span className="sort-keys" aria-hidden="true">
-              {hint.map((label) => (
-                <kbd key={label} className="sort-key">
-                  {label}
-                </kbd>
-              ))}
+              <kbd className="sort-key">{arrowGlyphs[arrow]}</kbd>
+              <kbd className="sort-key">{letter}</kbd>
             </span>
           </Button>
         ))}
@@ -690,13 +673,11 @@ const SortSession = ({
       )}
 
       {finishedSort && results && (
-        <div className="sort-resultsSlot" ref={resultsRef}>
-          <Results
-            rows={results}
-            showResults={showResults}
-            onToggleResults={() => setShowResults((prev) => !prev)}
-          />
-        </div>
+        <Results
+          rows={results}
+          showResults={showResults}
+          onToggleResults={() => setShowResults((prev) => !prev)}
+        />
       )}
     </div>
   );

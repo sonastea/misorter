@@ -4,12 +4,12 @@ import { Fragment, type RefObject, useId } from "react";
 const dismissedKey = "misorter:sort-shortcut-tips-dismissed:v1";
 let dismissedThisVisit = false;
 
-/** First sort on a device with a mouse or trackpad, until dismissed. */
+/**
+ * First sort, until dismissed. Touch screens never see it: CSS hides the
+ * keyboard button and its callout there.
+ */
 export function shouldShowSortShortcutTips() {
   if (dismissedThisVisit) return false;
-  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
-    return false;
-  }
   try {
     return localStorage.getItem(dismissedKey) !== "true";
   } catch {
@@ -58,7 +58,7 @@ const SortShortcutTips = ({
     <div className="sort-shortcuts">
       <Button
         ref={buttonRef}
-        className="sort-utility sort-shortcutsToggle"
+        className="sort-utility"
         type="button"
         aria-label="Keyboard shortcuts"
         title="Keyboard shortcuts (?)"

@@ -106,11 +106,7 @@ function readStore(): Store {
 
 function writeStore(store: Store) {
   try {
-    if (Object.keys(store.entries).length === 0) {
-      localStorage.removeItem(storageKey);
-    } else {
-      localStorage.setItem(storageKey, JSON.stringify(store));
-    }
+    localStorage.setItem(storageKey, JSON.stringify(store));
     return true;
   } catch {
     return false;
@@ -173,11 +169,4 @@ export function saveSortProgress(key: string, progress: SortProgress) {
     delete store.entries[stale];
   }
   return writeStore(store);
-}
-
-export function clearSortProgress(key: string) {
-  const store = readStore();
-  if (!(key in store.entries)) return;
-  delete store.entries[key];
-  writeStore(store);
 }

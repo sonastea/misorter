@@ -210,17 +210,13 @@ export type ResultRow = { id: string; rank: number; value: string };
 export function rankResults(
   eng: SortEngine,
   list: readonly RankedItem[]
-): ResultRow[] | null {
+): ResultRow[] {
+  // Once finished, the root member list holds every position in rank order.
   const order = eng.lstMember[0];
-  if (!order || order.length !== list.length) return null;
   const rows: ResultRow[] = [];
   let rank = 1;
   for (let i = 0; i < order.length; i++) {
     const item = list[order[i]];
-    if (!item) {
-      console.error(`Item not found at index ${order[i]}`);
-      return null;
-    }
     rows.push({ id: item.id, rank, value: item.value });
     if (i < order.length - 1 && eng.equal[order[i]] !== order[i + 1]) rank++;
   }

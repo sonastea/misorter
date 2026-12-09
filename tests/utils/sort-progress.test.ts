@@ -1,6 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
 import {
-  clearSortProgress,
   hasSortProgress,
   loadSortProgress,
   MAX_SAVED_SORTS,
@@ -20,9 +19,6 @@ class MemoryStorage {
   setItem(key: string, value: string) {
     if (this.failWrites) throw new Error("QuotaExceededError");
     this.data.set(key, value);
-  }
-  removeItem(key: string) {
-    this.data.delete(key);
   }
 }
 
@@ -143,18 +139,6 @@ test("corrupt or foreign data reads as nothing saved", () => {
   storage.setItem(storageKey, "{not json");
   expect(saveSortProgress(key, progress())).toBe(true);
   expect(loadSortProgress(key)).toEqual(progress());
-});
-
-test("clearing removes one list, and the storage key with the last", () => {
-  const first = sortProgressKey(["a", "b"]);
-  const second = sortProgressKey(["c", "d"]);
-  saveSortProgress(first, progress());
-  saveSortProgress(second, progress({ finished: true, percent: 100 }));
-  clearSortProgress(first);
-  expect(loadSortProgress(first)).toBeNull();
-  expect(loadSortProgress(second)?.finished).toBe(true);
-  clearSortProgress(second);
-  expect(storage.getItem(storageKey)).toBeNull();
 });
 
 test("saving reports failure when storage refuses writes", () => {

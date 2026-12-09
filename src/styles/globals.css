@@ -852,8 +852,7 @@ a:hover {
   line-height: 1.5;
 }
 
-.featuredLists-calloutActions,
-.sort-tipsCalloutActions {
+.featuredLists-calloutActions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -2182,9 +2181,8 @@ html[data-theme="dark"] .home-start:hover {
 }
 
 /* Sort styles */
-/* Scopes keyboard shortcuts (and finds focus in results) without a box. */
-.sort-session,
-.sort-resultsSlot {
+/* Scopes keyboard shortcuts without adding a layout box. */
+.sort-session {
   display: contents;
 }
 

@@ -131,9 +131,7 @@ const SortHistory = ({
             </li>
           )}
           {Array.from({ length: last - first }, (_, i) => row(first + i))}
-          {current === steps.length && (
-            <li className="sort-historyEnd">{nowMarker}</li>
-          )}
+          {current === steps.length && <li>{nowMarker}</li>}
           {last < steps.length && (
             <li className="sort-historyMore">
               <Button type="button" onClick={() => setAfter((n) => n + PAGE)}>
