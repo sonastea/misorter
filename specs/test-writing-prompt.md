@@ -131,10 +131,15 @@ for browser setup and commands.
 - Mock only genuine external boundaries, such as a model response, network failure,
   or clock. Do not mock the behavior being tested or replace application validators,
   parsers, state transitions, and persistence logic with prearranged success values.
-- A mocked database transaction cannot prove rollback or atomicity. Verify those
-  rules against an isolated real database. Likewise, a fake counter cannot establish
-  Redis concurrency guarantees. If the required environment is unavailable, report
-  the unverified guarantee rather than claiming the mock proves it.
+- A mocked D1 batch cannot prove rollback or atomicity. Verify those rules against
+  an isolated real SQLite database built from the D1 migrations, as
+  `tests/api/admin-listings.test.ts` does; Bun's SQLite driver has no `batch()`, so
+  state which D1 batch guarantee, if any, that setup cannot show. Likewise, a mocked
+  KV `CACHE` binding cannot establish consistency, and a fake counter cannot
+  establish rate-limit or budget concurrency: those counters live in D1 (single
+  primary, atomic upsert), not KV, whose writes are eventually consistent. If the
+  required environment is unavailable, report the unverified guarantee rather than
+  claiming the mock proves it.
 - Keep normal suites offline and repeatable. Live model checks are separately run
   integration/evaluation checks, not exact-output unit tests. AI wording is not a
   deterministic oracle; the app's handling of fixed valid/invalid responses is.

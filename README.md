@@ -15,7 +15,7 @@ limits, and examples, and the [v3.1.0 release notes](CHANGELOG.md).
 ## Tech Stack
 
 - **Frontend**: React 19, Vite, TanStack Router
-- **Backend**: tRPC, Prisma
+- **Backend**: tRPC, Drizzle ORM
 - **Database**: Cloudflare D1 (SQLite), with Workers KV as the cache
 - **Styling**: TailwindCSS
 - **State Management**: TanStack Query (React Query)
@@ -25,7 +25,7 @@ limits, and examples, and the [v3.1.0 release notes](CHANGELOG.md).
 First, install dependencies:
 
 ```bash
-npm install
+bun install
 ```
 
 ### Development Mode
@@ -33,7 +33,7 @@ npm install
 For local development, you need to run both frontend and backend:
 
 ```bash
-npm run dev
+bun run dev
 ```
 
 This will start:
@@ -45,10 +45,10 @@ You can also run them separately:
 
 ```bash
 # Run only the frontend
-npm run dev:client
+bun run dev:client
 
 # Run only the worker
-npm run dev:worker
+bun run dev:worker
 ```
 
 **Note:** The development setup uses Wrangler to run your Worker locally in the edge runtime, matching production exactly. The Vite dev server proxies `/trpc` requests to the Worker.
@@ -103,13 +103,13 @@ contract-first case design and coverage ownership.
 To create a production build:
 
 ```bash
-npm run build
+bun run build
 ```
 
 To preview the production build:
 
 ```bash
-npm run preview
+bun run preview
 ```
 
 ## Environment Variables

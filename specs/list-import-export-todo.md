@@ -11,6 +11,10 @@ checks are complete. Persistence alignment is covered by storage-boundary unit
 tests and browser workflows; real-database/cache guarantees remain assumed under
 the revised milestone 4 scope. This records readiness, not a production deployment.
 
+Update (2026-12-07): storage moved from PostgreSQL and Redis to Cloudflare D1 and
+Workers KV. Read "PostgreSQL" and "Redis" in this file as the database and cache of
+2026-09-16; the AI budget and rate limits in V1.1 use D1, not KV.
+
 ## Release scope and tracking
 
 - [x] Set `package.json` to `3.1.0`.

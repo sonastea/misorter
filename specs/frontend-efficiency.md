@@ -4,6 +4,10 @@ Status: Implemented and verified; pre-existing ES2020 type-library issue recorde
 
 Date: 2026-09-28
 
+Update (2026-12-07): admin auth moved from Supabase to Cloudflare Access
+(`src/backend/auth.ts`), so the Supabase references below describe the code as
+measured on this date.
+
 ## 1. Objective and scope
 
 Implement findings 1–5 from the bundle/CSS audit:

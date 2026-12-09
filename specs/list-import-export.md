@@ -451,7 +451,7 @@ admin-oriented protected flow.
 - **`listing.importCapabilities` query:** no input; returns
   `{ ai: { enabled: boolean, maxInputBytes: number, maxItems: number } }`.
   Fetch only when the import dialog opens. It reads configuration without calling
-  a model or checking Redis. If unavailable, keep local import working and hide
+  a model or checking the budget store. If unavailable, keep local import working and hide
   the AI action. The mutation still checks configuration and quotas independently.
 - **`listing.extractImport` mutation input:** `{ text: string }`. Keep model choice,
   prompts, output limits, and provider options server-controlled. A custom
@@ -517,12 +517,15 @@ Initial AI-specific defaults are deliberately below the ordinary import limits:
 - A **15-second response deadline**. Attempt cancellation if the binding supports
   it; always ignore late results and handle late promise rejection. A response
   timeout or closing the dialog does not guarantee cancellation of billed inference.
-- **5 attempts per IP per 10 minutes**, using a lazy Upstash rate limiter following
-  the existing support-router pattern. Use Cloudflare's trusted client-IP header
+- **5 attempts per IP per 10 minutes**, using the D1 fixed-window limiter
+  (`createRateLimit` in `src/utils/rate-limit.ts`) following the existing
+  support-router pattern. Use Cloudflare's trusted client-IP header
   in production, not a caller-supplied identity or unrestricted forwarded header.
-- **100 model calls per UTC day** across deployments sharing the Redis budget key,
-  as a starting rollout cap. Reserve a slot atomically in Redis before calling AI,
-  with expiration after the day's boundary. Include failed/timed-out calls in the
+- **100 model calls per UTC day** across deployments sharing one D1 budget row,
+  as a starting rollout cap. Reserve a slot atomically in D1 before calling AI
+  (one upsert, as the rate limiter does; Workers KV writes are eventually
+  consistent and cannot enforce the cap), keyed to the UTC day so the count resets
+  at the day's boundary. Include failed/timed-out calls in the
   count; do not refund a slot when inference may have run. Together with fixed input
   and output limits, this bounds exposure without adding a billing subsystem.
 - If the limiter/budget store is unavailable, return a temporary AI error before
@@ -592,6 +595,10 @@ must be anchored by independent known fixtures; testing a parser against its own
 serializer alone is insufficient. Do not add tests solely to increase coverage.
 
 ### Milestone 4 verification decision and cases
+
+Update (2026-12-07): storage moved from PostgreSQL and Redis to Cloudflare D1 and
+Workers KV. Read "PostgreSQL" and "Redis" below as the database and cache of that
+date; the same unverified guarantees now apply to D1 batch atomicity and KV.
 
 Decision (2026-09-16): accept milestone 4 using unit tests at the database/Redis
 boundaries plus existing browser workflows with intercepted tRPC responses. Real

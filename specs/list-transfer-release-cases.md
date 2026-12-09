@@ -15,5 +15,5 @@ the behavior; add browser coverage only for a missing integration guarantee.
 
 Detailed format and boundary semantics stay in the existing contract suites.
 Storage-boundary unit tests and intercepted browser responses do not establish
-PostgreSQL rollback, persisted ordering, Redis consistency, or source-record
-immutability. The milestone 4 verification decision continues to apply.
+D1 batch rollback, persisted ordering, KV cache consistency, or source-record
+immutability (recorded before the move from PostgreSQL and Redis to D1 and KV). The milestone 4 verification decision continues to apply.
