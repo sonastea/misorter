@@ -182,11 +182,10 @@ async function downloadJson(page: Page) {
 async function importText(page: Page, text: string) {
   await button(page, "Import list").click();
   await page.getByLabel("Paste list").fill(text);
-  await button(page, "Preview list").click();
 }
 
 const applyReplace = (page: Page) =>
-  page.getByRole("button", { name: /^Use imported list · Replace/ }).click();
+  page.getByRole("button", { name: /^Import \d+ items$/ }).click();
 
 test("an exported sort resumes on another device after import", async ({
   page,
@@ -258,10 +257,8 @@ test("imported progress is dropped once the items change", async ({ page }) => {
 
   // Appending changes the list too, even with the items untouched.
   await importText(page, file);
-  await page.getByLabel("Apply as").selectOption("append");
-  await page
-    .getByRole("button", { name: /^Use imported list · Append/ })
-    .click();
+  await page.getByRole("radio", { name: "Add to list" }).click();
+  await page.getByRole("button", { name: /^Add \d+ items$/ }).click();
   await expect(button(page, "Start")).toBeVisible();
   // Nor was it saved for the file's own items, behind the appended list.
   await importText(page, file.replace(/,\s*"progress"[^}]*}/, ""));

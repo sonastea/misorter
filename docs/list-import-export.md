@@ -14,23 +14,32 @@ TXT never include it.
 
 ## Import, review, and apply
 
-1. Choose **Import list**, then select a file or fill **Paste list**. Pasting
-   anywhere in the dialog (Ctrl/⌘+V or any paste command) previews it right away:
-   it replaces the paste box unless you're adding to text already in it or pasting
-   into another field. A well-formed list is ready to apply; malformed input shows
-   its errors and can't be applied.
-2. Choose a format and select **Preview list**. Auto recognizes JSON, CSV, and TXT
-   file extensions. For pasted content or unknown extensions, a leading `{` or `[`
-   selects JSON; other content is plain text. **Select CSV explicitly for pasted
-   CSV.** Commas alone never trigger CSV detection.
-3. Review the title, items, source locations, skipped-line notices, and errors.
-   Edit the title or individual items, or remove unwanted rows. Duplicates stay as
-   separate items. Large previews are paginated.
-4. Choose **Replace** (the default) or **Append**. Replace uses the imported title
-   and items. Append keeps the current title and adds items in source order after
-   your existing items. The combined draft must fit the limits below.
-5. Choose **Use imported list** to apply the valid preview. Cancel leaves your
-   existing list and URL untouched. Parsing again replaces your preview edits.
+1. Choose **Import list**. The paste box has focus, so you can start typing or
+   press Ctrl/⌘+V straight away. You can also drop a `.json`, `.csv` or `.txt`
+   file anywhere on the dialog, or use **Choose file**. A paste (any paste
+   command) replaces the source unless you're adding to text already in the box
+   or pasting into another field.
+2. The list previews on its own: at once for a paste, file or option change, and
+   after a short pause while you type. The source shrinks to a chip showing its
+   size and the format it was read as; **Edit text**, **Replace file** and
+   **Clear** change it.
+3. **Read as** is Auto by default. Auto recognizes JSON, CSV and TXT file
+   extensions. For pasted content or unknown extensions, a leading `{` or `[`
+   selects JSON; other content is plain text. **Choose CSV for pasted CSV.**
+   Commas alone never trigger CSV detection. CSV and plain text show their own
+   options (header row, item and title columns, list markers).
+4. Review the title and items. Edit any item in place or remove it; duplicates
+   stay as separate items and are tagged. Problems show on their rows, and the
+   summary counts how many rows need fixing. Large previews are paginated. If the
+   source stops reading (for example, mid-edit), the last good preview stays,
+   dimmed, and can't be imported until the source reads again. Reading the source
+   again replaces your preview edits.
+5. If you already have items, choose **Replace list** (the default) or **Add to
+   list**. Replace uses the imported title and items. Add keeps the current title
+   and adds items in source order after your existing items. The combined draft
+   must fit the limits below.
+6. Choose **Import _n_ items** (or **Add _n_ items**). Cancel leaves your existing
+   list and URL untouched.
 
 Applying an import creates a local draft and removes any previous list's share-link
 identity. Editing that draft's title does not rename the source list. The next
@@ -103,7 +112,7 @@ version 2 file with **Replace**, and its items unchanged, saves the progress on 
 device, and setup then offers **Resume** or **View results**. If this device already
 has different progress for the same items, the preview asks which to keep: the
 file's (the default) or this device's. Only the one you choose is kept. Editing or removing items in the preview, or
-choosing **Append**, imports the list without its progress. If the progress doesn't
+choosing **Add to list**, imports the list without its progress. If the progress doesn't
 fit the file's items (for example, after hand edits), the list is imported alone
 with a notice. If including progress would push the file past 1 MiB, the export
 leaves it out and says so. Version 1 files import as before, with no progress.

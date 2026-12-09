@@ -76,25 +76,9 @@
   gap: 0.5rem;
   min-width: 0;
 }
-.transfer-field > label,
-.transfer-row > label {
+.transfer-field > label {
   font-size: 0.875rem;
   font-weight: 600;
-}
-.transfer-file-input {
-  display: none;
-}
-.transfer-file-picker {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.875rem;
-  border-radius: 6px;
-}
-.transfer-file-name {
-  flex: 1 1 8rem;
-  min-width: 0;
-  font-size: 0.875rem;
 }
 .transfer-input {
   width: 100%;
@@ -108,39 +92,6 @@
 }
 .transfer-input[aria-invalid="true"] {
   border-width: 2px;
-}
-.transfer-source {
-  resize: vertical;
-}
-.transfer-mapping {
-  display: flex;
-  flex-wrap: wrap;
-}
-.transfer-mapping > .transfer-field {
-  flex: 1 1 15rem;
-}
-.transfer-check {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 0.875rem;
-}
-.transfer-check input {
-  width: 1.125rem;
-  height: 1.125rem;
-  flex-shrink: 0;
-  accent-color: var(--color-accent-text);
-}
-.transfer-check input:focus-visible {
-  outline: 2px solid var(--color-accent-text);
-  outline-offset: 3px;
-}
-.transfer-notices {
-  font-size: 0.875rem;
-  line-height: 1.5;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
 }
 .transfer-help {
   font-size: 0.875rem;
@@ -184,21 +135,6 @@ html[data-theme="dark"] .transfer-status-warning {
 }
 html[data-theme="dark"] .transfer-status-error {
   color: var(--color-red-400);
-}
-.transfer-preview {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border-block: 1px solid
-    color-mix(in srgb, var(--color-text-primary) 20%, var(--color-bg-primary));
-}
-.transfer-row {
-  flex-direction: column;
-}
-.transfer-row + .transfer-row {
-  border-top: 1px solid var(--color-bg-secondary);
-}
-.transfer-row textarea {
-  resize: vertical;
 }
 .transfer-actions {
   display: flex;
@@ -325,251 +261,6 @@ html[data-theme="dark"] .transfer-primary:hover:not(:disabled) {
   padding: 0.4rem;
   white-space: pre-wrap;
 }
-.transfer-import-position {
-  align-items: center;
-  padding: 1.5rem;
-}
-.transfer-import-panel {
-  max-width: 72rem;
-  height: min(48rem, calc(100dvh - 3rem));
-  overflow: hidden;
-  gap: 1rem;
-}
-.transfer-import-header {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-  gap: 1rem;
-}
-.transfer-import-header .transfer-description {
-  margin-top: 0.375rem;
-  font-size: 0.875rem;
-}
-.transfer-import-header .transfer-link {
-  flex-shrink: 0;
-}
-.transfer-import-body {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: 1.5rem;
-  flex: 1;
-  min-height: 0;
-}
-.transfer-import-source,
-.transfer-import-review {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  padding: 0.25rem;
-}
-.transfer-import-source {
-  padding-right: 1.25rem;
-  overflow: hidden;
-  border-right: 1px solid
-    color-mix(in srgb, var(--color-text-primary) 15%, var(--color-bg-primary));
-}
-.transfer-import-source-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0.25rem;
-}
-.transfer-import-source > .transfer-import-source-fields {
-  flex-shrink: 1;
-}
-.transfer-import-source-fields > * {
-  flex-shrink: 0;
-}
-.transfer-import-source > *,
-.transfer-import-review > * {
-  flex-shrink: 0;
-}
-.transfer-import-file-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.transfer-import-panel .transfer-field {
-  gap: 0.375rem;
-}
-.transfer-import-panel .transfer-file-picker {
-  padding: 0;
-  background: transparent;
-}
-.transfer-import-panel .transfer-source {
-  min-height: 6rem;
-  max-height: 12rem;
-}
-.transfer-import-panel .transfer-input {
-  padding: 0.5rem 1rem;
-}
-.transfer-import-panel .transfer-input::placeholder {
-  color: var(--color-text-primary);
-  opacity: 0.75;
-}
-.transfer-import-panel .transfer-mapping {
-  gap: 0.75rem;
-}
-.transfer-import-panel .transfer-mapping > .transfer-field {
-  flex-basis: 8rem;
-}
-.transfer-import-parse {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin-top: auto;
-}
-.transfer-import-review-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-}
-.transfer-import-subheading {
-  font-size: 1.125rem;
-  font-weight: 600;
-}
-.transfer-import-panel .transfer-summary {
-  font-size: 0.875rem;
-  font-weight: 400;
-}
-.transfer-import-panel .transfer-preview {
-  flex: 1 0 8rem;
-  min-height: 8rem;
-  max-height: none;
-}
-.transfer-import-panel .transfer-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 2.75rem;
-  gap: 0.375rem 0.5rem;
-  padding: 0.75rem 0.25rem;
-  align-items: start;
-}
-.transfer-import-panel .transfer-row > label,
-.transfer-import-panel .transfer-row > p {
-  grid-column: 1 / -1;
-}
-.transfer-import-panel .transfer-row > .transfer-button {
-  grid-column: 2;
-  grid-row: 2;
-  padding: 0;
-  font-size: 1.25rem;
-}
-.transfer-import-panel .transfer-row textarea {
-  min-height: 2.75rem;
-}
-.transfer-import-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  text-align: center;
-  gap: 0.5rem;
-  padding: 2rem;
-  background: var(--color-bg-secondary);
-  border-radius: 6px;
-}
-.transfer-import-empty .transfer-help {
-  max-width: 32ch;
-}
-.transfer-import-footer {
-  flex-shrink: 0;
-  padding-top: 1rem;
-  margin-top: 0;
-}
-.transfer-import-mode {
-  margin-right: auto;
-  flex-direction: row;
-  align-items: center;
-}
-.transfer-import-mode > label {
-  white-space: nowrap;
-}
-@media (min-width: 761px) and (max-height: 700px) {
-  .transfer-import-position {
-    padding: 0.75rem;
-  }
-  .transfer-import-panel {
-    height: calc(100dvh - 1.5rem);
-    padding: 1rem;
-    gap: 0.75rem;
-  }
-  .transfer-import-panel .transfer-source {
-    min-height: 4rem;
-    height: 4rem;
-  }
-  .transfer-import-source-fields {
-    gap: 0.375rem;
-  }
-  .transfer-import-panel .transfer-field {
-    gap: 0.25rem;
-  }
-}
-@media (max-width: 760px) {
-  .transfer-import-position {
-    padding: 0.5rem;
-  }
-  .transfer-import-panel {
-    height: calc(100dvh - 1rem);
-    padding: 1rem;
-    gap: 0.75rem;
-  }
-  .transfer-import-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-  .transfer-import-body {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-    gap: 1.25rem;
-    padding: 0.25rem;
-  }
-  .transfer-import-source,
-  .transfer-import-review,
-  .transfer-import-source-fields {
-    overflow: visible;
-    flex-shrink: 0;
-    padding: 0;
-    border: 0;
-  }
-  .transfer-import-panel .transfer-preview {
-    flex-basis: auto;
-    max-height: 20rem;
-  }
-  .transfer-import-panel .transfer-source {
-    min-height: 5rem;
-  }
-  .transfer-import-empty {
-    padding: 1.25rem;
-  }
-  .transfer-import-mode {
-    width: 100%;
-  }
-  .transfer-import-footer {
-    gap: 0.5rem;
-    padding-top: 0.75rem;
-  }
-  .transfer-import-footer > .transfer-button {
-    flex: 0 0 auto;
-  }
-  .transfer-import-footer > .transfer-primary {
-    flex: 1;
-  }
-}
 @media (max-width: 480px) {
   .transfer-position {
     padding: 0.5rem;
@@ -577,8 +268,706 @@ html[data-theme="dark"] .transfer-primary:hover:not(:disabled) {
   .transfer-panel {
     padding: 1rem;
   }
-  .transfer-actions:not(.transfer-import-footer) > .transfer-button {
+}
+
+/*
+ * Import dialog: one column. An empty dialog is a single drop zone; once a
+ * list is read, the zone folds into a source chip above the review.
+ */
+.import-position {
+  align-items: center;
+  padding: 1.5rem;
+}
+.import-panel {
+  position: relative;
+  max-width: 38rem;
+  max-height: min(48rem, calc(100dvh - 3rem));
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.import-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1.5rem 1.5rem 1rem;
+}
+.import-lede {
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.import-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+  padding: 0.25rem 1.5rem 1.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.import-source {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.import-visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The zone: the text box itself, framed as a place to paste or drop. */
+.import-zone {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid
+    color-mix(in srgb, var(--color-text-primary) 16%, var(--color-bg-primary));
+  border-radius: 12px;
+  background: var(--color-bg-primary);
+  transition:
+    border-color 0.15s ease-out,
+    box-shadow 0.15s ease-out;
+}
+.import-zone[hidden] {
+  display: none;
+}
+.import-zone[data-empty] {
+  border-style: dashed;
+  border-width: 1.5px;
+  border-color: color-mix(
+    in srgb,
+    var(--color-control-border) 70%,
+    transparent
+  );
+  background: color-mix(
+    in srgb,
+    var(--color-bg-secondary) 55%,
+    var(--color-bg-primary)
+  );
+}
+.import-zone:focus-within {
+  border-color: var(--color-accent-text);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--color-accent-text) 14%, transparent);
+}
+.import-zoneText {
+  width: 100%;
+  min-height: 6rem;
+  max-height: 16rem;
+  padding: 0.875rem 1rem;
+  border: none;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+/* The zone draws the focus ring; the default outline ties on specificity. */
+.import-zoneText:focus-visible {
+  outline: none;
+}
+.import-zone[data-empty] .import-zoneText {
+  min-height: 8rem;
+}
+.import-zoneText::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+.import-zoneBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+}
+.import-zoneHint {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+.import-zoneHint > span {
+  margin-inline-start: 0.25rem;
+}
+.import-zoneHint[data-touch],
+.import-zoneHint[data-keys] {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .import-zoneHint[data-keys] {
+    display: inline-flex;
+  }
+}
+@media not ((hover: hover) and (pointer: fine)) {
+  .import-zoneHint[data-touch] {
+    display: inline-flex;
+  }
+}
+.import-panel .import-choose {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.75rem;
+  background: var(--color-bg-primary);
+}
+.import-choose svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.import-example {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+.import-example .transfer-link {
+  font-size: inherit;
+}
+
+/* The source once read: what it is, and ways to change it. */
+.import-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.5rem 0.375rem 0.5rem 0.5rem;
+  border: 1px solid
+    color-mix(in srgb, var(--color-text-primary) 14%, var(--color-bg-primary));
+  border-radius: 12px;
+}
+.import-chipIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.55rem;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+}
+.import-chipIcon svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.import-chipText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+.import-chipName {
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-chipMeta {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Quiet controls share the sort steps' look: no box until hovered. */
+.import-quiet,
+.import-iconButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.25rem;
+  border: none;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 0.15s ease-out,
+    background 0.15s ease-out,
+    opacity 0.15s ease-out;
+}
+.import-quiet {
+  padding: 0.35rem 0.75rem;
+  white-space: nowrap;
+}
+.import-iconButton {
+  width: 2.25rem;
+}
+.import-iconButton svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.import-quiet:hover:not(:disabled),
+.import-iconButton:hover {
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+}
+.import-quiet:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.import-quiet:focus-visible,
+.import-iconButton:focus-visible,
+.import-segment[data-focus] {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .import-quiet,
+  .import-iconButton {
+    min-height: 2.75rem;
+  }
+  .import-iconButton {
+    width: 2.75rem;
+  }
+}
+
+/* Read as / Apply as: a segmented control. */
+.import-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem 1.25rem;
+}
+.import-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border-radius: 0.7rem;
+  background: var(--color-bg-secondary);
+}
+.import-segment {
+  padding: 0.3rem 0.75rem;
+  border-radius: 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.15s ease-out,
+    background 0.15s ease-out;
+}
+.import-segment:hover {
+  color: var(--color-text-primary);
+}
+.import-segment[data-checked] {
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-card);
+}
+html[data-theme="dark"] .import-segment[data-checked] {
+  background: var(--color-bg-tertiary);
+}
+@media (pointer: coarse) {
+  .import-segment {
+    padding-block: 0.55rem;
+  }
+}
+.import-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+}
+.import-check input {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  accent-color: var(--color-accent-text);
+}
+.import-check input:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
+}
+.import-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  width: 100%;
+}
+.import-select {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.import-select > label,
+.import-titleField > label {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.import-select select {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--color-control-border);
+  border-radius: 0.55rem;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.875rem;
+}
+.import-select select:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 1px;
+}
+
+.import-alert {
+  padding: 0.75rem 1rem;
+  border: 1px solid
+    color-mix(in srgb, var(--color-red-600) 35%, var(--color-bg-primary));
+  border-radius: 12px;
+  background: color-mix(
+    in srgb,
+    var(--color-red-600) 6%,
+    var(--color-bg-primary)
+  );
+  color: var(--color-red-800);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+html[data-theme="dark"] .import-alert {
+  color: var(--color-red-300);
+}
+.import-alert p {
+  font-weight: 600;
+}
+.import-alert ul {
+  max-height: 9rem;
+  margin-top: 0.25rem;
+  padding-left: 1.125rem;
+  overflow-y: auto;
+  list-style: disc;
+}
+
+/* The review: title, a labelled rule, then the items. */
+.import-review {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  animation: import-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes import-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.import-review[data-stale] > :not(.import-note) {
+  opacity: 0.5;
+}
+.import-titleField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.import-title {
+  width: calc(100% + 1rem);
+  margin-inline: -0.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  transition:
+    background 0.15s ease-out,
+    border-color 0.15s ease-out;
+}
+.import-title:hover {
+  background: var(--color-bg-secondary);
+}
+.import-title:focus {
+  border-color: var(--color-accent-text);
+  background: var(--color-bg-primary);
+  outline: none;
+}
+.import-title[aria-invalid="true"] {
+  border-color: var(--color-red-600);
+}
+.import-fieldNote {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+.import-titleField:has([aria-invalid="true"]) .import-fieldNote {
+  color: var(--color-red-700);
+}
+html[data-theme="dark"]
+  .import-titleField:has([aria-invalid="true"])
+  .import-fieldNote {
+  color: var(--color-red-400);
+}
+.import-note {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.55rem;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* "10 items · 1 duplicate": a labelled rule, like the sort history's. */
+.import-rule {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.import-ruleFix {
+  color: var(--color-red-700);
+  font-weight: 600;
+}
+html[data-theme="dark"] .import-ruleFix {
+  color: var(--color-red-400);
+}
+.import-rule::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--color-control-border);
+  opacity: 0.5;
+}
+.import-notices {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.import-items {
+  margin: 0 -0.5rem;
+  padding: 0;
+  list-style: none;
+}
+/* Number | text | duplicate tag | remove. Rows have no boxes; hovering or
+   editing one tints it. */
+.import-item {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto auto;
+  align-items: start;
+  border-radius: 0.55rem;
+  transition: background 0.15s ease-out;
+}
+.import-item:hover,
+.import-item:focus-within {
+  background: var(--color-bg-secondary);
+}
+.import-item:has(.import-itemText:focus-visible) {
+  box-shadow: inset 0 0 0 1.5px var(--color-accent-text);
+}
+/* Shares the text's first line box, so number and text sit level. */
+.import-itemNum {
+  padding: 0.4rem 0.5rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: calc(0.9375rem * 1.45);
+  text-align: right;
+  opacity: 0.8;
+}
+.import-panel .import-itemText {
+  padding: 0.4rem 0.25rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.import-itemTag {
+  align-self: center;
+  margin-inline: 0.25rem;
+  padding: 0 0.45rem;
+  border: 1px solid
+    color-mix(in srgb, var(--color-text-secondary) 45%, transparent);
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  font-size: 0.6875rem;
+  line-height: 1.125rem;
+}
+.import-itemRemove {
+  margin: 0.125rem;
+}
+/* Remove stays out of the way until its row is pointed at or focused. */
+@media (hover: hover) and (pointer: fine) {
+  .import-itemRemove {
+    opacity: 0;
+  }
+  .import-item:hover .import-itemRemove,
+  .import-item:focus-within .import-itemRemove {
+    opacity: 1;
+  }
+}
+.import-item[data-invalid] {
+  background: color-mix(in srgb, var(--color-red-600) 7%, transparent);
+}
+.import-item[data-invalid] .import-itemNum,
+.import-itemError {
+  color: var(--color-red-700);
+}
+html[data-theme="dark"] .import-item[data-invalid] .import-itemNum,
+html[data-theme="dark"] .import-itemError {
+  color: var(--color-red-400);
+}
+.import-item[data-invalid] .import-itemNum {
+  font-weight: 600;
+  opacity: 1;
+}
+.import-itemError {
+  grid-column: 2 / -1;
+  padding: 0 0.25rem 0.5rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.import-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.import-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.875rem 1.5rem;
+  border-top: 1px solid
+    color-mix(in srgb, var(--color-text-primary) 12%, var(--color-bg-primary));
+}
+.import-footer .import-mode {
+  margin-right: auto;
+}
+.import-panel .transfer-button {
+  border-radius: 0.6rem;
+}
+.import-panel .import-cancel {
+  border-color: transparent;
+  background: transparent;
+}
+.import-panel .import-cancel:hover,
+html[data-theme="dark"] .import-panel .import-cancel:hover:not(:disabled) {
+  background: var(--color-bg-secondary);
+}
+html[data-theme="dark"] .import-panel .import-cancel {
+  background: transparent;
+}
+.import-panel .transfer-primary {
+  min-width: 8rem;
+  padding-inline: 1.1rem;
+}
+/* Disabled primary reads as "not yet", not as a faded pink. */
+.import-panel .transfer-primary:disabled {
+  border-color: transparent;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+/* Dragging a file over the dialog. */
+.import-dropOverlay {
+  position: absolute;
+  inset: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 2px dashed var(--color-accent-text);
+  border-radius: 12px;
+  background: color-mix(
+    in srgb,
+    var(--color-accent-text) 7%,
+    var(--color-bg-primary)
+  );
+  color: var(--color-accent-text);
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-out;
+}
+.import-dropOverlay svg {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.import-panel[data-dragging] .import-dropOverlay {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .import-review {
+    animation: none;
+  }
+  .import-zone,
+  .import-quiet,
+  .import-iconButton,
+  .import-segment,
+  .import-title,
+  .import-item,
+  .import-dropOverlay {
+    transition: none;
+  }
+}
+
+/* Phones: a bottom sheet, with full-width choices in the footer. */
+@media (max-width: 560px) {
+  .import-position {
+    align-items: flex-end;
+    padding: 0.5rem 0 0;
+  }
+  .import-panel {
+    max-height: calc(100dvh - 0.5rem);
+    border-radius: 16px 16px 0 0;
+  }
+  .import-header {
+    padding: 1.25rem 1rem 0.75rem;
+  }
+  .import-body {
+    padding-inline: 1rem;
+  }
+  .import-footer {
+    padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  }
+  .import-footer .import-mode {
+    display: flex;
+    width: 100%;
+    margin-right: 0;
+  }
+  .import-footer .import-mode .import-segment {
     flex: 1;
+    text-align: center;
+  }
+  .import-footer .transfer-button {
+    flex: 1;
+  }
+  .import-zoneBar .import-choose {
+    width: 100%;
+    justify-content: center;
   }
 }
 

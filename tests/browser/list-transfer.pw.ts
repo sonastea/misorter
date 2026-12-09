@@ -49,11 +49,17 @@ async function sourceRoutes(page: Page) {
   });
 }
 
+/** Typed text previews on its own after a short pause. */
 async function preview(page: Page, title: string, values: string[]) {
   await page.getByRole("button", { name: "Import list", exact: true }).click();
   await page.getByLabel("Paste list").fill(native(title, values));
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
 }
+
+/** "Import 2 items" or "Add 2 items". */
+const applyButton = (page: Page) =>
+  page.getByRole("button", { name: /^(Import|Add)( [\d,]+ items?)?$/ });
+const listTitle = (page: Page) =>
+  page.getByLabel("List title", { exact: true });
 
 async function exportList(page: Page, sorting = false) {
   await page
@@ -90,7 +96,7 @@ test("manual edits use creation preflight and title saves preserve whitespace", 
   });
   await page.goto("/");
   await preview(page, "Draft", ["Zulu", "Alpha"]);
-  await page.getByRole("button", { name: "Use imported list" }).click();
+  await applyButton(page).click();
   await page.getByLabel("Edit item 1", { exact: true }).fill(" ");
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(
@@ -122,7 +128,7 @@ test("clipboard copies the selected export format and recovers from a denied wri
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   await preview(page, "Clipboard list", ["Zulu", "=1+1"]);
-  await page.getByRole("button", { name: /^Use imported list/ }).click();
+  await applyButton(page).click();
   await page.getByRole("button", { name: "Export list", exact: true }).click();
   const copyButton = page.getByRole("button", {
     name: "Copy to clipboard",
@@ -183,18 +189,14 @@ test("CSV mapping, conflicting title repair and actual spreadsheet/text download
   await page
     .getByLabel("Paste list")
     .fill("title,name,item\nOne,unused,Alpha\nTwo,unused,Beta");
-  await page.getByLabel("Import format").selectOption("csv");
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
+  await page.getByRole("radio", { name: "CSV", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Choose the column");
   await page.getByLabel("Item column", { exact: true }).selectOption("2");
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("different titles");
-  await expect(
-    page.getByRole("button", { name: /^Use imported list/ })
-  ).toBeDisabled();
-  await page.getByLabel("Preview title").fill("Chosen");
+  await expect(applyButton(page)).toBeDisabled();
+  await listTitle(page).fill("Chosen");
   await page.getByRole("textbox", { name: /^Item 2 / }).fill("=SUM(1)");
-  await page.getByRole("button", { name: /^Use imported list/ }).click();
+  await applyButton(page).click();
   await page.getByRole("button", { name: "Export list", exact: true }).click();
   await page.getByLabel("Export format").selectOption("csv");
   await expect(
@@ -218,7 +220,7 @@ test("CSV mapping, conflicting title repair and actual spreadsheet/text download
   expect(await readFile((await txt.path())!, "utf8")).toBe("Alpha\n=SUM(1)\n");
 });
 
-test("plain text options preserve commas, reparse explicitly and refuse multiline TXT", async ({
+test("plain text options preserve commas, reparse at once and refuse multiline TXT", async ({
   page,
 }) => {
   await sourceRoutes(page);
@@ -226,7 +228,6 @@ test("plain text options preserve commas, reparse explicitly and refuse multilin
   await page.goto("/");
   await page.getByRole("button", { name: "Import list", exact: true }).click();
   await page.getByLabel("Paste list").fill("- Alpha, Beta\n\n2. Gamma");
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
   await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
     "- Alpha, Beta"
   );
@@ -234,15 +235,11 @@ test("plain text options preserve commas, reparse explicitly and refuse multilin
     page.getByRole("status").filter({ hasText: "blank line" })
   ).toContainText("1 blank line");
   await page.getByLabel("Remove list markers").check();
-  await expect(
-    page.getByRole("button", { name: /^Use imported list/ })
-  ).toBeDisabled();
-  await page.getByRole("button", { name: "Parse list again" }).click();
   await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
     "Alpha, Beta"
   );
   await page.getByRole("textbox", { name: /^Item 2 / }).fill("Gamma\nDelta");
-  await page.getByRole("button", { name: /^Use imported list/ }).click();
+  await applyButton(page).click();
   await page.getByRole("button", { name: "Export list", exact: true }).click();
   await page.getByLabel("Export format").selectOption("text");
   await expect(page.getByRole("alert")).toContainText("Choose JSON or CSV");
@@ -271,10 +268,8 @@ test("CSV header and mapping options stay usable on mobile in both themes", asyn
     buffer: Buffer.from("Zulu,first\nAlpha,second"),
   });
   await page.getByLabel("First nonempty record is a header").uncheck();
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
   await page.getByLabel("Item column", { exact: true }).selectOption("0");
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
-  await expect(page.getByLabel("Preview title")).toHaveValue("Songs");
+  await expect(listTitle(page)).toHaveValue("Songs");
   await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
     "Zulu"
   );
@@ -292,19 +287,24 @@ test("CSV header and mapping options stay usable on mobile in both themes", asyn
   }
 });
 
-test("changing parser options invalidates a pending file read", async ({
-  page,
-}) => {
+test("changing parser options drops a pending file read", async ({ page }) => {
   await sourceRoutes(page);
   await page.goto("/");
+  // Every file read waits; releasing them newest first means a stale read
+  // finishes last and would win if it were not dropped.
   await page.evaluate(() => {
     const original = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = async function () {
-      const contents = await original.call(this);
-      await new Promise<void>((resolve) => {
-        Object.assign(window, { releaseAdapterRead: resolve });
-      });
-      return contents;
+    const releases: (() => Promise<void>)[] = [];
+    Object.assign(window, {
+      pendingReads: () => releases.length,
+      releaseNewestFirst: async () => {
+        for (const release of releases.splice(0).reverse()) await release();
+      },
+    });
+    File.prototype.arrayBuffer = function () {
+      return new Promise((resolve) =>
+        releases.push(async () => resolve(await original.call(this)))
+      );
     };
   });
   await page.getByRole("button", { name: "Import list", exact: true }).click();
@@ -313,28 +313,34 @@ test("changing parser options invalidates a pending file read", async ({
     mimeType: "text/csv",
     buffer: Buffer.from("value\nOld"),
   });
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
-  await page.waitForFunction(() => "releaseAdapterRead" in window);
-  await page.getByLabel("Import format").selectOption("text");
   await expect(
-    page.getByRole("button", { name: "Preview list", exact: true })
-  ).toBeEnabled();
+    page.getByRole("status").filter({ hasText: "Reading…" })
+  ).toBeVisible();
+  await page.getByRole("radio", { name: "Text", exact: true }).click();
+  await page.waitForFunction(
+    () =>
+      (window as unknown as { pendingReads: () => number }).pendingReads() === 2
+  );
   await page.evaluate(() =>
     (
-      window as unknown as { releaseAdapterRead: () => void }
-    ).releaseAdapterRead()
+      window as unknown as { releaseNewestFirst: () => Promise<void> }
+    ).releaseNewestFirst()
   );
-  await expect(page.getByLabel("Preview title")).toHaveCount(0);
+  // Read as text, the header line is an item too; as CSV it would not be.
+  await expect(page.getByRole("textbox", { name: /^Item / })).toHaveCount(2);
+  await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
+    "value"
+  );
+  await expect(listTitle(page)).toHaveValue("Songs");
+
+  await page.getByRole("button", { name: "Clear source" }).click();
   await page.getByLabel("Paste list").fill("- New");
   await page.getByLabel("Remove list markers").check();
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
   await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
     "New"
   );
-  await expect(page.getByLabel("Preview title")).toHaveValue("misorter");
-  await expect(
-    page.getByRole("button", { name: /^Use imported list/ })
-  ).toBeEnabled();
+  await expect(listTitle(page)).toHaveValue("misorter");
+  await expect(applyButton(page)).toBeEnabled();
 });
 
 test("visible file picker opens and previews a selected JSON file", async ({
@@ -354,14 +360,9 @@ test("visible file picker opens and previews a selected JSON file", async ({
     mimeType: "application/json",
     buffer: Buffer.from(native("Selected file", ["First", "Second"])),
   });
-  await expect(
-    page.getByRole("status").filter({ hasText: "my-list.json" })
-  ).toHaveText("my-list.json");
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
-  await expect(page.getByLabel("Preview title")).toHaveValue("Selected file");
-  await expect(
-    page.getByRole("button", { name: /^Use imported list/ })
-  ).toBeEnabled();
+  await expect(page.getByText("my-list.json", { exact: true })).toBeVisible();
+  await expect(listTitle(page)).toHaveValue("Selected file");
+  await expect(applyButton(page)).toBeEnabled();
 });
 
 test("anonymous loaded-feature offline import, repair, keyboard focus and latest typed/pasted download", async ({
@@ -394,14 +395,15 @@ test("anonymous loaded-feature offline import, repair, keyboard focus and latest
   ).toBeDisabled();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await preview(page, " ../Local ", ["Zulu", "", "Zulu"]);
+  await expect(applyButton(page)).toBeDisabled();
   await expect(
-    page.getByRole("button", { name: /^Use imported list/ })
-  ).toBeDisabled();
-  await expect(page.getByRole("alert")).toContainText("nonblank");
+    page.getByRole("textbox", { name: /^Item 2 / })
+  ).toHaveAccessibleDescription("Enter a nonblank value.");
+  await expect(page.getByText("· 1 to fix")).toBeVisible();
   await page
     .getByRole("textbox", { name: /^Item 2 / })
     .fill("line one\nline two");
-  await page.getByRole("button", { name: /^Use imported list/ }).click();
+  await applyButton(page).click();
   await expect(
     page.getByLabel("Add an item to the list", { exact: true })
   ).toBeFocused();
@@ -443,13 +445,12 @@ test("loaded route cancels safely, rejects malformed input and detaches same-len
     .fill("Pending input");
   const historyLength = await page.evaluate(() => history.length);
   await preview(page, "Replacement", ["Beta", "Gamma"]);
+  await expect(listTitle(page)).toHaveValue("Replacement");
+  // A broken source keeps the last good preview, but it can't be imported.
   await page.getByLabel("Paste list").fill("{");
-  await page.getByRole("button", { name: "Parse list again" }).click();
   await expect(page.getByRole("alert")).toContainText("Invalid JSON");
-  await expect(page.getByLabel("Preview title")).toHaveValue("Replacement");
-  await expect(
-    page.getByRole("button", { name: /^Use imported list/ })
-  ).toBeDisabled();
+  await expect(listTitle(page)).toHaveValue("Replacement");
+  await expect(applyButton(page)).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/list=source/);
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
@@ -459,7 +460,7 @@ test("loaded route cancels safely, rejects malformed input and detaches same-len
     page.getByRole("button", { name: "Import list", exact: true })
   ).toBeFocused();
   await preview(page, "Replacement", ["Beta", "Gamma"]);
-  await page.getByRole("button", { name: /^Use imported list/ }).click();
+  await applyButton(page).click();
   await expect(page).toHaveURL(/\?code=keep$/);
   expect(await page.evaluate(() => history.length)).toBe(historyLength);
   await expect(
@@ -540,10 +541,8 @@ test("append preserves current title/order and duplicates while detaching the so
     .getByLabel("Edit item 1", { exact: true })
     .elementHandle();
   await preview(page, "", ["Zulu", "Delta"]);
-  await page.getByLabel("Apply as").selectOption("append");
-  await page
-    .getByRole("button", { name: "Use imported list · Append · 4 items" })
-    .click();
+  await page.getByRole("radio", { name: "Add to list" }).click();
+  await page.getByRole("button", { name: "Add 2 items", exact: true }).click();
   await expect(page).toHaveURL(/http:\/\/127\.0\.0\.1:\d+\/$/);
   // Existing rows keep their identity while imported duplicate rows are added.
   expect(await sourceEditor?.evaluate((element) => element.isConnected)).toBe(
@@ -584,34 +583,31 @@ test("a deferred file read cannot overwrite a newer source or a reopened dialog"
       );
     };
   });
-  await page.getByRole("button", { name: "Import list", exact: true }).click();
-  await page.getByLabel("List file").setInputFiles({
+  const oldFile = {
     name: "old.json",
     mimeType: "application/json",
     buffer: Buffer.from(native("Old", ["Old item"])),
-  });
-  await page.getByRole("button", { name: "Preview list" }).click();
+  };
+  await page.getByRole("button", { name: "Import list", exact: true }).click();
+  await page.getByLabel("List file").setInputFiles(oldFile);
   await expect(
-    page.getByRole("button", { name: "Reading list…" })
+    page.getByRole("status").filter({ hasText: "Reading…" })
   ).toBeVisible();
+  await page.getByRole("button", { name: "Clear source" }).click();
   await page.getByLabel("Paste list").fill(native("New", ["New item"]));
-  await page.getByRole("button", { name: "Preview list" }).click();
+  await expect(listTitle(page)).toHaveValue("New");
   await page.evaluate(() =>
     (window as unknown as { releaseReads: () => Promise<void> }).releaseReads()
   );
-  await expect(page.getByLabel("Preview title")).toHaveValue("New");
-  await page.getByLabel("List file").setInputFiles({
-    name: "old.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(native("Old", ["Old item"])),
-  });
-  await page.getByRole("button", { name: "Parse list again" }).click();
+  await expect(listTitle(page)).toHaveValue("New");
+  await page.getByLabel("List file").setInputFiles(oldFile);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await preview(page, "Reopened", ["Kept"]);
+  await expect(listTitle(page)).toHaveValue("Reopened");
   await page.evaluate(() =>
     (window as unknown as { releaseReads: () => Promise<void> }).releaseReads()
   );
-  await expect(page.getByLabel("Preview title")).toHaveValue("Reopened");
+  await expect(listTitle(page)).toHaveValue("Reopened");
 });
 
 test("exports during and after sorting retain input order rather than ranking", async ({
@@ -787,9 +783,7 @@ test("large mobile previews are paginated and remain usable in both themes", asy
         () => document.documentElement.scrollWidth <= window.innerWidth
       )
     ).toBe(true);
-    await expect(
-      page.getByRole("button", { name: /^Use imported list/ })
-    ).toBeEnabled();
+    await expect(applyButton(page)).toBeEnabled();
   }
 });
 
@@ -807,9 +801,7 @@ test("file import checks size before reading and preserves source row references
   });
   await page.getByRole("button", { name: "Import list", exact: true }).click();
   const sampleDownload = page.waitForEvent("download");
-  await page
-    .getByRole("link", { name: "Download native JSON example" })
-    .click();
+  await page.getByRole("link", { name: "Download an example file" }).click();
   const sample = await sampleDownload;
   expect(sample.suggestedFilename()).toBe("twice-this-is-for.misorter.json");
   expect(await readFile((await sample.path())!, "utf8")).toBe(
@@ -829,7 +821,6 @@ test("file import checks size before reading and preserves source row references
     mimeType: "application/json",
     buffer: Buffer.alloc(1_048_577, " "),
   });
-  await page.getByRole("button", { name: "Preview list" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "Choose a file at most 1 MiB"
   );
@@ -840,7 +831,6 @@ test("file import checks size before reading and preserves source row references
       native("From file", ["Remove", "Kept\nmultiline", "Kept\nmultiline"])
     ),
   });
-  await page.getByRole("button", { name: "Preview list" }).click();
   await page
     .getByRole("button", { name: "Remove item 1", exact: true })
     .click();
@@ -848,9 +838,9 @@ test("file import checks size before reading and preserves source row references
     page.getByRole("textbox", { name: "Item 1 (source items[1])", exact: true })
   ).toHaveValue("Kept\nmultiline");
   await expect(
-    page.getByText("2 items · 1 duplicate item(s) preserved", { exact: true })
+    page.getByText("2 items · 1 duplicate", { exact: true })
   ).toBeVisible();
-  await page.getByRole("button", { name: /^Use imported list/ }).click();
+  await applyButton(page).click();
   expect((await exportList(page)).document.items).toEqual([
     { value: "Kept\nmultiline" },
     { value: "Kept\nmultiline" },
@@ -868,18 +858,13 @@ test("source-only validation errors remain visible and block application", async
     Array.from({ length: 1001 }, () => "Item")
   );
   await expect(page.getByRole("alert")).toContainText("at most 1,000 items");
-  await expect(
-    page.getByRole("button", { name: /^Use imported list/ })
-  ).toBeDisabled();
+  await expect(applyButton(page)).toBeDisabled();
   const unknownField =
     '{"format":"misorter-list","version":1,"title":"List","items":[{"value":"Kept"}],"label":"source"}';
   await page.getByLabel("Paste list").fill(unknownField);
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
-  await page.getByLabel("Preview title").fill("Edited");
+  await listTitle(page).fill("Edited");
   await expect(page.getByRole("alert")).toContainText("label");
-  await expect(
-    page.getByRole("button", { name: /^Use imported list/ })
-  ).toBeDisabled();
+  await expect(applyButton(page)).toBeDisabled();
   await expect(page.getByLabel("Paste list")).toHaveValue(unknownField);
 });
 
@@ -964,7 +949,7 @@ test("failed download is retryable, releases object URLs and leaves the draft in
   await sourceRoutes(page);
   await page.goto("/");
   await preview(page, "Download", ["Kept"]);
-  await page.getByRole("button", { name: /^Use imported list/ }).click();
+  await applyButton(page).click();
   await page.clock.install();
   await page.evaluate(() => {
     const originalClick = HTMLAnchorElement.prototype.click;
@@ -1065,7 +1050,7 @@ test("a late source response after navigation cannot overwrite an accepted local
   ).toHaveCount(0);
   await page.goBack();
   await preview(page, "Accepted", ["Local"]);
-  await page.getByRole("button", { name: /^Use imported list/ }).click();
+  await applyButton(page).click();
   release();
   await requestFinished;
   expect((await exportList(page)).document).toEqual({
@@ -1090,23 +1075,27 @@ test("pasting into the import dialog previews a well-formed list at once", async
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   const dialog = page.getByRole("dialog");
-  const apply = page.getByRole("button", { name: /^Use imported list/ });
+  const apply = applyButton(page);
 
   // Malformed: errors, nothing to apply.
   await page.getByRole("button", { name: "Import list", exact: true }).click();
-  await page.getByRole("button", { name: "Choose file" }).focus();
+  // Focus starts in the paste box, so a paste works straight away.
+  await expect(page.getByLabel("Paste list")).toBeFocused();
   await pasteFromClipboard(page, '{"format":"misorter-list","version":1}');
   await expect(dialog.getByRole("alert")).toContainText("title");
   await expect(apply).toBeDisabled();
 
-  // Well-formed: replaces the box, previews, and can be applied.
-  await page.getByRole("button", { name: "Choose file" }).focus();
+  // Well-formed: replaces the source, previews, and can be applied.
+  await page.getByRole("button", { name: "Edit text" }).focus();
   await pasteFromClipboard(page, native("Pasted", ["Zulu", "Alpha"]));
   await expect(page.getByLabel("Paste list")).toHaveValue(
     native("Pasted", ["Zulu", "Alpha"])
   );
-  await expect(page.getByText("Preview ready to apply.")).toBeVisible();
   await expect(page.getByLabel(/^Item 2/)).toHaveValue("Alpha");
+  await expect(apply).toBeEnabled();
+  // The text box folds away, and focus stays in the dialog.
+  await expect(page.getByLabel("Paste list")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Edit text" })).toBeFocused();
 
   // Pasting into a field edits that field only.
   await page.getByLabel(/^Item 2/).fill("");
@@ -1118,7 +1107,7 @@ test("pasting into the import dialog previews a well-formed list at once", async
   );
 });
 
-test("pasting onto text already in the paste box adds to it without parsing", async ({
+test("pasting onto text already in the paste box adds to it", async ({
   page,
   context,
 }) => {
@@ -1130,10 +1119,52 @@ test("pasting onto text already in the paste box adds to it without parsing", as
   await box.fill("Zulu\n");
   await pasteFromClipboard(page, "Alpha");
   await expect(box).toHaveValue("Zulu\nAlpha");
-  await expect(page.getByLabel(/^Item 1/)).toHaveCount(0);
+  await expect(box).toBeFocused();
+  await expect(page.getByLabel(/^Item 2/)).toHaveValue("Alpha");
 
   // Replacing everything in the box previews, as an empty box does.
   await box.selectText();
   await pasteFromClipboard(page, "Kilo\nLima");
   await expect(page.getByLabel(/^Item 2/)).toHaveValue("Lima");
+});
+
+test("dropping a file reads it, and clearing returns to an empty paste box", async ({
+  page,
+}) => {
+  await sourceRoutes(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Import list", exact: true }).click();
+  const drop = async (target: string, name: string, text: string) => {
+    const data = await page.evaluateHandle(
+      ([name, text]) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([text], name, { type: "text/plain" }));
+        return transfer;
+      },
+      [name, text]
+    );
+    await page
+      .locator(target)
+      .dispatchEvent("dragover", { dataTransfer: data });
+    await page.locator(target).dispatchEvent("drop", { dataTransfer: data });
+  };
+
+  await drop(".import-panel", "Songs.txt", "Kilo\nLima");
+  await expect(page.getByText("Songs.txt", { exact: true })).toBeVisible();
+  await expect(listTitle(page)).toHaveValue("Songs");
+  await expect(page.getByRole("textbox", { name: /^Item 2 / })).toHaveValue(
+    "Lima"
+  );
+
+  // A drop beside the panel is still caught, never opened by the browser.
+  const url = page.url();
+  await drop(".import-position", "More.txt", "Mike");
+  await expect(listTitle(page)).toHaveValue("More");
+  expect(page.url()).toBe(url);
+
+  await page.getByRole("button", { name: "Clear source" }).click();
+  await expect(page.getByLabel("Paste list")).toBeFocused();
+  await expect(page.getByLabel("Paste list")).toHaveValue("");
+  await expect(listTitle(page)).toHaveCount(0);
+  await expect(applyButton(page)).toBeDisabled();
 });

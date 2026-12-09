@@ -260,8 +260,9 @@ for (const replacement of ["edit", "import", "navigation"]) {
         .getByRole("button", { name: "Import list", exact: true })
         .click();
       await page.getByLabel("Paste list").fill("Imported\nReplacement");
-      await page.getByRole("button", { name: "Preview list" }).click();
-      await page.getByRole("button", { name: /^Use imported list/ }).click();
+      await page
+        .getByRole("button", { name: "Import 2 items", exact: true })
+        .click();
     } else {
       expected = "Alpha";
       await page.evaluate(() => {

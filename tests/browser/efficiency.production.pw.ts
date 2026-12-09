@@ -265,9 +265,8 @@ test("unavailable first use preserves the draft, retries online, then works offl
   await context.setOffline(true);
   await page.getByRole("button", { name: "Import list", exact: true }).click();
   await page.getByLabel("Paste list").fill("One\nTwo");
-  await page.getByRole("button", { name: "Preview list", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: /^Use imported list/ })
+    page.getByRole("button", { name: "Import 2 items", exact: true })
   ).toBeEnabled();
 });
 
