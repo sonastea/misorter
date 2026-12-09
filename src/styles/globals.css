@@ -693,10 +693,6 @@ button {
   opacity: 1;
 }
 
-footer a {
-  text-decoration: underline;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -718,16 +714,6 @@ a:hover {
 
 * {
   box-sizing: border-box;
-}
-
-footer {
-  color: hsl(0, 0%, 12%);
-  position: relative;
-  bottom: 0;
-  text-align: center;
-  height: 100%;
-  width: 100%;
-  padding: 1rem 0;
 }
 
 .toggle {
@@ -940,10 +926,6 @@ html[data-theme="dark"] a {
 html[data-theme="dark"] .group:hover .toggle,
 html[data-theme="dark"] .group:hover .toggleIcon {
   background: var(--color-bg-secondary);
-}
-
-html[data-theme="dark"] footer {
-  color: hsl(0, 0%, 88%);
 }
 
 html[data-theme] [data-sonner-toaster] {

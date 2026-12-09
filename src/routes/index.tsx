@@ -21,7 +21,6 @@ import Setup from "@/components/Setup";
 import type { loadSort } from "@/utils/feature-loaders";
 import FeaturedLists from "@/components/FeaturedLists";
 import FeaturedListsToggle from "@/components/FeaturedListsToggle";
-import Footer from "@/components/Footer";
 import NoticeBanner from "@/components/NoticeBanner";
 import SupportForm from "@/components/SupportForm";
 import { trpc, queryClient } from "@utils/trpc";
@@ -446,8 +445,6 @@ function Home() {
           title="Trending Lists"
           updateList={selectFeaturedList}
         />
-
-        <Footer />
       </div>
     </>
   );
