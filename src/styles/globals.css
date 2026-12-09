@@ -2801,10 +2801,10 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
 /* On the cards: a faint chip tucked into the bottom-right corner. */
 .sort-keys {
   position: absolute;
-  right: 0.35rem;
-  bottom: 0.3rem;
+  right: 0.3rem;
+  bottom: 0.25rem;
   display: none;
-  gap: 0.125rem;
+  gap: 0.1rem;
   opacity: 0.75;
   pointer-events: none;
   transition: opacity 0.15s ease-out;
@@ -2816,8 +2816,8 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
  */
 .sort-keys .sort-key,
 .sort-step .sort-key {
-  min-width: 1.05rem;
-  padding: 0 0.2rem;
+  min-width: 0.95rem;
+  padding: 0 0.175rem;
   border-width: 1px;
   border-color: color-mix(
     in srgb,
@@ -2826,7 +2826,7 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   );
   border-radius: 0.2rem;
   font-size: 0.625rem;
-  line-height: 0.9375rem;
+  line-height: 0.875rem;
 }
 
 /*
@@ -2864,6 +2864,19 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   .sort-both,
   .sort-noOpinion {
     padding-block: 1.125rem;
+  }
+
+  /*
+   * In the wide layout Both and No opinion share the narrow middle column,
+   * so a side-by-side pair would crowd the centered label. Stacking the pair
+   * in the corner keeps the label clear and echoes the up/down layout of the
+   * two buttons. Below 601px they span half the row and stay side by side.
+   */
+  @media (min-width: 601px) {
+    .sort-both .sort-keys,
+    .sort-noOpinion .sort-keys {
+      flex-direction: column;
+    }
   }
 
   .sort-container > button:hover .sort-keys,
