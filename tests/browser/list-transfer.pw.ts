@@ -672,6 +672,10 @@ test("sort utilities stay reachable on mobile in both themes", async ({
   const exportButton = actions.getByRole("button", {
     name: "Export input list",
   });
+  // Last in the row with a mouse or trackpad; touch screens hide it.
+  const shortcuts = actions.getByRole("button", {
+    name: "Keyboard shortcuts",
+  });
   await expect(poll).toBeVisible();
 
   for (const theme of ["light", "dark"]) {
@@ -694,7 +698,7 @@ test("sort utilities stay reachable on mobile in both themes", async ({
     ).toBe(true);
     const mobileGrid = await page.locator(".sort-container").boundingBox();
     const first = await poll.boundingBox();
-    const last = await exportButton.boundingBox();
+    const last = await shortcuts.boundingBox();
     expect(mobileGrid).not.toBeNull();
     expect(first).not.toBeNull();
     expect(last).not.toBeNull();
@@ -720,7 +724,7 @@ test("sort utilities stay reachable on mobile in both themes", async ({
   const choice = await page.locator(".sort-leftField").boundingBox();
   const desktopGrid = await page.locator(".sort-container").boundingBox();
   const first = await poll.boundingBox();
-  const last = await exportButton.boundingBox();
+  const last = await shortcuts.boundingBox();
   const back = await page.locator(".sort-back").boundingBox();
   expect(header).not.toBeNull();
   expect(toolbar).not.toBeNull();

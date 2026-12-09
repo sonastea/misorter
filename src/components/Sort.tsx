@@ -3,6 +3,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,10 @@ import { Button } from "@headlessui/react";
 import { loadExport } from "@/utils/feature-loaders";
 import { useFeatureRequest } from "@/hooks/useFeatureRequest";
 import FeatureLoadStatus from "@/components/FeatureLoadStatus";
+import SortShortcutTips, {
+  rememberSortShortcutTipsDismissal,
+  shouldShowSortShortcutTips,
+} from "@/components/SortShortcutTips";
 
 const DownloadAsPng = lazy(() => import("../components/DownloadAsPngButton"));
 
@@ -70,6 +75,146 @@ const createSortEngine = (size: number): SortEngine => {
     finishFlag: 0,
   };
 };
+
+/** -1: left wins, 0: tie, 1: right wins. */
+type Flag = -1 | 0 | 1;
+
+/**
+ * What the person picked in one battle. "both" and "none" rank as ties, but
+ * the decision log keeps them apart.
+ */
+export type Decision = "left" | "both" | "none" | "right";
+
+const decisionFlags: Record<Decision, Flag> = {
+  left: -1,
+  both: 0,
+  none: 0,
+  right: 1,
+};
+
+// Append the chosen head and every item tied to it.
+function addToRecWithEquals(eng: SortEngine, listIndex: 1 | 2) {
+  const members = eng.lstMember[listIndex === 1 ? eng.cmp1 : eng.cmp2];
+  const head = listIndex === 1 ? "head1" : "head2";
+  do {
+    eng.rec[eng.nrec++] = members[eng[head]++];
+    eng.finishSize++;
+  } while (eng.equal[eng.rec[eng.nrec - 1]] !== -1);
+}
+
+/** Apply one choice to the engine; returns true once the sort is complete. */
+function advance(eng: SortEngine, flag: Flag): boolean {
+  if (flag < 0) {
+    addToRecWithEquals(eng, 1);
+  } else if (flag > 0) {
+    addToRecWithEquals(eng, 2);
+  } else {
+    addToRecWithEquals(eng, 1);
+    eng.equal[eng.rec[eng.nrec - 1]] = eng.lstMember[eng.cmp2][eng.head2];
+    addToRecWithEquals(eng, 2);
+  }
+
+  const length1 = eng.lstMember[eng.cmp1].length;
+  const length2 = eng.lstMember[eng.cmp2].length;
+  // Once one side is exhausted, the rest of the other side follows in order.
+  if (eng.head1 < length1 && eng.head2 === length2) {
+    while (eng.head1 < length1) {
+      eng.rec[eng.nrec++] = eng.lstMember[eng.cmp1][eng.head1++];
+      eng.finishSize++;
+    }
+  } else if (eng.head1 === length1 && eng.head2 < length2) {
+    while (eng.head2 < length2) {
+      eng.rec[eng.nrec++] = eng.lstMember[eng.cmp2][eng.head2++];
+      eng.finishSize++;
+    }
+  }
+
+  // Both sides merged: store the result in the parent and move to the next pair.
+  if (eng.head1 === length1 && eng.head2 === length2) {
+    eng.lstMember[eng.parent[eng.cmp1]] = eng.rec.slice(0, length1 + length2);
+    eng.lstMember.pop();
+    eng.lstMember.pop();
+    eng.cmp1 -= 2;
+    eng.cmp2 -= 2;
+    eng.head1 = 0;
+    eng.head2 = 0;
+    eng.rec.fill(0);
+    eng.nrec = 0;
+  }
+
+  if (eng.cmp1 < 0) {
+    eng.finishFlag = 1;
+    return true;
+  }
+  eng.numQuestion++;
+  return false;
+}
+
+type BattleView = {
+  num: number;
+  percent: number;
+  option1: string;
+  option2: string;
+  finished: boolean;
+};
+
+function readBattle(eng: SortEngine, list: ListItem[]): BattleView {
+  const finished = eng.finishFlag === 1;
+  return {
+    num: eng.numQuestion - 1,
+    percent: Math.floor((eng.finishSize * 100) / eng.totalSize),
+    option1: finished
+      ? ""
+      : "" + list[eng.lstMember[eng.cmp1][eng.head1]]?.value,
+    option2: finished
+      ? ""
+      : "" + list[eng.lstMember[eng.cmp2][eng.head2]]?.value,
+    finished,
+  };
+}
+
+/** Undo rebuilds from the decision log; the engine is deterministic. */
+function replay(size: number, decisions: readonly Decision[]): SortEngine {
+  const eng = createSortEngine(size);
+  for (const decision of decisions) advance(eng, decisionFlags[decision]);
+  return eng;
+}
+
+/** Keyed by lowercased `KeyboardEvent.key`: arrows and WASD. */
+const decisionKeys: Record<string, Decision> = {
+  arrowleft: "left",
+  a: "left",
+  arrowup: "both",
+  w: "both",
+  arrowdown: "none",
+  s: "none",
+  arrowright: "right",
+  d: "right",
+};
+
+/** DOM order is also tab order: left, the middle column, then right. */
+const choiceButtons = [
+  { decision: "left", className: "sort-leftField", hint: ["←", "A"] },
+  { decision: "both", className: "sort-both", hint: ["↑", "W"] },
+  { decision: "none", className: "sort-noOpinion", hint: ["↓", "S"] },
+  { decision: "right", className: "sort-rightField", hint: ["→", "D"] },
+] as const;
+
+const choiceShortcuts: Record<Decision, string> = {
+  left: "ArrowLeft A",
+  both: "ArrowUp W",
+  none: "ArrowDown S",
+  right: "ArrowRight D",
+};
+
+function isEditable(target: Element) {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
 
 type ResultRow = { id: string; rank: number; value: string };
 
@@ -226,140 +371,167 @@ const SortSession = ({
   };
   const [initialEngine] = useState(() => createSortEngine(ogList.length));
   const engineRef = useRef(initialEngine);
-  const [finishedSort, setFinishedSort] = useState(false);
+  // Every decision in order; with the input list, it reproduces the sort.
+  const [decisions, setDecisions] = useState<readonly Decision[]>([]);
+  const [view, setView] = useState(() => readBattle(initialEngine, ogList));
+  const finishedSort = view.finished;
+  const { option1, option2 } = view;
   const [goBack, setGoBack] = useState(false);
   const [showResults, setShowResults] = useState(false);
-  const [option1, setOption1] = useState(
-    () => "" + ogList[initialEngine.lstMember[initialEngine.cmp1][0]]?.value
-  );
-  const [option2, setOption2] = useState(
-    () => "" + ogList[initialEngine.lstMember[initialEngine.cmp2][0]]?.value
-  );
-  const [battle, setBattle] = useState({ num: 1, percent: 0 });
   const [results, setResults] = useState<ResultRow[] | null>(null);
+  const [tipsOpen, setTipsOpen] = useState(false);
   const headerRef = useRef<HTMLDivElement>(null);
+  const sessionRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const tipsButtonRef = useRef<HTMLButtonElement>(null);
+  const tipsCalloutRef = useRef<HTMLElement>(null);
+  const choiceButtonsRef = useRef<
+    Partial<Record<Decision, HTMLButtonElement | null>>
+  >({});
   useEffect(() => headerRef.current?.focus(), []);
+  useEffect(() => {
+    // Let the first battle land before introducing the keys. Checked when the
+    // timer fires: a keyboard choice before then means they already know.
+    const timer = window.setTimeout(() => {
+      if (shouldShowSortShortcutTips()) setTipsOpen(true);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, []);
 
-  // Append the chosen head and every item tied to it.
-  function addToRecWithEquals(
-    eng: SortEngine,
-    listIndex: 1 | 2,
-    headRef: { value: number }
-  ) {
-    const members = eng.lstMember[listIndex === 1 ? eng.cmp1 : eng.cmp2];
-    do {
-      eng.rec[eng.nrec++] = members[headRef.value++];
-      eng.finishSize++;
-    } while (eng.equal[eng.rec[eng.nrec - 1]] !== -1);
-  }
+  const showBattle = (next: BattleView) => {
+    // The poll keeps offering the final pair once the ranking is complete.
+    setView((prev) =>
+      next.finished
+        ? { ...next, option1: prev.option1, option2: prev.option2 }
+        : next
+    );
+  };
 
-  function sortList(eng: SortEngine, flag: number) {
-    const head1Ref = { value: eng.head1 };
-    const head2Ref = { value: eng.head2 };
-
-    // rec preservation
-    if (flag < 0) {
-      addToRecWithEquals(eng, 1, head1Ref);
-    } else if (flag > 0) {
-      addToRecWithEquals(eng, 2, head2Ref);
-    } else {
-      addToRecWithEquals(eng, 1, head1Ref);
-      eng.equal[eng.rec[eng.nrec - 1]] =
-        eng.lstMember[eng.cmp2][head2Ref.value];
-      addToRecWithEquals(eng, 2, head2Ref);
-    }
-
-    eng.head1 = head1Ref.value;
-    eng.head2 = head2Ref.value;
-
-    // Processing after finishing with one list
-    if (
-      eng.head1 < eng.lstMember[eng.cmp1].length &&
-      eng.head2 === eng.lstMember[eng.cmp2].length
-    ) {
-      // List the remainder of cmp2 copies, list cmp1 copies when finished scanning
-      while (eng.head1 < eng.lstMember[eng.cmp1].length) {
-        eng.rec[eng.nrec++] = eng.lstMember[eng.cmp1][eng.head1++];
-        eng.finishSize++;
-      }
-    } else if (
-      eng.head1 === eng.lstMember[eng.cmp1].length &&
-      eng.head2 < eng.lstMember[eng.cmp2].length
-    ) {
-      // List the remainder of cmp1 copies, list cmp2 copies when finished scanning
-      while (eng.head2 < eng.lstMember[eng.cmp2].length) {
-        eng.rec[eng.nrec++] = eng.lstMember[eng.cmp2][eng.head2++];
-        eng.finishSize++;
-      }
-    }
-
-    // When it arrives at the end of both lists
-    // Update a pro list
-    if (
-      eng.head1 === eng.lstMember[eng.cmp1].length &&
-      eng.head2 === eng.lstMember[eng.cmp2].length
-    ) {
-      const mergedLength =
-        eng.lstMember[eng.cmp1].length + eng.lstMember[eng.cmp2].length;
-      eng.lstMember[eng.parent[eng.cmp1]] = eng.rec.slice(0, mergedLength);
-
-      eng.lstMember.pop();
-      eng.lstMember.pop();
-
-      eng.cmp1 -= 2;
-      eng.cmp2 -= 2;
-      eng.head1 = 0;
-      eng.head2 = 0;
-
-      // Initialize the rec before performing the new comparison
-      eng.rec.fill(0);
-      eng.nrec = 0;
-    }
-
-    if (eng.cmp1 < 0) {
-      setBattle({
-        num: eng.numQuestion - 1,
-        percent: Math.floor((eng.finishSize * 100) / eng.totalSize),
-      });
-
-      setFinishedSort(true);
+  const choose = (decision: Decision) => {
+    const eng = engineRef.current;
+    if (eng.finishFlag !== 0) return;
+    // The callout overlaps the cards; it has done its job once sorting starts.
+    if (tipsOpen) closeTips();
+    const finished = advance(eng, decisionFlags[decision]);
+    setDecisions((prev) => [...prev, decision]);
+    showBattle(readBattle(eng, ogList));
+    if (finished) {
       setShowResults(true);
       // Rank once; later renders (share, export, toggle) reuse the rows.
       setResults(rankResults(eng, ogList));
-
-      eng.finishFlag = 1;
-    } else {
-      showSortable(eng);
     }
-  }
+  };
 
-  function toNameFace(n: number) {
-    return ogList[n]?.value;
-  }
+  const canUndo = decisions.length > 0;
+  const undo = () => {
+    if (!canUndo) return;
+    const previous = decisions.slice(0, -1);
+    const eng = replay(ogList.length, previous);
+    engineRef.current = eng;
+    setDecisions(previous);
+    showBattle(readBattle(eng, ogList));
+    if (finishedSort) {
+      setShowResults(false);
+      setResults(null);
+      // Results unmount; unless focus is on a sort control (e.g. Undo),
+      // move it to the battle being revisited.
+      if (!containerRef.current?.contains(document.activeElement)) {
+        headerRef.current?.focus();
+      }
+    }
+  };
 
-  // Populate the boxes with items to compare
-  function showSortable(eng: SortEngine) {
-    const str1 = "" + toNameFace(eng.lstMember[eng.cmp1][eng.head1]);
-    const str2 = "" + toNameFace(eng.lstMember[eng.cmp2][eng.head2]);
+  const closeTips = () => {
+    rememberSortShortcutTipsDismissal();
+    // The callout unmounts; return focus to the button that owns it.
+    if (tipsCalloutRef.current?.contains(document.activeElement)) {
+      tipsButtonRef.current?.focus();
+    }
+    setTipsOpen(false);
+  };
+  const toggleTips = () => {
+    if (tipsOpen) closeTips();
+    else setTipsOpen(true);
+  };
 
-    setBattle({
-      num: eng.numQuestion,
-      percent: Math.floor((eng.finishSize * 100) / eng.totalSize),
-    });
+  // Mirror the pointer press on the button a shortcut chose.
+  const flash = (decision: Decision) => {
+    const button = choiceButtonsRef.current[decision];
+    if (!button) return;
+    button.removeAttribute("data-pressed");
+    void button.offsetWidth; // Restart the animation on repeated presses.
+    button.setAttribute("data-pressed", "");
+  };
 
-    setOption1(str1);
-    setOption2(str2);
+  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    if (goBack || exportOpen) return;
+    const target = event.target;
+    if (!(target instanceof Element) || isEditable(target)) return;
+    // Popovers and dialogs render in portals outside the session; their own
+    // keys (arrows, Backspace) must not choose or undo behind them.
+    if (
+      target !== document.body &&
+      target !== document.documentElement &&
+      !sessionRef.current?.contains(target)
+    ) {
+      return;
+    }
+    if (event.altKey) return;
+    const key = event.key.toLowerCase();
+    const command = event.metaKey || event.ctrlKey;
 
-    eng.numQuestion++;
-  }
+    // "?" needs Shift on most layouts, so it's checked before Shift is refused.
+    if (key === "?" && !command) {
+      event.preventDefault();
+      toggleTips();
+      return;
+    }
+    if (key === "escape" && tipsOpen && !command && !event.shiftKey) {
+      event.preventDefault();
+      closeTips();
+      return;
+    }
+
+    // Leave browser and OS shortcuts alone; only Ctrl/Cmd+Z is ours (undo).
+    if (event.shiftKey) return;
+    if (command && key !== "z") return;
+
+    if (key === "z" || key === "backspace") {
+      if (!canUndo) return;
+      event.preventDefault();
+      undo();
+      return;
+    }
+
+    const decision = decisionKeys[key];
+    if (decision === undefined || finishedSort) return;
+    event.preventDefault();
+    // Someone sorting by keyboard doesn't need the keyboard introduction.
+    rememberSortShortcutTipsDismissal();
+    flash(decision);
+    choose(decision);
+  });
+
+  useEffect(() => {
+    document.addEventListener("keydown", onShortcut);
+    return () => document.removeEventListener("keydown", onShortcut);
+  }, []);
 
   const goBackConfirmation = () => {
     setGoBack(true);
   };
 
+  const choiceLabels: Record<Decision, string> = {
+    left: option1,
+    both: "Both",
+    none: "No opinion",
+    right: option2,
+  };
+
   return (
-    <>
-      <div className="sort-container">
+    <div className="sort-session" ref={sessionRef}>
+      <div className="sort-container" ref={containerRef}>
         {goBack && (
           <ConfirmModal
             title="Would you like to return and edit the current list, or create a new one?"
@@ -383,9 +555,9 @@ const SortSession = ({
           tabIndex={-1}
           aria-live="polite"
         >
-          Battle #{battle.num}
+          Battle #{view.num}
           <br />
-          {battle.percent}% sorted.
+          {view.percent}% sorted.
           {!finishedSort && (
             <span className="sr-only">{`${option1} versus ${option2}`}</span>
           )}
@@ -421,27 +593,79 @@ const SortSession = ({
               />
             </svg>
           </Button>
+          <SortShortcutTips
+            open={tipsOpen && !finishedSort}
+            onToggle={toggleTips}
+            onDismiss={closeTips}
+            buttonRef={tipsButtonRef}
+            calloutRef={tipsCalloutRef}
+          />
         </div>
-        {(
-          [
-            ["sort-leftField", -1, option1, "leftField"],
-            ["sort-both", 0, "Tie"],
-            ["sort-rightField", 1, option2, "rightField"],
-          ] as const
-        ).map(([className, flag, label, id]) => (
+        {choiceButtons.map(({ decision, className, hint }) => (
           <Button
-            key={className}
+            key={decision}
+            ref={(button: HTMLButtonElement | null) => {
+              choiceButtonsRef.current[decision] = button;
+            }}
             type="button"
             className={className}
             disabled={finishedSort}
-            onClick={() => {
-              const eng = engineRef.current;
-              if (eng.finishFlag === 0) sortList(eng, flag);
-            }}
+            aria-keyshortcuts={choiceShortcuts[decision]}
+            onClick={() => choose(decision)}
+            onAnimationEnd={(event) =>
+              event.currentTarget.removeAttribute("data-pressed")
+            }
           >
-            {id ? <span id={id}>{label}</span> : label}
+            <span
+              className="sort-choiceLabel"
+              id={
+                decision === "left"
+                  ? "leftField"
+                  : decision === "right"
+                    ? "rightField"
+                    : undefined
+              }
+            >
+              {choiceLabels[decision]}
+            </span>
+            <span className="sort-keys" aria-hidden="true">
+              {hint.map((label) => (
+                <kbd key={label} className="sort-key">
+                  {label}
+                </kbd>
+              ))}
+            </span>
           </Button>
         ))}
+        <Button
+          className="sort-undo"
+          type="button"
+          aria-label="Undo last choice"
+          title="Undo last choice (Z)"
+          aria-keyshortcuts="Z Backspace Control+Z Meta+Z"
+          aria-disabled={!canUndo}
+          onClick={undo}
+        >
+          <svg
+            className="sort-undo-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
+            />
+          </svg>
+          Undo
+          <kbd className="sort-key" aria-hidden="true">
+            Z
+          </kbd>
+        </Button>
       </div>
 
       <FeatureLoadStatus
@@ -464,7 +688,7 @@ const SortSession = ({
           onToggleResults={() => setShowResults((prev) => !prev)}
         />
       )}
-    </>
+    </div>
   );
 };
 

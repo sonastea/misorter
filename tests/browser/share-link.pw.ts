@@ -296,7 +296,7 @@ test("ties have dense ranks and results survive collapse and reopen", async ({
   await page.getByRole("button", { name: "Start", exact: true }).click();
 
   const header = page.locator(".sort-gridHeader");
-  const tie = page.getByRole("button", { name: "Tie", exact: true });
+  const tie = page.getByRole("button", { name: "Both", exact: true });
   await expect(header).toBeFocused();
   await expect(header).toContainText("Gamma versus Delta");
   await tie.click();
