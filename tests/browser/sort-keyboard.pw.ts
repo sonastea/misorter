@@ -270,7 +270,9 @@ test("touch screens get no key hints or keyboard tips", async ({ browser }) => {
   const page = await context.newPage();
   await startSorting(page);
   await expect(page.locator(".sort-keys").first()).toBeHidden();
-  await expect(page.locator(".sort-undo .sort-key")).toBeHidden();
+  for (const hint of await page.locator(".sort-step .sort-key").all()) {
+    await expect(hint).toBeHidden();
+  }
   await expect(
     page.getByRole("button", { name: "Keyboard shortcuts" })
   ).toBeHidden();

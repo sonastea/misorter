@@ -16,6 +16,11 @@ export type Decision = "left" | "both" | "none" | "right";
 
 export type SortProgress = {
   decisions: Decision[];
+  /**
+   * Steps after a jump back in history, kept for redo until a different
+   * choice replaces them.
+   */
+  redo: Decision[];
   /** The battle on screen when saved, for the resume prompt. */
   battle: number;
   percent: number;
@@ -25,6 +30,8 @@ export type SortProgress = {
 type StoredEntry = {
   /** One character per decision; see `codes`. */
   d: string;
+  /** Redo steps, same encoding; absent when there are none. */
+  r?: string;
   n: number;
   p: number;
   f: boolean;
@@ -126,9 +133,11 @@ const encodeDecisions = (decisions: readonly Decision[]) =>
 function decode(entry: StoredEntry): SortProgress | null {
   if (typeof entry?.d !== "string") return null;
   const decisions = decodeDecisions(entry.d);
-  if (!decisions || decisions.length === 0) return null;
+  const redo = typeof entry.r === "string" ? decodeDecisions(entry.r) : [];
+  if (!decisions || !redo || decisions.length + redo.length === 0) return null;
   return {
     decisions,
+    redo,
     battle: Number(entry.n) || 1,
     percent: Number(entry.p) || 0,
     finished: entry.f === true,
@@ -150,6 +159,7 @@ export function saveSortProgress(key: string, progress: SortProgress) {
   const store = readStore();
   store.entries[key] = {
     d: encodeDecisions(progress.decisions),
+    ...(progress.redo.length > 0 && { r: encodeDecisions(progress.redo) }),
     n: progress.battle,
     p: progress.percent,
     f: progress.finished,

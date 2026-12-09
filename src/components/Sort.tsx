@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -24,11 +25,17 @@ import {
   type Decision,
   loadSortProgress,
   saveSortProgress,
-  clearSortProgress,
   sortProgressKey,
 } from "@/utils/sort-progress";
+import SortHistory from "@/components/SortHistory";
+import SortShortcutTips, {
+  rememberSortShortcutTipsDismissal,
+  shouldShowSortShortcutTips,
+} from "@/components/SortShortcutTips";
+
 import {
   type BattleView,
+  buildHistory,
   createSortEngine,
   decisionFlags,
   advance,
@@ -38,10 +45,6 @@ import {
   type ResultRow,
   viewOf,
 } from "@/utils/sort-engine";
-import SortShortcutTips, {
-  rememberSortShortcutTipsDismissal,
-  shouldShowSortShortcutTips,
-} from "@/components/SortShortcutTips";
 
 const DownloadAsPng = lazy(() => import("../components/DownloadAsPngButton"));
 
@@ -49,8 +52,16 @@ const DownloadAsPng = lazy(() => import("../components/DownloadAsPngButton"));
 function startingPoint(size: number, progressKey: string, resume: boolean) {
   const saved = resume ? loadSortProgress(progressKey) : null;
   const eng = saved && replay(size, saved.decisions);
-  if (saved && eng) return { eng, decisions: saved.decisions };
-  return { eng: createSortEngine(size), decisions: [] };
+  if (saved && eng) {
+    // Redo steps must still fit after the applied ones.
+    const redoFits = replay(size, [...saved.decisions, ...saved.redo]);
+    return {
+      eng,
+      decisions: saved.decisions,
+      redo: redoFits ? saved.redo : [],
+    };
+  }
+  return { eng: createSortEngine(size), decisions: [], redo: [] };
 }
 
 /** Keyed by lowercased `KeyboardEvent.key`: arrows and WASD. */
@@ -239,6 +250,8 @@ const SortSession = ({
   const [decisions, setDecisions] = useState<readonly Decision[]>(
     start.decisions
   );
+  // Steps after a jump back, redone in order until a different choice.
+  const [redo, setRedo] = useState<readonly Decision[]>(start.redo);
   const [view, setView] = useState(() =>
     viewOf(start.eng, ogList, start.decisions)
   );
@@ -250,27 +263,28 @@ const SortSession = ({
   const [results, setResults] = useState<ResultRow[] | null>(() =>
     start.eng.finishFlag === 1 ? rankResults(start.eng, ogList) : null
   );
-  // Save after every decision. Starting over leaves the old save alone until
-  // the first new choice replaces it; undoing back to nothing clears it.
-  const savedRef = useRef(start.decisions.length > 0);
+  // Save after every step. Undo keeps steps to redo, so a save is only ever
+  // replaced; starting over leaves the old one until the first new choice.
   const progressSavedRef = useRef(false);
   useEffect(() => {
-    if (decisions.length === 0) {
-      if (savedRef.current) clearSortProgress(progressKey);
-      savedRef.current = false;
-      progressSavedRef.current = false;
-      return;
-    }
-    savedRef.current = true;
+    if (decisions.length === 0 && redo.length === 0) return;
     progressSavedRef.current = saveSortProgress(progressKey, {
       decisions: [...decisions],
+      redo: [...redo],
       battle: view.num,
       percent: view.percent,
       finished: view.finished,
     });
-  }, [decisions, progressKey, view.num, view.percent, view.finished]);
+  }, [decisions, redo, progressKey, view.num, view.percent, view.finished]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyId = useId();
+  const history = useMemo(
+    () => (historyOpen ? buildHistory(ogList, [...decisions, ...redo]) : []),
+    [historyOpen, ogList, decisions, redo]
+  );
   const [tipsOpen, setTipsOpen] = useState(false);
   const headerRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const tipsButtonRef = useRef<HTMLButtonElement>(null);
@@ -304,6 +318,8 @@ const SortSession = ({
     if (tipsOpen) closeTips();
     const finished = advance(eng, decisionFlags[decision]);
     setDecisions((prev) => [...prev, decision]);
+    // Repeating the next redo step keeps the rest; anything else replaces it.
+    setRedo((prev) => (prev[0] === decision ? prev.slice(1) : []));
     showBattle(readBattle(eng, ogList));
     if (finished) {
       setShowResults(true);
@@ -312,25 +328,36 @@ const SortSession = ({
     }
   };
 
-  const canUndo = decisions.length > 0;
-  const undo = () => {
-    if (!canUndo) return;
-    const previous = decisions.slice(0, -1);
-    const eng = replay(ogList.length, previous);
-    if (!eng) return; // A prefix of a replayable log always replays.
+  /**
+   * Move to the battle after `step` decisions, backwards or forwards along
+   * the log. Nothing is lost: steps past it stay available to redo.
+   */
+  const jumpTo = (step: number) => {
+    const all = [...decisions, ...redo];
+    if (step < 0 || step > all.length || step === decisions.length) return;
+    const applied = all.slice(0, step);
+    const eng = replay(ogList.length, applied);
+    if (!eng) return; // Prefixes of a replayable log always replay.
     engineRef.current = eng;
-    setDecisions(previous);
-    showBattle(readBattle(eng, ogList));
-    if (finishedSort) {
-      setShowResults(false);
-      setResults(null);
-      // Results unmount; unless focus is on a sort control (e.g. Undo),
-      // move it to the battle being revisited.
-      if (!containerRef.current?.contains(document.activeElement)) {
+    setDecisions(applied);
+    setRedo(all.slice(step));
+    setView(viewOf(eng, ogList, applied));
+    if (eng.finishFlag === 1) {
+      setShowResults(true);
+      setResults(rankResults(eng, ogList));
+    } else if (finishedSort) {
+      // The results unmount; don't strand focus that was inside them.
+      if (resultsRef.current?.contains(document.activeElement)) {
         headerRef.current?.focus();
       }
+      setShowResults(false);
+      setResults(null);
     }
   };
+  const canUndo = decisions.length > 0;
+  const canRedo = redo.length > 0;
+  const undo = () => jumpTo(decisions.length - 1);
+  const redoStep = () => jumpTo(decisions.length + 1);
 
   const closeTips = () => {
     rememberSortShortcutTipsDismissal();
@@ -384,9 +411,26 @@ const SortSession = ({
       return;
     }
 
+    // Shift+Z, Ctrl/Cmd+Shift+Z and Ctrl+Y redo, as in most editors.
+    if (
+      (key === "z" && event.shiftKey) ||
+      (key === "y" && event.ctrlKey && !event.shiftKey)
+    ) {
+      if (!canRedo) return;
+      event.preventDefault();
+      redoStep();
+      return;
+    }
+
     // Leave browser and OS shortcuts alone; only Ctrl/Cmd+Z is ours (undo).
     if (event.shiftKey) return;
     if (command && key !== "z") return;
+
+    if (key === "h" && !command) {
+      event.preventDefault();
+      setHistoryOpen((open) => !open);
+      return;
+    }
 
     if (key === "z" || key === "backspace") {
       if (!canUndo) return;
@@ -411,7 +455,7 @@ const SortSession = ({
 
   const goBackConfirmation = () => {
     setBackMessage(
-      decisions.length === 0
+      decisions.length + redo.length === 0
         ? "You haven’t made any choices yet."
         : progressSavedRef.current
           ? "Your progress is saved on this device. Choose Resume to pick up where you left off, as long as the list stays the same."
@@ -535,35 +579,101 @@ const SortSession = ({
             </span>
           </Button>
         ))}
-        <Button
-          className="sort-undo"
-          type="button"
-          aria-label="Undo last choice"
-          title="Undo last choice (Z)"
-          aria-keyshortcuts="Z Backspace Control+Z Meta+Z"
-          aria-disabled={!canUndo}
-          onClick={undo}
-        >
-          <svg
-            className="sort-undo-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            aria-hidden="true"
-            focusable="false"
+        <div className="sort-steps" role="group" aria-label="Steps">
+          <Button
+            className="sort-step"
+            type="button"
+            aria-label="Undo last choice"
+            title="Undo last choice (Z)"
+            aria-keyshortcuts="Z Backspace Control+Z Meta+Z"
+            aria-disabled={!canUndo}
+            onClick={undo}
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
-            />
-          </svg>
-          Undo
-          <kbd className="sort-key" aria-hidden="true">
-            Z
-          </kbd>
-        </Button>
+            <svg
+              className="sort-step-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
+              />
+            </svg>
+            Undo
+            <kbd className="sort-key" aria-hidden="true">
+              Z
+            </kbd>
+          </Button>
+          <Button
+            className="sort-step"
+            type="button"
+            aria-label="Redo choice"
+            title="Redo choice (Shift+Z)"
+            aria-keyshortcuts="Shift+Z Control+Shift+Z Meta+Shift+Z Control+Y"
+            aria-disabled={!canRedo}
+            onClick={redoStep}
+          >
+            <svg
+              className="sort-step-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="m15 14 5-5-5-5m5 5H9.5a5.5 5.5 0 0 0 0 11H13"
+              />
+            </svg>
+            Redo
+          </Button>
+          <Button
+            className="sort-step"
+            type="button"
+            title="Battle history (H)"
+            aria-keyshortcuts="H"
+            aria-expanded={historyOpen}
+            aria-controls={historyOpen ? historyId : undefined}
+            onClick={() => setHistoryOpen((open) => !open)}
+          >
+            <svg
+              className="sort-step-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M4 6h16M4 12h16M4 18h10"
+              />
+            </svg>
+            History
+            <kbd className="sort-key" aria-hidden="true">
+              H
+            </kbd>
+          </Button>
+        </div>
+        {historyOpen && (
+          <SortHistory
+            id={historyId}
+            steps={history}
+            current={decisions.length}
+            finished={finishedSort}
+            onJump={jumpTo}
+          />
+        )}
       </div>
 
       <FeatureLoadStatus
@@ -580,11 +690,13 @@ const SortSession = ({
       )}
 
       {finishedSort && results && (
-        <Results
-          rows={results}
-          showResults={showResults}
-          onToggleResults={() => setShowResults((prev) => !prev)}
-        />
+        <div className="sort-resultsSlot" ref={resultsRef}>
+          <Results
+            rows={results}
+            showResults={showResults}
+            onToggleResults={() => setShowResults((prev) => !prev)}
+          />
+        </div>
       )}
     </div>
   );

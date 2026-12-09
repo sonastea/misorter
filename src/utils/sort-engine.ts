@@ -1,13 +1,16 @@
 /**
  * The pairwise merge-sort engine behind Sort. Pure and deterministic: the
  * same list size and the same decisions always produce the same state, which
- * is what undo and resume rely on.
+ * is what undo, redo, history and resume all rely on.
  */
 import type { Decision } from "@/utils/sort-progress";
 
 /** Anything with display text; the engine itself only sees positions. */
 export type SortItem = { value: string };
 type RankedItem = SortItem & { id: string };
+
+/** The pair shown and the choice made in one battle. */
+export type HistoryStep = { left: string; right: string; decision: Decision };
 
 export type SortEngine = {
   lstMember: number[][];
@@ -183,6 +186,22 @@ export function viewOf(
   if (!last) return view;
   const { option1, option2 } = readBattle(last, list);
   return { ...view, option1, option2 };
+}
+
+/** The pair shown and the choice made in each battle of a decision log. */
+export function buildHistory(
+  list: readonly SortItem[],
+  decisions: readonly Decision[]
+): HistoryStep[] {
+  const eng = createSortEngine(list.length);
+  const steps: HistoryStep[] = [];
+  for (const decision of decisions) {
+    if (eng.finishFlag !== 0) break;
+    const { option1, option2 } = readBattle(eng, list);
+    steps.push({ left: option1, right: option2, decision });
+    advance(eng, decisionFlags[decision]);
+  }
+  return steps;
 }
 
 export type ResultRow = { id: string; rank: number; value: string };

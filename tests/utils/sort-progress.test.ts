@@ -37,6 +37,7 @@ beforeEach(() => {
 
 const progress = (overrides: Partial<SortProgress> = {}): SortProgress => ({
   decisions: ["left", "both", "none", "right"],
+  redo: [],
   battle: 5,
   percent: 40,
   finished: false,
@@ -60,6 +61,26 @@ test("progress round-trips, keeping both and no opinion apart", () => {
   expect(loadSortProgress(key)).toEqual(progress());
   // One character per decision.
   expect(JSON.parse(storage.getItem(storageKey)!).entries[key].d).toBe("lbnr");
+});
+
+test("redo steps are kept, even when every step was taken back", () => {
+  const key = sortProgressKey(["a", "b", "c"]);
+  saveSortProgress(key, progress({ decisions: ["left"], redo: ["both"] }));
+  expect(loadSortProgress(key)).toMatchObject({
+    decisions: ["left"],
+    redo: ["both"],
+  });
+  saveSortProgress(key, progress({ decisions: [], redo: ["left", "both"] }));
+  expect(loadSortProgress(key)).toMatchObject({
+    decisions: [],
+    redo: ["left", "both"],
+  });
+  // No decisions and nothing to redo is not progress.
+  storage.setItem(
+    storageKey,
+    JSON.stringify({ v: 1, entries: { [key]: { d: "", n: 1, p: 0 } } })
+  );
+  expect(loadSortProgress(key)).toBeNull();
 });
 
 test("only the most recently saved lists are kept", () => {

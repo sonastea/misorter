@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   advance,
+  buildHistory,
   createSortEngine,
   decisionFlags,
   rankResults,
@@ -120,6 +121,29 @@ test("undo then redo returns to the same ranking", () => {
     }
     expect(rankResults(rewound, list)).toEqual(final);
   }
+});
+
+test("history pairs are the battles that were shown", () => {
+  const next = random(5);
+  const size = 12;
+  const list = listOf(size);
+  const live = createSortEngine(size);
+  const decisions: Decision[] = [];
+  const shown: { left: string; right: string }[] = [];
+  while (live.finishFlag === 0) {
+    const { option1, option2 } = readBattle(live, list);
+    shown.push({ left: option1, right: option2 });
+    const decision: Decision = next() < 0.5 ? "left" : "both";
+    decisions.push(decision);
+    advance(live, decisionFlags[decision]);
+  }
+  const history = buildHistory(list, decisions);
+  expect(history.map(({ left, right }) => ({ left, right }))).toEqual(shown);
+  expect(history.map(({ decision }) => decision)).toEqual(decisions);
+  // Extra decisions past the end are ignored.
+  expect(buildHistory(list, [...decisions, "right"])).toHaveLength(
+    decisions.length
+  );
 });
 
 test("a finished view keeps the final pair for the poll", () => {

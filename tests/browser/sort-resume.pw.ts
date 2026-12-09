@@ -146,23 +146,26 @@ test("editing the list sets its progress aside", async ({ page }) => {
   await expect(button(page, "Resume")).toBeVisible();
 });
 
-test("undoing every choice clears the save", async ({ page }) => {
+test("undoing every choice still keeps the steps to redo", async ({ page }) => {
   await openSharedList(page);
   await begin(page);
-  await page.keyboard.press("a");
-  await expect(header(page)).toContainText("Battle #2");
-  const saved = () =>
-    page.evaluate(() => localStorage.getItem("misorter:sort-progress:v1"));
-  expect(await saved()).not.toBeNull();
-  await page.keyboard.press("z");
-  await expect(header(page)).toContainText("Battle #1");
   await button(page, "← Back").click();
   await expect(page.getByRole("dialog")).toContainText(
     "You haven’t made any choices yet."
   );
-  await page.getByRole("button", { name: "Confirm Button" }).click();
-  await expect(button(page, "Start")).toBeVisible();
-  expect(await saved()).toBeNull();
+  await page.getByRole("button", { name: "Cancel Button" }).click();
+
+  await page.keyboard.press("a");
+  await page.keyboard.press("z");
+  await expect(header(page)).toContainText("Battle #1");
+  await backToSetup(page);
+  await expect(
+    page.getByText("In progress: Battle #1 · 0% sorted.")
+  ).toBeVisible();
+  await begin(page, "Resume");
+  await expect(
+    page.getByRole("button", { name: "Redo choice" })
+  ).toHaveAttribute("aria-disabled", "false");
 });
 
 test("Back warns when the browser can't save", async ({ page }) => {

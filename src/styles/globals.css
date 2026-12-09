@@ -2182,8 +2182,9 @@ html[data-theme="dark"] .home-start:hover {
 }
 
 /* Sort styles */
-/* Scopes keyboard shortcuts without adding a layout box. */
-.sort-session {
+/* Scopes keyboard shortcuts (and finds focus in results) without a box. */
+.sort-session,
+.sort-resultsSlot {
   display: contents;
 }
 
@@ -2436,7 +2437,7 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   line-height: 0.875rem;
 }
 
-.sort-undo .sort-key {
+.sort-step .sort-key {
   display: none;
 }
 
@@ -2445,7 +2446,7 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
     display: flex;
   }
 
-  .sort-undo .sort-key {
+  .sort-step .sort-key {
     display: inline-block;
   }
 
@@ -2511,9 +2512,15 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   max-width: 100%;
 }
 
-.sort-undo {
-  grid-area: undo;
-  justify-self: center;
+.sort-steps {
+  grid-area: steps;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem;
+}
+
+.sort-step {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -2531,24 +2538,222 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
     background 0.15s ease-out;
 }
 
-.sort-undo:hover:not([aria-disabled="true"]) {
+.sort-step:hover:not([aria-disabled="true"]) {
   color: var(--color-text-primary);
   background: var(--color-bg-secondary);
 }
 
-.sort-undo[aria-disabled="true"] {
+.sort-step[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.sort-undo-icon {
+.sort-step-icon {
   width: 1.1rem;
   height: 1.1rem;
   flex: none;
 }
 
+.sort-step[aria-expanded="true"] {
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .sort-undo {
+  .sort-step {
+    transition: none;
+  }
+}
+
+/*
+ * Battle history: an open, chess-style move list under the steps. No box of
+ * its own, so the choice cards stay the only cards on screen.
+ */
+.sort-history {
+  grid-area: history;
+  justify-self: center;
+  width: min(30rem, 100%);
+  min-width: 0;
+  text-align: left;
+}
+
+.sort-historySummary,
+.sort-historyEmpty {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* A labelled rule, like "Now": clearly the start of the list, set apart
+   from the Undo / Redo / History buttons above it. */
+.sort-historySummary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.sort-historySummary::before,
+.sort-historySummary::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--color-control-border);
+  opacity: 0.5;
+}
+
+.sort-historyEmpty {
+  padding: 0.75rem 0;
+}
+
+.sort-historyList {
+  position: relative;
+  max-height: 14rem;
+  margin: 0;
+  padding: 0.75rem 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+  /* Rows fade out at the scroll edges instead of hitting a border. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 0.75rem,
+    #000 calc(100% - 0.75rem),
+    transparent
+  );
+}
+
+/* Number | left name | verdict | right name | balancing gutter. The fixed
+   verdict column lines every "vs" up down the list. */
+.sort-historyStep {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) 5.25rem minmax(0, 1fr) 2rem;
+  align-items: center;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0;
+  border: none;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background 0.15s ease-out;
+}
+
+.sort-historyStep:hover {
+  background: var(--color-bg-secondary);
+}
+
+.sort-historyStep:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: -2px;
+}
+
+.sort-historyItem[data-state="redo"] .sort-historyStep {
+  opacity: 0.45;
+}
+
+.sort-historyNum {
+  padding-left: 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+/* Both names hug the verdict, so each battle reads as one pair. */
+.sort-historyItemName {
+  min-width: 0;
+  padding-right: 0.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.sort-historyItemName:last-of-type {
+  padding: 0 0 0 0.5rem;
+  text-align: left;
+}
+
+.sort-historyItemName[data-picked] {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+/* The latest battle: its number takes the accent, nothing else moves. */
+.sort-historyItem[data-latest] .sort-historyNum {
+  color: var(--color-accent-text);
+  font-weight: 600;
+  opacity: 1;
+}
+
+.sort-historyVerdict {
+  justify-self: center;
+  color: var(--color-text-secondary);
+  font-size: 0.6875rem;
+  opacity: 0.8;
+}
+
+.sort-historyVerdict[data-decision="both"],
+.sort-historyVerdict[data-decision="none"] {
+  padding: 0 0.4rem;
+  border: 1px solid
+    color-mix(in srgb, var(--color-text-secondary) 45%, transparent);
+  border-radius: 999px;
+  line-height: 1.125rem;
+  opacity: 1;
+}
+
+.sort-historyNow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  color: var(--color-accent-text);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sort-historyNow::before,
+.sort-historyNow::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid currentColor;
+  opacity: 0.35;
+}
+
+.sort-historyMore {
+  display: flex;
+  justify-content: center;
+  padding: 0.25rem;
+}
+
+.sort-historyMore button {
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--color-accent-text);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.sort-historyMore button:hover {
+  background: var(--color-bg-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-historyStep {
     transition: none;
   }
 }
@@ -2686,12 +2891,13 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
     minmax(0, 3fr) minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr)
     minmax(0, 3fr) minmax(0, 3fr);
   /* Left and right span both middle rows, so they stand at least 7rem. */
-  grid-template-rows: auto minmax(3.5rem, auto) minmax(3.5rem, auto) auto;
+  grid-template-rows: auto minmax(3.5rem, auto) minmax(3.5rem, auto) auto auto;
   grid-template-areas:
     "back back header header utilities utilities"
     "leftField leftField both both rightField rightField"
     "leftField leftField noOpinion noOpinion rightField rightField"
-    ". . undo undo . .";
+    "steps steps steps steps steps steps"
+    "history history history history history history";
 }
 
 .sort-resultsContainer {
@@ -3327,13 +3533,14 @@ html[data-theme="light"] .supportForm-trigger {
   .sort-container {
     grid-gap: 0.5rem;
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-template-rows: auto auto minmax(4.5rem, auto) auto auto;
+    grid-template-rows: auto auto minmax(4.5rem, auto) auto auto auto;
     grid-template-areas:
       "back back header header . ."
       "utilities utilities utilities utilities utilities utilities"
       "leftField leftField leftField rightField rightField rightField"
       "both both both noOpinion noOpinion noOpinion"
-      "undo undo undo undo undo undo";
+      "steps steps steps steps steps steps"
+      "history history history history history history";
   }
 
   .sort-pollForm {

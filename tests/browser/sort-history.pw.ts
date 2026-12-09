@@ -1,0 +1,158 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const source = {
+  label: "source",
+  title: "Original",
+  items: ["Alpha", "Beta", "Gamma", "Delta"].map((value) => ({ value })),
+};
+
+async function startSharedList(page: Page) {
+  await page.route("**/trpc/**", async (route) => {
+    const url = new URL(route.request().url());
+    const names = url.pathname.split("/trpc/")[1].split(",");
+    const results = names.map((name) => ({
+      result: {
+        data: {
+          json:
+            name === "listing.get"
+              ? source
+              : name === "listing.getFeatured"
+                ? []
+                : null,
+        },
+      },
+    }));
+    await route.fulfill({
+      json: url.searchParams.has("batch") ? results : results[0],
+    });
+  });
+  await page.addInitScript(() =>
+    localStorage.setItem("misorter:sort-shortcut-tips-dismissed:v1", "true")
+  );
+  await page.goto("/?list=source");
+  await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
+    "Alpha"
+  );
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(header(page)).toBeFocused();
+}
+
+const header = (page: Page) => page.locator(".sort-gridHeader");
+const panel = (page: Page) =>
+  page.getByRole("region", { name: "Sort history" });
+const historyToggle = (page: Page) =>
+  page.getByRole("button", { name: "History" });
+const redo = (page: Page) => page.getByRole("button", { name: "Redo choice" });
+const step = (page: Page, n: number) =>
+  panel(page).getByRole("button", { name: new RegExp(`^Battle ${n}:`) });
+
+test("history lists each battle with the pick", async ({ page }) => {
+  await startSharedList(page);
+  await page.keyboard.press("d");
+  await page.keyboard.press("w");
+  await expect(header(page)).toContainText("Battle #3");
+
+  await historyToggle(page).click();
+  await expect(historyToggle(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(panel(page)).toContainText("2 battles · 1 tie");
+  await expect(step(page, 1)).toHaveAccessibleName(
+    "Battle 1: Gamma versus Delta. You picked Delta. Go back to this battle."
+  );
+  await expect(step(page, 2)).toHaveAccessibleName(
+    "Battle 2: Alpha versus Beta. You liked both. Go back to this battle."
+  );
+  await expect(step(page, 1).locator("[data-picked]")).toHaveText("Delta");
+  await expect(step(page, 2).locator(".sort-historyVerdict")).toHaveText(
+    "Both"
+  );
+
+  // New choices appear as they're made; H toggles the panel.
+  await page.keyboard.press("s");
+  await expect(step(page, 3)).toContainText("No opinion");
+  await page.keyboard.press("h");
+  await expect(panel(page)).toHaveCount(0);
+  await page.keyboard.press("h");
+  await expect(panel(page)).toBeVisible();
+});
+
+test("going back keeps later battles to redo until a new choice", async ({
+  page,
+}) => {
+  await startSharedList(page);
+  await page.keyboard.press("d");
+  await page.keyboard.press("a");
+  await expect(header(page)).toContainText("Battle #3");
+  const third = await header(page).textContent();
+  await page.keyboard.press("a");
+  await expect(header(page)).toContainText("Battle #4");
+  await expect(redo(page)).toHaveAttribute("aria-disabled", "true");
+
+  await historyToggle(page).click();
+  await step(page, 1).click();
+  await expect(header(page)).toContainText("Battle #1");
+  await expect(header(page)).toContainText("Gamma versus Delta");
+  await expect(panel(page)).toContainText("0 battles · 3 to redo");
+  await expect(step(page, 1)).toHaveAccessibleName(/Redo up to this battle\.$/);
+  await expect(redo(page)).toHaveAttribute("aria-disabled", "false");
+
+  // Redo walks forward; choosing a later row jumps ahead.
+  await page.keyboard.press("Shift+Z");
+  await expect(header(page)).toContainText("Battle #2");
+  await step(page, 3).click();
+  await expect(header(page)).toHaveText(third!);
+  await page.keyboard.press("ControlOrMeta+Shift+Z");
+  await expect(header(page)).toContainText("Battle #4");
+  await expect(redo(page)).toHaveAttribute("aria-disabled", "true");
+
+  // Repeating the same pick keeps the rest of the line.
+  await step(page, 1).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(panel(page)).toContainText("1 battle · 2 to redo");
+
+  // A different pick replaces it.
+  await page.keyboard.press("ArrowRight");
+  await expect(panel(page)).toContainText("2 battles");
+  await expect(panel(page)).not.toContainText("to redo");
+  await expect(redo(page)).toHaveAttribute("aria-disabled", "true");
+});
+
+test("a finished ranking can be reviewed and revisited", async ({ page }) => {
+  await startSharedList(page);
+  for (const key of ["s", "w", "a"]) await page.keyboard.press(key);
+  const table = page.getByRole("table", { name: "Ranking results" });
+  const cells = ["1", "Alpha", "1", "Beta", "2", "Gamma", "2", "Delta"];
+  await expect(table.getByRole("cell")).toHaveText(cells);
+
+  await historyToggle(page).click();
+  await expect(panel(page)).toContainText("3 battles · 2 ties");
+  await expect(panel(page).getByRole("listitem").last()).toHaveText("Finished");
+
+  await step(page, 2).click();
+  await expect(table).toHaveCount(0);
+  await expect(header(page)).toContainText("Battle #2");
+  await expect(step(page, 2)).toBeFocused();
+
+  // Redoing to the end brings the same results back.
+  await redo(page).click();
+  await redo(page).click();
+  await expect(table.getByRole("cell")).toHaveText(cells);
+});
+
+test("redo steps survive a reload", async ({ page }) => {
+  await startSharedList(page);
+  await page.keyboard.press("a");
+  await page.keyboard.press("d");
+  await page.keyboard.press("z");
+  await page.keyboard.press("z");
+  await expect(header(page)).toContainText("Battle #1");
+
+  await page.reload();
+  // Nothing applied, but the redo line is still progress worth offering.
+  await expect(page.getByText("In progress: Battle #1")).toBeVisible();
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(header(page)).toBeFocused();
+  await expect(redo(page)).toHaveAttribute("aria-disabled", "false");
+  await page.keyboard.press("Shift+Z");
+  await page.keyboard.press("Shift+Z");
+  await expect(header(page)).toContainText("Battle #3");
+});
