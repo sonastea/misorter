@@ -370,9 +370,17 @@ const SortSession = ({
   const flash = (decision: Decision) => {
     const button = choiceButtonsRef.current[decision];
     if (!button) return;
-    button.removeAttribute("data-pressed");
-    void button.offsetWidth; // Restart the animation on repeated presses.
-    button.setAttribute("data-pressed", "");
+    if (!button.hasAttribute("data-pressed")) {
+      button.setAttribute("data-pressed", "");
+      return;
+    }
+    // A repeated press restarts the running animations in place, without
+    // forcing a style and layout flush to retrigger them.
+    for (const animation of button.getAnimations({ subtree: true })) {
+      if (!(animation instanceof CSSAnimation)) continue;
+      animation.currentTime = 0;
+      animation.play();
+    }
   };
 
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {

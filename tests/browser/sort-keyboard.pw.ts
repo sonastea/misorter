@@ -279,6 +279,50 @@ test("sorting by keyboard before the tips appear skips them", async ({
   await expect(tips(page)).toHaveCount(0);
 });
 
+test("keyboard choices flash their button and remember the tips once", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const writes: string[] = [];
+    (window as unknown as { writes: string[] }).writes = writes;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      writes.push(key);
+      return setItem.call(this, key, value);
+    };
+  });
+  const header = await startSorting(page, [
+    "One",
+    "Two",
+    "Three",
+    "Four",
+    "Five",
+    "Six",
+  ]);
+  const left = page.locator(".sort-leftField");
+  await page.keyboard.press("a");
+  await expect(left).toHaveAttribute("data-pressed", "");
+  // A quick second press restarts the running press animation.
+  await page.keyboard.press("a");
+  await expect(header).toContainText("Battle #3");
+  expect(
+    await left.evaluate((button) =>
+      button
+        .getAnimations({ subtree: true })
+        .every((animation) => (animation.currentTime as number) < 180)
+    )
+  ).toBe(true);
+  await expect(left).not.toHaveAttribute("data-pressed");
+  await page.keyboard.press("d");
+  await expect(header).toContainText("Battle #4");
+  const writes = await page.evaluate(
+    () => (window as unknown as { writes: string[] }).writes
+  );
+  expect(
+    writes.filter((key) => key === "misorter:sort-shortcut-tips-dismissed:v1")
+  ).toHaveLength(1);
+});
+
 test("touch screens get no key hints or keyboard tips", async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, isMobile: true });
   const page = await context.newPage();

@@ -2777,6 +2777,7 @@ html[data-theme="dark"] .sort-utility-twitch:hover:not(:disabled) {
   box-shadow: var(--md-shadow-dp1);
   overflow: hidden;
   position: relative;
+  isolation: isolate;
   display: grid;
   place-items: center;
 }
@@ -2930,7 +2931,25 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   }
 }
 
-/* A shortcut press mirrors the pointer press on the chosen button. */
+/*
+ * A shortcut press mirrors the pointer press on the chosen button: a brief
+ * scale and a fading tint behind the label, both compositor-only. The tint
+ * sits under the content (the button isolates its stacking context).
+ */
+.sort-leftField::after,
+.sort-rightField::after,
+.sort-both::after,
+.sort-noOpinion::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--color-bg-tertiary);
+  opacity: 0;
+  pointer-events: none;
+}
+
 .sort-leftField[data-pressed],
 .sort-rightField[data-pressed],
 .sort-both[data-pressed],
@@ -2938,10 +2957,22 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   animation: sort-press 180ms ease-out;
 }
 
+.sort-leftField[data-pressed]::after,
+.sort-rightField[data-pressed]::after,
+.sort-both[data-pressed]::after,
+.sort-noOpinion[data-pressed]::after {
+  animation: sort-press-tint 180ms ease-out;
+}
+
 @keyframes sort-press {
   from {
     transform: scale(0.97);
-    background: var(--color-bg-tertiary);
+  }
+}
+
+@keyframes sort-press-tint {
+  from {
+    opacity: 1;
   }
 }
 
@@ -2950,13 +2981,7 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   .sort-rightField[data-pressed],
   .sort-both[data-pressed],
   .sort-noOpinion[data-pressed] {
-    animation-name: sort-press-fade;
-  }
-}
-
-@keyframes sort-press-fade {
-  from {
-    background: var(--color-bg-tertiary);
+    animation: none;
   }
 }
 
