@@ -10,15 +10,45 @@ export default defineConfig({
     manifest: process.env.BUNDLE_ANALYSIS === "1",
     rolldownOptions: {
       output: {
-        // All static dependencies of a deferred feature must already be loaded.
-        // This keeps retrying its entry URL sufficient after a failed native import.
-        manualChunks(id) {
-          if (
-            /\/(?:utils\/(?:feature-loaders|react-keys|sort-engine)\.ts|components\/(?:ConfirmModal|ListTransferStatus)\.tsx|select\/select\.js|hooks\/use-resolve-button-type\.js|@headlessui\/react\/dist\/utils\/bugs\.js|sonner\/dist\/index\.mjs)$/.test(
-              id
-            )
-          )
-            return "feature-loading";
+        // Vendor code gets its own long-lived chunks, so an app edit rehashes
+        // only app chunks (and their importers) while React, the router and
+        // the data layer stay cached (public/_headers marks them immutable).
+        // Higher priority claims a module first.
+        codeSplitting: {
+          groups: [
+            {
+              name: "react",
+              test: /node_modules[\\/](?:react|react-dom|scheduler|use-sync-external-store)[\\/]/,
+              priority: 40,
+            },
+            {
+              // The feature loaders name every feature chunk by its hashed URL
+              // (dynamic imports and the retry URLs), so they change with any
+              // feature. Kept apart in a tiny chunk, that churn doesn't
+              // rehash the shared feature-loading chunk below.
+              name: "feature-loaders",
+              test: /(?:^\0virtual:feature-urls|\/utils\/feature-loaders\.ts)$/,
+              priority: 35,
+            },
+            {
+              name: "router",
+              test: /node_modules[\\/]@tanstack[\\/](?:react-router|router-core|history|store|react-store)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: "query",
+              test: /node_modules[\\/](?:@tanstack[\\/](?:query-core|react-query)|@trpc[\\/][^\\/]+|superjson|copy-anything|is-what)[\\/]/,
+              priority: 20,
+            },
+            {
+              // All static dependencies of a deferred feature must already be
+              // loaded. This keeps retrying its entry URL sufficient after a
+              // failed native import.
+              name: "feature-loading",
+              test: /\/(?:utils\/(?:react-keys|sort-engine)\.ts|components\/(?:ConfirmModal|ListTransferStatus)\.tsx|select\/select\.js|hooks\/use-resolve-button-type\.js|@headlessui\/react\/dist\/utils\/bugs\.js|sonner\/dist\/index\.mjs)$/,
+              priority: 10,
+            },
+          ],
         },
       },
     },
