@@ -55,8 +55,11 @@ function startingPoint(size: number, progressKey: string, resume: boolean) {
   const saved = resume ? loadSortProgress(progressKey) : null;
   const eng = saved && replay(size, saved.decisions);
   if (saved && eng) {
-    // Redo steps must still fit after the applied ones.
-    const redoFits = replay(size, [...saved.decisions, ...saved.redo]);
+    // Redo steps must still fit after the applied ones. Without any, the
+    // replay above already proved the log fits.
+    const redoFits =
+      saved.redo.length === 0 ||
+      replay(size, [...saved.decisions, ...saved.redo]) !== null;
     return {
       eng,
       decisions: saved.decisions,
