@@ -70,7 +70,7 @@ test("the editor pages long lists and keeps focus, edits and actions in reach", 
   await expect(editors).toHaveCount(50);
   await expect(status).toHaveText("1–50 of 120");
   await expect(button(page, "Start")).toBeVisible();
-  await expect(button(page, "Reset")).toBeVisible();
+  await expect(button(page, "Clear list")).toBeVisible();
 
   await pager.getByRole("button", { name: "Next items" }).click();
   await expect(page.getByLabel("Edit item 51", { exact: true })).toHaveValue(

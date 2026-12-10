@@ -224,6 +224,7 @@ const Setup = ({
   // preflight don't validate an unchanged 1,000-item draft twice.
   const lastValidRef = useRef<{ title: string; list: ListItem[] }>(undefined);
   const progressId = useId();
+  const clearedId = useId();
   // Read fresh on mount, so returning from a sort shows its latest save.
   // Hashing is skipped entirely while nothing is saved.
   const savedProgress = useMemo(
@@ -277,9 +278,31 @@ const Setup = ({
     });
   };
 
-  const resetList = () => {
+  // The rows Clear list removed, offered back until something is added.
+  const [cleared, setCleared] = useState<ListItem[]>();
+  const undoable = cleared && list.length === 0 ? cleared : undefined;
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
+  const focusAfterClearRef = useRef<"undo" | "clear" | null>(null);
+  useLayoutEffect(() => {
+    const target = focusAfterClearRef.current;
+    if (!target) return;
+    focusAfterClearRef.current = null;
+    (target === "undo" ? undoRef : clearRef).current?.focus();
+  });
+  const clearList = () => {
     setEditTitle(false);
+    setValidationError(undefined);
+    setCleared(list);
     setList([]);
+    focusAfterClearRef.current = "undo";
+  };
+  const undoClear = () => {
+    if (!undoable) return;
+    // The same rows (and array), so an unchanged shared list keeps its link.
+    setList(undoable);
+    setCleared(undefined);
+    focusAfterClearRef.current = "clear";
   };
 
   const addItemToList = useCallback(
@@ -403,10 +426,28 @@ const Setup = ({
             : `In progress: Battle #${savedProgress.battle} · ${savedProgress.percent}% sorted.`}
         </p>
       )}
+      {undoable && (
+        <div className="home-cleared">
+          <p id={clearedId} role="status">
+            Cleared {undoable.length.toLocaleString()}{" "}
+            {undoable.length === 1 ? "item" : "items"}.
+          </p>
+          <Button
+            ref={undoRef}
+            className="home-listUtility home-undo"
+            aria-describedby={clearedId}
+            onClick={undoClear}
+          >
+            Undo
+          </Button>
+        </div>
+      )}
       <div className="home-listButtons">
-        <button className="home-reset" onClick={resetList}>
-          Reset
-        </button>
+        {list.length > 0 && (
+          <Button ref={clearRef} className="home-reset" onClick={clearList}>
+            Clear list
+          </Button>
+        )}
         {savedProgress && (
           <button
             className="home-reset"

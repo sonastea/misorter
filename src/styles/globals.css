@@ -1786,6 +1786,29 @@ html[data-theme="light"] .home-removeItem {
   outline: 2px solid var(--color-text-primary);
 }
 
+/* Shown after Clear list, until something is added. */
+.home-cleared {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+  margin-top: 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.home-cleared p {
+  margin: 0;
+}
+
+.home-cleared .home-undo {
+  color: var(--color-text-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .home-listButtons {
   display: flex;
   flex-wrap: wrap;
