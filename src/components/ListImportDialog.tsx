@@ -12,7 +12,14 @@ import {
   Select,
   Textarea,
 } from "@headlessui/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import ListPager from "@/components/ListPager";
 import { withContentKeys } from "@/utils/react-keys";
 import {
@@ -189,6 +196,8 @@ export default function ListImportDialog({
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const itemsRef = useRef<HTMLOListElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const previewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const previewHeadingId = useId();
   // After paging, the first new row comes into view; after removing the
   // only row on a page, focus moves to the page before it.
   const afterRenderRef = useRef<"paged" | "removed" | null>(null);
@@ -614,6 +623,23 @@ export default function ListImportDialog({
                   value={source}
                   onChange={(event) => takeText(event.target.value, true)}
                 />
+                {preview && (
+                  <div className="import-zoneBar import-zoneJump">
+                    <Button
+                      className="transfer-link import-jump"
+                      onClick={() => {
+                        previewHeadingRef.current?.scrollIntoView({
+                          block: "start",
+                        });
+                        previewHeadingRef.current?.focus({
+                          preventScroll: true,
+                        });
+                      }}
+                    >
+                      Go to preview
+                    </Button>
+                  </div>
+                )}
                 {!hasSource && (
                   <div className="import-zoneBar">
                     <span className="import-zoneHint" data-keys>
@@ -678,7 +704,7 @@ export default function ListImportDialog({
                             setOption({ header: event.target.checked })
                           }
                         />
-                        <Label>First nonempty record is a header</Label>
+                        <Label>Use first row as column headers</Label>
                       </Field>
                       {!!mapping?.columns?.length && (
                         <div className="import-columns">
@@ -796,9 +822,17 @@ export default function ListImportDialog({
             {preview && (
               <section
                 className="import-review"
-                aria-label="Import preview"
+                aria-labelledby={previewHeadingId}
                 data-stale={!previewCurrent || undefined}
               >
+                <h3
+                  ref={previewHeadingRef}
+                  id={previewHeadingId}
+                  className="import-previewHeading"
+                  tabIndex={-1}
+                >
+                  Preview
+                </h3>
                 {!previewCurrent && (
                   <p className="import-note" role="status">
                     {pending

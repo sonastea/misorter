@@ -267,7 +267,7 @@ test("CSV header and mapping options stay usable on mobile in both themes", asyn
     mimeType: "",
     buffer: Buffer.from("Zulu,first\nAlpha,second"),
   });
-  await page.getByLabel("First nonempty record is a header").uncheck();
+  await page.getByLabel("Use first row as column headers").uncheck();
   await page.getByLabel("Item column", { exact: true }).selectOption("0");
   await expect(listTitle(page)).toHaveValue("Songs");
   await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
@@ -1290,4 +1290,29 @@ test("CSV notes are announced from a status region around the list", async ({
   await expect(notes).toContainText("Unused columns");
   await expect(notes).not.toHaveAttribute("role", "status");
   await expect(notes.locator("xpath=..")).toHaveAttribute("role", "status");
+});
+
+test("on a phone, text being edited leaves room for a labelled preview", async ({
+  page,
+}) => {
+  await sourceRoutes(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Import list", exact: true }).click();
+  const source = page.getByLabel("Paste list");
+  await source.fill(
+    Array.from({ length: 30 }, (_, index) => `Coffee ${index + 1}`).join("\n")
+  );
+  const heading = page.getByRole("heading", { name: "Preview", exact: true });
+  await expect(heading).toBeVisible();
+  await expect(page.getByRole("region", { name: "Preview" })).toBeVisible();
+  expect(
+    await source.evaluate((element) => element.getBoundingClientRect().height)
+  ).toBeLessThanOrEqual(121);
+  await page.getByRole("button", { name: "Go to preview" }).click();
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(
+    page.getByRole("textbox", { name: /^Item 1 / })
+  ).toBeInViewport();
 });
