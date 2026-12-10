@@ -732,7 +732,7 @@ const Results = ({
             </table>
           </div>
           <Suspense fallback={<DownloadAsPngSkeleton />}>
-            <DownloadAsPng />
+            <DownloadAsPng rows={rows} />
           </Suspense>
         </>
       )}

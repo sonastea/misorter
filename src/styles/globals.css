@@ -3481,6 +3481,38 @@ html[data-theme="light"] .sort-export:hover {
   background: var(--color-accent-text);
 }
 
+.sort-export[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.sort-exportStatus {
+  min-height: 1.25rem;
+  margin: -0.75rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* PNG pages are drawn off-screen from the ranking data (results-png.ts). */
+.sort-exportStage {
+  position: fixed;
+  top: 0;
+  left: -200vw;
+  pointer-events: none;
+}
+
+.sort-exportPage {
+  width: 42rem;
+}
+
+.sort-exportPageInfo {
+  padding: 0.4rem 0.75rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .sort-toggleResults {
   color: var(--color-accent-text);
   background: transparent;

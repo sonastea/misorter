@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { advance, createSortEngine } from "../../src/utils/sort-engine";
 
 const values = (count: number) =>
   Array.from({ length: count }, (_, index) => `Item ${index + 1}`);
@@ -26,6 +28,14 @@ async function api(page: Page) {
   await page.addInitScript(() =>
     localStorage.setItem("misorter:sort-shortcut-tips-dismissed:v1", "true")
   );
+}
+
+/** Choosing left every time; a finished sort for `count` items. */
+function finishedDecisions(count: number) {
+  const engine = createSortEngine(count);
+  let decisions = "";
+  while (!advance(engine, -1)) decisions += "l";
+  return decisions + "l";
 }
 
 async function importList(page: Page, items: string[], decisions?: string) {
@@ -100,4 +110,83 @@ test("the editor pages long lists and keeps focus, edits and actions in reach", 
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Newest"
   );
+});
+
+test("long rankings export bounded PNG pages in one ZIP, one job at a time", async ({
+  page,
+}) => {
+  await api(page);
+  await page.goto("/");
+  const items = values(250);
+  await importList(page, items, finishedDecisions(items.length));
+  await button(page, "View results").click();
+
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  const download = page.waitForEvent("download");
+  const png = button(page, "Download as png");
+  // Past the lazy button's skeleton.
+  await page.locator(".sort-exportStatus").waitFor({ state: "attached" });
+  // Progress can be brief; record every status it announces.
+  await page.evaluate(() => {
+    const status = document.querySelector(".sort-exportStatus")!;
+    const seen: string[] = [];
+    (window as unknown as { statuses: string[] }).statuses = seen;
+    new MutationObserver(() => seen.push(status.textContent ?? "")).observe(
+      status,
+      { childList: true, characterData: true, subtree: true }
+    );
+  });
+  // A second press while the first export runs doesn't start another.
+  await png.evaluate((element: HTMLElement) => {
+    element.click();
+    element.click();
+  });
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^misorter-results-.+\.zip$/);
+  await expect(png).not.toHaveAttribute("aria-busy", "true");
+  expect(downloads).toBe(1);
+  const statuses = await page.evaluate(
+    () => (window as unknown as { statuses: string[] }).statuses
+  );
+  expect(statuses).toContain("Preparing image… 0%");
+  expect(statuses[statuses.length - 1]).toBe("");
+
+  const zip = await readFile(await file.path());
+  const end = zip.length - 22;
+  expect(zip.readUInt32LE(end)).toBe(0x06054b50);
+  const count = zip.readUInt16LE(end + 10);
+  expect(count).toBeGreaterThanOrEqual(3);
+  let at = zip.readUInt32LE(end + 16);
+  for (let index = 0; index < count; index++) {
+    const size = zip.readUInt32LE(at + 24);
+    const nameLength = zip.readUInt16LE(at + 28);
+    const offset = zip.readUInt32LE(at + 42);
+    const name = zip.toString("utf8", at + 46, at + 46 + nameLength);
+    expect(name).toMatch(/^misorter-results-page-\d+\.png$/);
+    const data = offset + 30 + zip.readUInt16LE(offset + 26);
+    const image = zip.subarray(data, data + size);
+    expect(image.subarray(1, 4).toString()).toBe("PNG");
+    // Readable width, and well under browser canvas limits in height.
+    expect(image.readUInt32BE(16)).toBeGreaterThan(1000);
+    expect(image.readUInt32BE(20)).toBeLessThanOrEqual(8200);
+    at += 46 + nameLength;
+  }
+});
+
+test("a short ranking still downloads as a single PNG", async ({ page }) => {
+  await api(page);
+  await page.goto("/");
+  const items = values(5);
+  await importList(page, items, finishedDecisions(items.length));
+  await button(page, "View results").click();
+  await expect(
+    page.getByRole("navigation", { name: "Pages of results" })
+  ).toHaveCount(0);
+  const download = page.waitForEvent("download");
+  await button(page, "Download as png").click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^misorter-results-.+\.png$/);
+  const image = await readFile(await file.path());
+  expect(image.subarray(1, 4).toString()).toBe("PNG");
 });
