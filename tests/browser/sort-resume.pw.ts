@@ -130,7 +130,7 @@ test("a finished ranking reopens to its results", async ({ page }) => {
   await expect(page.getByText("You finished ranking this list.")).toBeVisible();
   await button(page, "View results").click();
   await expect(table.getByRole("cell")).toHaveText(cells);
-  await expect(header(page)).toContainText("100% sorted.");
+  await expect(header(page)).toContainText("Ranking complete");
 
   // Undo from a resumed result returns to its last battle.
   await page.keyboard.press("z");
@@ -329,7 +329,7 @@ test("progress saved in the previous single-value format still resumes", async (
   await expect(header(page)).toContainText("Battle #3");
   // The last choice is saved in the new format and survives a reload.
   await page.keyboard.press("w");
-  await expect(header(page)).toContainText("100% sorted.");
+  await expect(header(page)).toContainText("Ranking complete");
   await page.reload();
   await expect(page.getByText("You finished ranking this list.")).toBeVisible();
 });

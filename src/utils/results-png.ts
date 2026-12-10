@@ -10,11 +10,10 @@
  * is enough to recover.
  */
 import { getFontEmbedCSS, toBlob } from "html-to-image";
+import { PNG_PAGE_ROWS } from "@/utils/results-png-rows";
 import type { ResultRow } from "@/utils/sort-engine";
 import { zipStore } from "@/utils/zip";
 
-/** At most this many rows per image. */
-export const PNG_PAGE_ROWS = 100;
 /** CSS pixels, title and footer included; under 8,000 px at a ratio of 2. */
 export const MAX_PAGE_HEIGHT = 4000;
 const PIXEL_RATIO = 2;

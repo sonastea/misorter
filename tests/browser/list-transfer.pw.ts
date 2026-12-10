@@ -936,12 +936,12 @@ test("title edits stay local and fork on start, and dialog focus stays contained
   ).toBeDisabled();
   await page.locator(".sort-leftField").click();
   await expect(
-    page.getByRole("button", { name: "Collapse results" })
+    page.getByRole("table", { name: "Ranking results" })
   ).toBeVisible();
   release();
   await expect(page).toHaveURL(/list=fresh/);
   await expect(
-    page.getByRole("button", { name: "Collapse results" })
+    page.getByRole("table", { name: "Ranking results" })
   ).toBeVisible();
 });
 

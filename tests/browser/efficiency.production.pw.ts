@@ -567,7 +567,7 @@ test("a departed setup ignores its load and returning starts a fresh session wit
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByText("Alpha", { exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Collapse results", exact: true })
+    page.getByRole("table", { name: "Ranking results" })
   ).toBeVisible();
   await page.getByRole("button", { name: "← Back", exact: true }).click();
   await page.getByRole("button", { name: "Back to list", exact: true }).click();
@@ -578,7 +578,7 @@ test("a departed setup ignores its load and returning starts a fresh session wit
   await page.getByRole("button", { name: "Start over", exact: true }).click();
   await expect(page.getByText("Alpha", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Collapse results", exact: true })
+    page.getByRole("table", { name: "Ranking results" })
   ).toHaveCount(0);
   expect(sortDownloads).toBe(1);
   expect(writes).toHaveLength(1);

@@ -317,7 +317,6 @@ const SortSession = ({
   const { option1, option2 } = view;
   const [goBack, setGoBack] = useState(false);
   const [backMessage, setBackMessage] = useState("");
-  const [showResults, setShowResults] = useState(view.finished);
   const [results, setResults] = useState<ResultRow[] | null>(() =>
     start.eng.finishFlag === 1 ? rankResults(start.eng, ogList) : null
   );
@@ -459,9 +458,11 @@ const SortSession = ({
     }
     setView(viewOf(eng, ogList, [...decisions, decision]));
     if (finished) {
-      setShowResults(true);
-      // Rank once; later renders (share, export, toggle) reuse the rows.
+      // Rank once; later renders (share, export) reuse the rows.
       setResults(rankResults(eng, ogList));
+      // The choice cards go away with the battle; "Ranking complete" takes
+      // focus and is announced.
+      headerRef.current?.focus();
     }
   };
 
@@ -480,14 +481,12 @@ const SortSession = ({
     setRedo(all.slice(step));
     setView(viewOf(eng, ogList, applied));
     if (eng.finishFlag === 1) {
-      setShowResults(true);
       setResults(rankResults(eng, ogList));
     } else if (finishedSort) {
       // The results unmount; don't strand focus that was inside them.
       if (document.activeElement?.closest(".sort-resultsContainer")) {
         headerRef.current?.focus();
       }
-      setShowResults(false);
       setResults(null);
     }
   };
@@ -644,6 +643,7 @@ const SortSession = ({
         className="sort-container"
         ref={containerRef}
         data-shortcuts={shortcutsOn ? undefined : "off"}
+        data-finished={finishedSort || undefined}
       >
         {goBack && (
           <ConfirmModal
@@ -682,11 +682,21 @@ const SortSession = ({
           tabIndex={-1}
           aria-live="polite"
         >
-          Battle #{view.num}
-          <br />
-          {view.percent}% sorted.
-          {!finishedSort && (
-            <span className="sr-only">{`${option1} versus ${option2}`}</span>
+          {finishedSort ? (
+            <>
+              <strong className="sort-headerTitle">Ranking complete</strong>
+              <br />
+              {decisions.length === 1
+                ? "1 battle"
+                : `${decisions.length.toLocaleString()} battles`}
+            </>
+          ) : (
+            <>
+              Battle #{view.num}
+              <br />
+              {view.percent}% sorted.
+              <span className="sr-only">{`${option1} versus ${option2}`}</span>
+            </>
           )}
         </div>
         <div className="sort-utilities" role="group" aria-label="List actions">
@@ -738,53 +748,56 @@ const SortSession = ({
             </span>
           </p>
         )}
-        {choiceButtons.map(({ decision, className, arrow, letter }) => (
-          <Button
-            key={decision}
-            ref={(button: HTMLButtonElement | null) => {
-              choiceButtonsRef.current[decision] = button;
-            }}
-            type="button"
-            className={className}
-            disabled={finishedSort}
-            data-clamped={
-              (decision === "left" || decision === "right") && clamped[decision]
-                ? ""
-                : undefined
-            }
-            data-sort-keys
-            aria-describedby={
-              decision === "both" || decision === "none" ? tieNoteId : undefined
-            }
-            aria-keyshortcuts={
-              shortcutsOn ? `Arrow${arrow} ${letter}` : undefined
-            }
-            onClick={() => choose(decision)}
-            onAnimationEnd={(event) =>
-              event.currentTarget.removeAttribute("data-pressed")
-            }
-          >
-            <span
-              ref={(label: HTMLElement | null) => {
-                labelsRef.current[decision] = label;
+        {!finishedSort &&
+          choiceButtons.map(({ decision, className, arrow, letter }) => (
+            <Button
+              key={decision}
+              ref={(button: HTMLButtonElement | null) => {
+                choiceButtonsRef.current[decision] = button;
               }}
-              className="sort-choiceLabel"
-              id={
-                decision === "left"
-                  ? "leftField"
-                  : decision === "right"
-                    ? "rightField"
-                    : undefined
+              type="button"
+              className={className}
+              data-clamped={
+                (decision === "left" || decision === "right") &&
+                clamped[decision]
+                  ? ""
+                  : undefined
+              }
+              data-sort-keys
+              aria-describedby={
+                decision === "both" || decision === "none"
+                  ? tieNoteId
+                  : undefined
+              }
+              aria-keyshortcuts={
+                shortcutsOn ? `Arrow${arrow} ${letter}` : undefined
+              }
+              onClick={() => choose(decision)}
+              onAnimationEnd={(event) =>
+                event.currentTarget.removeAttribute("data-pressed")
               }
             >
-              {choiceLabels[decision]}
-            </span>
-            <span className="sort-keys" aria-hidden="true">
-              <kbd className="sort-key">{arrowGlyphs[arrow]}</kbd>
-              <kbd className="sort-key">{letter}</kbd>
-            </span>
-          </Button>
-        ))}
+              <span
+                ref={(label: HTMLElement | null) => {
+                  labelsRef.current[decision] = label;
+                }}
+                className="sort-choiceLabel"
+                id={
+                  decision === "left"
+                    ? "leftField"
+                    : decision === "right"
+                      ? "rightField"
+                      : undefined
+                }
+              >
+                {choiceLabels[decision]}
+              </span>
+              <span className="sort-keys" aria-hidden="true">
+                <kbd className="sort-key">{arrowGlyphs[arrow]}</kbd>
+                <kbd className="sort-key">{letter}</kbd>
+              </span>
+            </Button>
+          ))}
         <div
           className="sort-steps"
           role="group"
@@ -945,81 +958,53 @@ const SortSession = ({
         />
       )}
 
-      {finishedSort && results && (
-        <Results
-          title={title}
-          rows={results}
-          showResults={showResults}
-          onToggleResults={() => setShowResults((prev) => !prev)}
-        />
-      )}
+      {finishedSort && results && <Results title={title} rows={results} />}
     </div>
   );
 };
 
-const Results = ({
-  title,
-  rows,
-  showResults,
-  onToggleResults,
-}: {
-  title: string;
-  rows: ResultRow[];
-  showResults: boolean;
-  onToggleResults: () => void;
-}) => {
-  // Kept while collapsed, so reopening returns to the same page, and an
-  // export running while collapsed is still the only one.
+const Results = ({ title, rows }: { title: string; rows: ResultRow[] }) => {
   const [page, setPage] = useState(0);
   const pngExport = useResultsPngExport(rows, title);
   const start = page * RESULTS_PAGE;
+  const ties = useMemo(
+    () =>
+      rows.some((row, index) => index > 0 && rows[index - 1].rank === row.rank),
+    [rows]
+  );
   return (
-    <div className="sort-resultsContainer">
-      <button
-        className="sort-toggleResults"
-        data-sort-keys
-        type="button"
-        autoFocus
-        aria-expanded={showResults}
-        aria-controls="ResultsContainer"
-        onClick={onToggleResults}
-      >
-        {showResults ? "Collapse results" : "Show results"}
-      </button>
-      {showResults && (
-        <>
-          <div id="ResultsContainer" className="sort-resultsContainer">
-            <table className="sort-resultsTable">
-              <caption className="sr-only">Ranking results</caption>
-              <thead className="sort-resultsHeaderContainer">
-                <tr>
-                  <th className="sort-resultsHeader">rank</th>
-                  <th className="sort-resultsHeader">options</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows
-                  .slice(start, start + RESULTS_PAGE)
-                  .map(({ id, rank, value }) => (
-                    <tr key={id} className="sort-itemRow">
-                      <td className="sort-leftItemRow">{rank}</td>
-                      <td className="sort-rightItemRow">{value}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-            <ListPager
-              label="results"
-              page={page}
-              pageSize={RESULTS_PAGE}
-              count={rows.length}
-              onPage={setPage}
-            />
-          </div>
-          <DownloadAsPng job={pngExport} />
-        </>
+    <section className="sort-resultsContainer" aria-label="Ranking">
+      <DownloadAsPng job={pngExport} count={rows.length} />
+      {ties && (
+        <p className="sort-resultsNote">Items with the same number tied.</p>
       )}
-    </div>
+      <table className="sort-resultsTable">
+        <caption className="sr-only">Ranking results</caption>
+        <thead className="sort-resultsHeaderContainer">
+          <tr>
+            <th className="sort-resultsHeader">rank</th>
+            <th className="sort-resultsHeader">options</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows
+            .slice(start, start + RESULTS_PAGE)
+            .map(({ id, rank, value }) => (
+              <tr key={id} className="sort-itemRow">
+                <td className="sort-leftItemRow">{rank}</td>
+                <td className="sort-rightItemRow">{value}</td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+      <ListPager
+        label="results"
+        page={page}
+        pageSize={RESULTS_PAGE}
+        count={rows.length}
+        onPage={setPage}
+      />
+    </section>
   );
 };
 

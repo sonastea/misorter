@@ -112,9 +112,7 @@ test("the editor pages long lists and keeps focus, edits and actions in reach", 
   );
 });
 
-test("results page through the full ranking and keep the page when reopened", async ({
-  page,
-}) => {
+test("results page through the full ranking", async ({ page }) => {
   await api(page);
   await page.goto("/");
   const items = values(250);
@@ -127,13 +125,10 @@ test("results page through the full ranking and keep the page when reopened", as
   await expect(pager.getByRole("status")).toHaveText("1–100 of 250");
   await pager.getByRole("button", { name: "Next results" }).click();
   await expect(table.getByRole("row").nth(1)).toHaveText("101Item 101");
-
-  // Collapsing and reopening keeps the page.
-  await button(page, "Collapse results").click();
-  await expect(table).toHaveCount(0);
-  await button(page, "Show results").click();
-  await expect(pager.getByRole("status")).toHaveText("101–200 of 250");
-  await expect(table.getByRole("row").nth(1)).toHaveText("101Item 101");
+  // A long ranking says up front that it saves a ZIP.
+  await expect(button(page, "Download ranking")).toHaveAccessibleDescription(
+    "Saves a ZIP file of PNG images, up to 100 items each."
+  );
 });
 
 test("long rankings export bounded PNG pages in one ZIP, one job at a time", async ({
@@ -148,7 +143,7 @@ test("long rankings export bounded PNG pages in one ZIP, one job at a time", asy
   let downloads = 0;
   page.on("download", () => downloads++);
   const download = page.waitForEvent("download");
-  const png = button(page, "Download as png");
+  const png = button(page, "Download ranking");
   await page.locator(".sort-exportStatus").waitFor({ state: "attached" });
   // Progress can be brief; record every status it announces.
   await page.evaluate(() => {
@@ -207,7 +202,7 @@ test("a short ranking still downloads as a single PNG", async ({ page }) => {
     page.getByRole("navigation", { name: "Pages of results" })
   ).toHaveCount(0);
   const download = page.waitForEvent("download");
-  await button(page, "Download as png").click();
+  await button(page, "Download ranking").click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/^misorter-results-.+\.png$/);
   const image = await readFile(await file.path());

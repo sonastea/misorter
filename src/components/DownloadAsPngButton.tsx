@@ -1,8 +1,9 @@
 import { Button } from "@headlessui/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import resultsPngUrl from "virtual:feature-urls/ResultsPng";
 import { toast } from "@/utils/notify";
 import { retryable } from "@/utils/retry-import";
+import { PNG_PAGE_ROWS } from "@/utils/results-png-rows";
 import type { ResultRow } from "@/utils/sort-engine";
 
 // Its own URL module: the shared one changes with every feature chunk.
@@ -91,29 +92,40 @@ export function useResultsPngExport(
 }
 
 /**
- * Downloads the ranking as PNG. The renderer loads on intent (hover, focus
- * or press), so the results never wait on it, and a failed load (offline)
- * stays inside this control, ready to retry.
+ * Downloads the ranking as PNG, saying first whether that is one image or
+ * a ZIP of several. The renderer loads on intent (hover, focus or press),
+ * so the results never wait on it, and a failed load (offline) stays
+ * inside this control, ready to retry.
  */
 const DownloadAsPngButton = ({
   job: { status, start },
+  count,
 }: {
   job: ResultsPngExport;
+  /** Items in the ranking. */
+  count: number;
 }) => {
+  const noteId = useId();
   const busy = status.kind === "busy";
   return (
-    <>
+    <div className="sort-exportBar">
       <Button
         className="sort-export"
         type="button"
         aria-disabled={busy}
         aria-busy={busy}
+        aria-describedby={noteId}
         onPointerEnter={preload}
         onFocus={preload}
         onClick={start}
       >
-        Download as png
+        Download ranking
       </Button>
+      <p className="sort-exportNote" id={noteId}>
+        {count > PNG_PAGE_ROWS
+          ? `Saves a ZIP file of PNG images, up to ${PNG_PAGE_ROWS} items each.`
+          : "Saves a PNG image."}
+      </p>
       <p
         className="sort-exportStatus"
         role="status"
@@ -122,7 +134,7 @@ const DownloadAsPngButton = ({
         {status.kind === "busy" && `Preparing image… ${status.progress}%`}
         {status.kind === "error" && status.message}
       </p>
-    </>
+    </div>
   );
 };
 

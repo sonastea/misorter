@@ -93,9 +93,7 @@ for (const finishFirst of [false, true]) {
     await expect(page.locator(".sort-gridHeader")).toContainText("Battle #2");
     if (finishFirst) {
       for (let battle = 0; battle < 8; battle++) {
-        if (
-          await page.getByRole("button", { name: "Collapse results" }).count()
-        )
+        if (await page.getByRole("table", { name: "Ranking results" }).count())
           break;
         await page.locator(".sort-leftField").click();
       }
@@ -287,7 +285,7 @@ for (const replacement of ["edit", "import", "navigation"]) {
   });
 }
 
-test("ties have dense ranks and results survive collapse and reopen", async ({
+test("ties have dense ranks, and the finished ranking leads with its download", async ({
   page,
 }) => {
   await sharingApi(page);
@@ -307,23 +305,24 @@ test("ties have dense ranks and results survive collapse and reopen", async ({
   await expect(header).toContainText("Alpha versus Gamma");
   await page.getByRole("button", { name: "Alpha", exact: true }).click();
 
-  const toggle = page.getByRole("button", { name: "Collapse results" });
-  const show = page.getByRole("button", { name: "Show results" });
   const table = page.getByRole("table", { name: "Ranking results" });
-  const png = page.getByRole("button", { name: "Download as png" });
+  const png = page.getByRole("button", { name: "Download ranking" });
   const cells = ["1", "Alpha", "1", "Beta", "2", "Gamma", "2", "Delta"];
 
-  await expect(toggle).toBeFocused();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(header).toBeFocused();
+  await expect(header).toContainText("Ranking complete");
   await expect(table.getByRole("cell")).toHaveText(cells);
-
-  await toggle.click();
-  await expect(show).toBeFocused();
-  await expect(show).toHaveAttribute("aria-expanded", "false");
-  await expect(table).toHaveCount(0);
-  await expect(png).toHaveCount(0);
-
-  await show.click();
-  await expect(table.getByRole("cell")).toHaveText(cells);
+  await expect(
+    page.getByText("Items with the same number tied.")
+  ).toBeVisible();
+  // No battle is left, so its cards are gone.
+  await expect(tie).toHaveCount(0);
+  // Download comes before the table and says what it saves.
+  await expect(png).toHaveAccessibleDescription("Saves a PNG image.");
+  const [download, first] = await Promise.all([
+    png.boundingBox(),
+    table.boundingBox(),
+  ]);
+  expect(download!.y).toBeLessThan(first!.y);
   await expect(png).toBeEnabled();
 });

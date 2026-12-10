@@ -64,16 +64,17 @@ test("arrow keys and WASD rank the list without a pointer", async ({
   await expect(header).toContainText("Alpha versus Gamma");
   await page.keyboard.press("a");
 
-  const toggle = page.getByRole("button", { name: "Collapse results" });
-  await expect(toggle).toBeFocused();
+  // The finished ranking leads, announced from the header.
+  await expect(header).toBeFocused();
+  await expect(header).toContainText("Ranking complete");
   await expect(
     page.getByRole("table", { name: "Ranking results" }).getByRole("cell")
   ).toHaveText(cells);
 
   // Choices are finished; choice keys no longer do anything.
   await page.keyboard.press("ArrowRight");
-  await expect(toggle).toBeFocused();
-  await expect(header).toContainText("100% sorted.");
+  await expect(header).toBeFocused();
+  await expect(header).toContainText("Ranking complete");
 });
 
 test("right-side keys pick the right item", async ({ page }) => {
@@ -117,10 +118,11 @@ test("undo steps back through choices, including from the results", async ({
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowRight");
-  const toggle = page.getByRole("button", { name: "Collapse results" });
-  await expect(toggle).toBeFocused();
+  const table = page.getByRole("table", { name: "Ranking results" });
+  await expect(header).toBeFocused();
+  await expect(table).toBeVisible();
   await page.keyboard.press("z");
-  await expect(toggle).toHaveCount(0);
+  await expect(table).toHaveCount(0);
   await expect(header).toBeFocused();
   await expect(header).toContainText("Battle #3");
   await expect(header).toContainText("Alpha versus Gamma");
@@ -535,7 +537,9 @@ test("long items keep the cards short, and their full text is a button away", as
 
   await page.locator(".sort-gridHeader").focus();
   await page.keyboard.press("a");
-  await expect(page.locator(".sort-gridHeader")).toContainText("100% sorted");
+  await expect(page.locator(".sort-gridHeader")).toContainText(
+    "Ranking complete"
+  );
 });
 
 test("short items show no full-text button", async ({ page }) => {

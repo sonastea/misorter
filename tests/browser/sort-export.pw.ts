@@ -51,7 +51,7 @@ test("losing the connection before the last choice keeps the results, and export
   await expect(table.getByRole("row")).toHaveCount(5);
   await expect(page.getByText("Something went wrong")).toHaveCount(0);
 
-  const png = page.getByRole("button", { name: "Download as png" });
+  const png = page.getByRole("button", { name: "Download ranking" });
   await png.click();
   await expect(page.locator(".sort-exportStatus")).toHaveText(
     "Couldn’t load the image export. Check your connection and try again."
@@ -76,7 +76,8 @@ test("the image renderer loads only once export is in reach", async ({
 }) => {
   const requested: string[] = [];
   page.on("request", (request) => {
-    if (/results-png|html-to-image/.test(request.url()))
+    // The renderer itself; its small shared constants load with the button.
+    if (/results-png\.ts|html-to-image/.test(request.url()))
       requested.push(request.url());
   });
   await startSorting(page);
@@ -86,8 +87,8 @@ test("the image renderer loads only once export is in reach", async ({
   ).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(requested).toEqual([]);
-  const loaded = page.waitForRequest(/results-png/);
-  await page.getByRole("button", { name: "Download as png" }).hover();
+  const loaded = page.waitForRequest(/results-png\.ts/);
+  await page.getByRole("button", { name: "Download ranking" }).hover();
   await loaded;
 });
 
@@ -199,7 +200,7 @@ test("an item taller than a page continues on the next instead of shrinking", as
   await finishedResults(page, ["Short", tall, "Last"]);
   const drawn = await watchExportPages(page);
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download as png" }).click();
+  await page.getByRole("button", { name: "Download ranking" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/\.zip$/);
   const sizes = await zipImageSizes((await file.path())!);
@@ -224,7 +225,7 @@ for (const width of [390, 1280]) {
     await finishedResults(page, values);
     const drawn = await watchExportPages(page);
     const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download as png" }).click();
+    await page.getByRole("button", { name: "Download ranking" }).click();
     const sizes = await zipImageSizes((await (await download).path())!);
     expect(sizes).toHaveLength(2);
     for (const [imageWidth] of sizes) expect(imageWidth).toBe(1344);
@@ -238,34 +239,30 @@ for (const width of [390, 1280]) {
   });
 }
 
-test("collapsing the results doesn't let a second export start", async ({
+test("taking back the final choice cancels a running export", async ({
   page,
 }) => {
   const values = Array.from({ length: 300 }, (_, i) => `Item ${i + 1}`);
   await finishedResults(page, values);
   let downloads = 0;
   page.on("download", () => downloads++);
-  const download = page.waitForEvent("download");
-  const png = page.getByRole("button", { name: "Download as png" });
-  // Hold the export's font fetch, so the job is still running when the
-  // results are reopened.
+  // Hold the export's font fetch, so the job is still running at the undo.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
   await page.route("**/fonts/**", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await held;
     await route.continue();
   });
+  const png = page.getByRole("button", { name: "Download ranking" });
   await png.click();
-  await page.getByRole("button", { name: "Collapse results" }).click();
-  await page.getByRole("button", { name: "Show results" }).click();
-  // Still the same job: busy, and a press doesn't start another.
   await expect(png).toHaveAttribute("aria-busy", "true");
-  // Pressed only while that job is still running.
-  expect(
-    await png.evaluate((button: HTMLElement) => {
-      const busy = button.getAttribute("aria-busy");
-      if (busy === "true") button.click();
-      return busy;
-    })
-  ).toBe("true");
+  await page.getByRole("button", { name: "Undo last choice" }).click();
+  await expect(png).toHaveCount(0);
+  release();
+  await page.getByRole("button", { name: "Redo choice" }).click();
+  // The cancelled job downloads nothing; a new one downloads once.
+  const download = page.waitForEvent("download");
+  await png.click();
   await download;
   await expect(png).not.toHaveAttribute("aria-busy", "true");
   await page.waitForLoadState("networkidle");
