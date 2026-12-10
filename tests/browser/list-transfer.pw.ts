@@ -1168,3 +1168,32 @@ test("dropping a file reads it, and clearing returns to an empty paste box", asy
   await expect(listTitle(page)).toHaveCount(0);
   await expect(applyButton(page)).toBeDisabled();
 });
+
+test("a preview replaced by a newer source can't be edited or imported until it updates", async ({
+  page,
+}) => {
+  await sourceRoutes(page);
+  await page.goto("/");
+  await preview(page, "Old", ["Old 1", "Old 2"]);
+  const first = page.getByRole("textbox", { name: /^Item 1 / });
+  await expect(first).toHaveValue("Old 1");
+  await expect(applyButton(page)).toBeEnabled();
+
+  // A new source waits for a typing pause; the old preview is now stale.
+  await page
+    .getByLabel("Paste list")
+    .fill(native("New", ["New 1", "New 2", "New 3"]));
+  await expect(first).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Remove item 1", exact: true })
+  ).toBeDisabled();
+  await expect(listTitle(page)).toBeDisabled();
+  await expect(applyButton(page)).toBeDisabled();
+  await expect(page.getByText("Updating the preview…")).toBeVisible();
+
+  await expect(first).toHaveValue("New 1");
+  await expect(first).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Import 3 items" })
+  ).toBeEnabled();
+});

@@ -177,6 +177,12 @@ export default function ListImportDialog({
   }>();
   const [keepLocal, setKeepLocal] = useState(false);
   const revisionRef = useRef(0);
+  // Each source or option change is a new version; the preview belongs to
+  // the version that produced it, and is editable and importable only while
+  // that is still the current one.
+  const sourceVersionRef = useRef(0);
+  const [sourceVersion, setSourceVersion] = useState(0);
+  const [previewVersion, setPreviewVersion] = useState(0);
   const timerRef = useRef<number>(undefined);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
@@ -198,6 +204,7 @@ export default function ListImportDialog({
 
   const parse = async (
     request: number,
+    version: number,
     from: Source,
     parseOptions: ParseOptions
   ) => {
@@ -255,6 +262,7 @@ export default function ListImportDialog({
         }
       );
       setPreview(result.draft);
+      setPreviewVersion(version);
       setParsed(validation && { draft: result.draft, validation });
       setRecords(result.records || items.map((_, index) => index));
       setPage(0);
@@ -285,6 +293,8 @@ export default function ListImportDialog({
     invalidate();
     setReaderFailed(false);
     const request = revisionRef.current;
+    const version = ++sourceVersionRef.current;
+    setSourceVersion(version);
     if (!from || ("text" in from && from.text === "")) {
       setPreview(undefined);
       setStale(false);
@@ -295,7 +305,7 @@ export default function ListImportDialog({
     }
     setPending(true);
     timerRef.current = window.setTimeout(
-      () => void parse(request, from, next),
+      () => void parse(request, version, from, next),
       delay
     );
   };
@@ -377,8 +387,11 @@ export default function ListImportDialog({
         ) && !(mode === "replace" && issue.path?.[0] === "title")
     ) || []),
   ];
+  // Not yet replaced by (or failed to be replaced by) a newer source.
+  const previewCurrent =
+    !!preview && previewVersion === sourceVersion && !pending && !stale;
   const canApply =
-    !!preview && !!combined?.success && !structuralIssues.length && !pending;
+    previewCurrent && !!combined?.success && !structuralIssues.length;
   const previewItems = preview?.items;
   // Decisions refer to item positions: any item edit or append drops them.
   const progressFits =
@@ -758,16 +771,20 @@ export default function ListImportDialog({
               <section
                 className="import-review"
                 aria-label="Import preview"
-                data-stale={stale || undefined}
+                data-stale={!previewCurrent || undefined}
               >
-                {stale && (
+                {!previewCurrent && (
                   <p className="import-note" role="status">
-                    Showing the last list that could be read. Fix the source
-                    above to import.
+                    {pending
+                      ? "Updating the preview…"
+                      : "Showing the last list that could be read. Fix the source above to import."}
                   </p>
                 )}
                 {mode === "replace" ? (
-                  <Field className="import-titleField">
+                  <Field
+                    className="import-titleField"
+                    disabled={!previewCurrent}
+                  >
                     <Label>List title</Label>
                     <Input
                       className="import-title"
@@ -864,6 +881,7 @@ export default function ListImportDialog({
                           as="li"
                           key={records[index]}
                           className="import-item"
+                          disabled={!previewCurrent}
                           data-invalid={rowIssues.length > 0 || undefined}
                         >
                           <span className="import-itemNum" aria-hidden="true">
@@ -895,6 +913,7 @@ export default function ListImportDialog({
                           <Button
                             className="import-iconButton import-itemRemove"
                             aria-label={`Remove item ${index + 1}`}
+                            disabled={!previewCurrent}
                             onClick={() => removeRow(index)}
                           >
                             {icons.close}
