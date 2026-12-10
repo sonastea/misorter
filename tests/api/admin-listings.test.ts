@@ -163,3 +163,43 @@ test("featured lists missing from KV load items per list in insertion order", as
   ]);
   expect(featured[0].label).toBe("alpha"); // most visited first
 });
+
+const childCounts = () =>
+  sqlite
+    .query(
+      `SELECT
+        (SELECT count(*) FROM Item WHERE listingLabel = ?1) AS items,
+        (SELECT count(*) FROM Visit WHERE listingLabel = ?1) AS visits`
+    )
+    .all("alpha")[0];
+
+test("deleting a list deletes its items and visits in the same batch", async () => {
+  expect(childCounts()).toEqual({ items: 3, visits: 2 });
+  await expect(caller().delete({ label: "alpha" })).resolves.toMatchObject({
+    success: true,
+  });
+  expect(batches).toEqual([3]); // items, visits and the list together
+  expect(childCounts()).toEqual({ items: 0, visits: 0 });
+  // Other lists keep theirs.
+  const charlie = await caller().getAllPaginated({ query: "charlie" });
+  expect(charlie.listings[0].items).toEqual([
+    expect.objectContaining({ value: "c1" }),
+  ]);
+});
+
+test("bulk deletes remove children of every deleted list and clear orphans", async () => {
+  // Rows orphaned by a delete that predates the cascade.
+  sqlite
+    .query("INSERT INTO Item (value, listingLabel) VALUES ('x', 'gone')")
+    .run();
+  const result = await caller().deleteMany({
+    labels: ["alpha", "charlie", "gone"],
+  });
+  expect(result).toEqual({ success: true, deletedCount: 2, notFoundCount: 1 });
+  const left = sqlite
+    .query(
+      "SELECT listingLabel, count(*) AS n FROM Item GROUP BY listingLabel UNION ALL SELECT 'visits:' || listingLabel, count(*) FROM Visit GROUP BY listingLabel"
+    )
+    .all();
+  expect(left).toEqual([{ listingLabel: "delta", n: 2 }]);
+});

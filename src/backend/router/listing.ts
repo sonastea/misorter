@@ -222,6 +222,31 @@ const invalidateListCaches = async (labels: string[], context: string) => {
   await drop();
 };
 
+/**
+ * Deletes lists with their items and visits in one batch (one implicit
+ * transaction), so a failure leaves nothing half-deleted. The schema has no
+ * foreign keys (adding them means rebuilding Item and Visit), so children are
+ * removed explicitly, through Item_listingLabel_idx and
+ * Visit_listingLabel_idx. Children are matched on the requested labels, which
+ * also clears rows orphaned before this existed. Items are only inserted in
+ * the batch that creates their list, and visits only while their list exists
+ * (see updateListingVisited), so no child can be written after this runs.
+ */
+const deleteListings = async (
+  db: DbClient,
+  labels: string[]
+): Promise<{ label: string }[]> => {
+  const [, , deleted] = await db.batch([
+    db.delete(items).where(inArray(items.listingLabel, labels)),
+    db.delete(visits).where(inArray(visits.listingLabel, labels)),
+    db
+      .delete(listings)
+      .where(inArray(listings.label, labels))
+      .returning({ label: listings.label }),
+  ]);
+  return deleted;
+};
+
 const findList = (db: DbClient, label: string) =>
   db.query.listings.findFirst({
     where: { label },
@@ -605,10 +630,7 @@ export const listingRouter = router({
     .mutation(async ({ input, ctx }) => {
       const db = getDb();
 
-      const [deleted] = await db
-        .delete(listings)
-        .where(eq(listings.label, input.label))
-        .returning({ label: listings.label });
+      const [deleted] = await deleteListings(db, [input.label]);
 
       ctx.waitUntil(invalidateListCaches([input.label], "listing delete"));
 
@@ -645,10 +667,7 @@ export const listingRouter = router({
     .mutation(async ({ input, ctx }) => {
       const db = getDb();
 
-      const existingListings = await db
-        .delete(listings)
-        .where(inArray(listings.label, input.labels))
-        .returning({ label: listings.label });
+      const existingListings = await deleteListings(db, input.labels);
 
       const existingLabels = new Set(existingListings.map((l) => l.label));
       const notFoundLabels = input.labels.filter((l) => !existingLabels.has(l));

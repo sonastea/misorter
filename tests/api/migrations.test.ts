@@ -76,3 +76,36 @@ test("the listing counters migration backfills existing data", () => {
       .get()
   ).toEqual({ itemCount: 0, visitCount: 0 });
 });
+
+test("the orphan cleanup migration drops only rows whose list is gone", () => {
+  const cleanup = migrations.findIndex((f) =>
+    f.endsWith("_drop_orphan_rows.sql")
+  );
+  expect(cleanup).toBeGreaterThan(0);
+
+  const db = new Database(":memory:");
+  for (const file of migrations.slice(0, cleanup)) apply(db, file);
+  db.query("INSERT INTO Listing (label, title) VALUES ('kept', 'Kept')").run();
+  for (const label of ["kept", "gone", "kept", "gone"]) {
+    db.query("INSERT INTO Item (value, listingLabel) VALUES (?, ?)").run(
+      label,
+      label
+    );
+    db.query("INSERT INTO Visit (listingLabel) VALUES (?)").run(label);
+  }
+
+  for (const file of migrations.slice(cleanup)) apply(db, file);
+
+  expect(
+    db
+      .query(
+        "SELECT 'item' AS kind, listingLabel FROM Item UNION ALL SELECT 'visit', listingLabel FROM Visit"
+      )
+      .all()
+  ).toEqual([
+    { kind: "item", listingLabel: "kept" },
+    { kind: "item", listingLabel: "kept" },
+    { kind: "visit", listingLabel: "kept" },
+    { kind: "visit", listingLabel: "kept" },
+  ]);
+});
