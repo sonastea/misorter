@@ -22,13 +22,14 @@
 ### CSS Consistency
 
 - In `src/styles/globals.css`, keep dark-theme overrides and responsive `@media` rules near their related base styles, and avoid splitting them into distant duplicate sections when possible.
+- Styles used only by a deferred feature live in that feature's stylesheet, imported by its entry component so they load with it: `src/styles/sort.css` (`Sort.tsx`: sorting, results, history, PNG export, Twitch poll), `src/styles/import.css` (`ListImportDialog.tsx`) and `src/styles/admin.css` (admin views). Rules shared with the editor, other dialogs or the homepage (for example `.transfer-*`, `.home-*`, `.listPager` and the `.sort-key` chip) stay in `globals.css`. The same locality rules apply in each file.
 
 ## Project Structure
 
 - `src/client/`: frontend entrypoint and router bootstrap.
 - `src/routes/`: TanStack Router file-based routes.
 - `src/components/`: reusable UI components.
-- `src/styles/globals.css`: global tokens, light/dark theme variables, and shared component classes.
+- `src/styles/globals.css`: global tokens, light/dark theme variables, and shared component classes; `sort.css`, `import.css` and `admin.css` hold feature-only styles.
 - `src/backend/`: tRPC context and routers.
 - `src/server/`: worker-side server handlers.
 - `src/utils/`: shared utilities.
@@ -44,7 +45,7 @@
 - Follow the existing theme variables from `src/styles/globals.css`.
 - Prefer existing color tokens (for example `--color-text-primary`, `--color-bg-secondary`, `--color-text-once`) over hard-coded colors.
 - Build light/dark-compatible UI by using existing variables and adding dark overrides when necessary.
-- Avoid inline styles for new route screens and components; add prefixed classes in `src/styles/globals.css`.
+- Avoid inline styles for new route screens and components; add prefixed classes in `src/styles/globals.css`, or in the feature stylesheet when only that feature uses them.
 
 ## Component Rules
 

@@ -1,0 +1,1224 @@
+/*
+ * Sorting styles, loaded with the Sort feature (src/components/Sort.tsx),
+ * including its toolbar, history, keyboard tips, results, PNG export and
+ * Twitch poll. Shared editor and dialog rules stay in globals.css; the
+ * .sort-key chip is shared with the import dialog and stays there too.
+ * Dark-theme and responsive rules stay next to their base rules.
+ */
+
+.sort-tipsCallout button:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 3px;
+}
+
+.sort-tipsCallout {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 16px;
+  width: min(288px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--color-bg-quaternary, var(--color-text-secondary));
+  border-radius: 12px;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  transform-origin: 21px -8px;
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sort-tipsCallout[data-closed] {
+  opacity: 0;
+  transform: scale(0.015, 0.015);
+}
+
+.sort-tipsCallout[data-enter]:not([data-closed]) {
+  animation: featuredLists-power-off 320ms cubic-bezier(0.65, 0, 0.35, 1)
+    reverse both;
+}
+
+.sort-tipsCallout[data-leave] {
+  pointer-events: none;
+  /* Keep a real transition so Headless UI waits before unmounting the panel. */
+  transition: opacity 280ms cubic-bezier(0.7, 0, 1, 0.3);
+}
+
+.sort-tipsCallout[data-leave][data-closed] {
+  animation: featuredLists-power-off 280ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+
+.sort-tipsCallout::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 16px;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border-top: inherit;
+  border-left: inherit;
+  transform: rotate(45deg);
+}
+
+.sort-tipsCallout h2 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.sort-tipsCallout p {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.sort-tipsCallout button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 44px;
+  padding: 0.625rem 12px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  cursor: pointer;
+}
+
+.sort-tipsCallout .home-start,
+.sort-tipsCallout .home-reset,
+html[data-theme="dark"] .sort-tipsCallout .home-start,
+html[data-theme="dark"] .sort-tipsCallout .home-reset {
+  background: transparent;
+  border-color: transparent;
+}
+
+.sort-tipsCallout .home-reset {
+  font-weight: 400;
+}
+
+.sort-tipsCallout .home-start:hover {
+  background: var(--color-text-once-light-hover);
+}
+
+.sort-tipsCallout .home-reset:hover,
+html[data-theme="dark"] .sort-tipsCallout .home-start:hover,
+html[data-theme="dark"] .sort-tipsCallout .home-reset:hover {
+  background: var(--color-bg-tertiary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-tipsCallout[data-closed],
+  .sort-tipsCallout[data-enter]:not([data-closed]),
+  .sort-tipsCallout[data-leave][data-closed] {
+    animation: none;
+    transform: none;
+    transition: none;
+  }
+
+  .sort-tipsCallout,
+  .sort-tipsCallout button {
+    transition: none;
+  }
+}
+
+.sort-utility {
+  border: none;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    color 0.15s ease-out,
+    background 0.15s ease-out;
+}
+
+.sort-utility:hover:not(:disabled) {
+  color: var(--color-text-once-light);
+  background: var(--color-bg-secondary);
+}
+
+html[data-theme="dark"] .sort-utility:hover:not(:disabled) {
+  color: var(--color-text-once-dark);
+}
+
+.sort-utility:active:not(:disabled) {
+  background: var(--color-bg-tertiary);
+}
+
+.sort-utility:focus-visible,
+.sort-container > button:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
+}
+
+.sort-utility:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-utility {
+    transition: none;
+  }
+}
+
+/* Sort styles */
+/* Scopes keyboard shortcuts without adding a layout box. */
+.sort-session {
+  display: contents;
+}
+
+.sort-back {
+  color: #2253a3;
+  border: transparent;
+  background: transparent;
+  cursor: pointer;
+  grid-area: back;
+  font-weight: 600;
+  font-size: 1rem;
+  transition: font-size 0.1s;
+}
+
+.sort-back:hover {
+  color: #3864ac;
+  font-weight: 700;
+  transition: color 0.1s;
+}
+
+.sort-utilities {
+  grid-area: utilities;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.sort-utility {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+}
+
+.sort-utility-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+.sort-utility-placeholder {
+  pointer-events: none;
+}
+
+.sort-utility-twitch {
+  color: #9146ff;
+}
+
+.sort-utility-twitch[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.sort-utility-twitch:hover:not(:disabled) {
+  color: #7438cc;
+}
+
+html[data-theme="dark"] .sort-utility-twitch:hover:not(:disabled) {
+  color: #b98cff;
+}
+
+.sort-pollPanel {
+  width: min(24rem, calc(100vw - 1.5rem));
+  z-index: 40;
+}
+
+.sort-pollForm {
+  display: grid;
+  gap: 0.75rem;
+  border: 1px solid var(--color-bg-secondary);
+  background: var(--color-bg-secondary);
+  border-radius: 0.25rem;
+  max-width: 24rem;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 1rem;
+  box-shadow:
+    rgba(0, 0, 0, 0.12) 0px 1px 3px,
+    rgba(0, 0, 0, 0.24) 0px 1px 2px;
+}
+
+.sort-pollInput {
+  font-size: 0.75rem;
+  outline: transparent;
+  border: 1px solid var(--color-control-border);
+  border-radius: 0.15rem;
+  background: var(--color-bg-primary);
+  padding: 0.15rem;
+}
+
+.sort-pollInput:focus {
+  outline: 2px solid var(--color-accent-text);
+}
+
+.sort-pollInput:disabled {
+  cursor: not-allowed;
+}
+
+.sort-pollLabels {
+  font-size: 0.85rem;
+  color: var(--color-text-primary);
+  display: grid;
+  gap: 2px;
+  text-align: left;
+}
+
+.sort-pollCancel {
+  color: var(--color-text-primary);
+  background: transparent;
+  border-color: transparent;
+  border-style: solid;
+  border-width: 1px;
+  display: inline-block;
+  border-radius: 0.25rem;
+  cursor: pointer;
+  font-weight: bold;
+  user-select: none;
+  vertical-align: bottom;
+  position: relative;
+  overflow: hidden;
+  transition:
+    background 0.15s ease-in,
+    color 0.3s;
+}
+
+.sort-pollCancel:hover {
+  color: hsl(0, 0%, 0%);
+  background: hsl(0, 0%, 88%);
+}
+
+.sort-pollConfirm {
+  color: var(--color-accent-text);
+  border-color: transparent;
+  background: transparent;
+  display: inline-block;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 0.25rem;
+  cursor: pointer;
+  font-weight: bold;
+  user-select: none;
+  vertical-align: bottom;
+  position: relative;
+  overflow: hidden;
+  transition:
+    color 0.15s ease-in,
+    background 0.15s ease-in;
+}
+
+.sort-pollConfirm:hover {
+  color: white;
+  background: var(--color-accent-text);
+}
+
+.sort-leftField,
+.sort-rightField,
+.sort-both,
+.sort-noOpinion {
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
+  cursor: pointer;
+  border: 1px solid hsl(0, 0%, 29%);
+  border-radius: 0.75rem;
+  padding: 1rem 0.75rem;
+  font-size: 1.25rem;
+  box-shadow: var(--md-shadow-dp1);
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+}
+
+.sort-both,
+.sort-noOpinion {
+  padding: 0.625rem 0.75rem;
+  font-size: 1rem;
+}
+
+.sort-leftField:hover:enabled,
+.sort-rightField:hover:enabled,
+.sort-both:hover:enabled,
+.sort-noOpinion:hover:enabled {
+  background: var(--color-bg-secondary);
+}
+
+html[data-theme="light"] .sort-leftField,
+html[data-theme="light"] .sort-rightField,
+html[data-theme="light"] .sort-both,
+html[data-theme="light"] .sort-noOpinion {
+  border-color: var(--color-control-border);
+  box-shadow: var(--shadow-card);
+}
+
+html[data-theme="light"] .sort-leftField:hover:enabled,
+html[data-theme="light"] .sort-rightField:hover:enabled,
+html[data-theme="light"] .sort-both:hover:enabled,
+html[data-theme="light"] .sort-noOpinion:hover:enabled {
+  background: #fff5f9;
+  border-color: var(--color-focus-ring);
+  box-shadow: var(--shadow-lift);
+}
+
+.sort-container > button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* On the cards: a faint chip tucked into the bottom-right corner. */
+.sort-keys {
+  position: absolute;
+  right: 0.3rem;
+  bottom: 0.25rem;
+  display: none;
+  gap: 0.1rem;
+  opacity: 0.75;
+  pointer-events: none;
+  transition: opacity 0.15s ease-out;
+}
+
+/*
+ * Card corners and step buttons share one small, quiet chip style. Resting
+ * at 0.75 opacity keeps the letter above 4.5:1 in both themes.
+ */
+.sort-keys .sort-key,
+.sort-step .sort-key {
+  min-width: 0.95rem;
+  padding: 0 0.175rem;
+  border-width: 1px;
+  border-color: color-mix(
+    in srgb,
+    var(--color-text-secondary) 60%,
+    transparent
+  );
+  border-radius: 0.2rem;
+  font-size: 0.625rem;
+  line-height: 0.875rem;
+}
+
+/*
+ * Dim at rest so the label leads; full strength on hover or focus. Only
+ * opacity changes (never display), so the buttons don't shift width, and a
+ * disabled step keeps its chip under the button's own dimming.
+ */
+.sort-step .sort-key {
+  display: none;
+  margin-inline-start: 0.1rem;
+  opacity: 0.75;
+  transition: opacity 0.15s ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sort-keys {
+    display: flex;
+  }
+
+  .sort-step .sort-key {
+    display: inline-block;
+  }
+
+  .sort-step:hover:not([aria-disabled="true"]) .sort-key,
+  .sort-step:focus-visible .sort-key {
+    opacity: 1;
+  }
+
+  /* Keep the bottom edge clear so wrapped text never meets the chip. */
+  .sort-leftField,
+  .sort-rightField {
+    padding-block: 1.375rem;
+  }
+
+  .sort-both,
+  .sort-noOpinion {
+    padding-block: 1.125rem;
+  }
+
+  @media (min-width: 601px) {
+    .sort-both .sort-keys,
+    .sort-noOpinion .sort-keys {
+      flex-direction: column;
+    }
+  }
+
+  .sort-container > button:hover .sort-keys,
+  .sort-container > button:focus-visible .sort-keys {
+    opacity: 1;
+  }
+
+  .sort-container > button:disabled .sort-keys {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-keys,
+  .sort-step .sort-key {
+    transition: none;
+  }
+}
+
+/*
+ * A shortcut press mirrors the pointer press on the chosen button: a brief
+ * scale and a fading tint behind the label, both compositor-only. The tint
+ * sits under the content (the button isolates its stacking context).
+ */
+.sort-leftField::after,
+.sort-rightField::after,
+.sort-both::after,
+.sort-noOpinion::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--color-bg-tertiary);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sort-leftField[data-pressed],
+.sort-rightField[data-pressed],
+.sort-both[data-pressed],
+.sort-noOpinion[data-pressed] {
+  animation: sort-press 180ms ease-out;
+}
+
+.sort-leftField[data-pressed]::after,
+.sort-rightField[data-pressed]::after,
+.sort-both[data-pressed]::after,
+.sort-noOpinion[data-pressed]::after {
+  animation: sort-press-tint 180ms ease-out;
+}
+
+@keyframes sort-press {
+  from {
+    transform: scale(0.97);
+  }
+}
+
+@keyframes sort-press-tint {
+  from {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-leftField[data-pressed],
+  .sort-rightField[data-pressed],
+  .sort-both[data-pressed],
+  .sort-noOpinion[data-pressed] {
+    animation: none;
+  }
+}
+
+.sort-choiceLabel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sort-steps {
+  grid-area: steps;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem;
+}
+
+.sort-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  border: none;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.9rem;
+  /* Wrap whole buttons, never a chip under its label. */
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.15s ease-out,
+    background 0.15s ease-out;
+}
+
+.sort-step:hover:not([aria-disabled="true"]) {
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+}
+
+.sort-step[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sort-step-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+}
+
+.sort-step[aria-expanded="true"] {
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-step {
+    transition: none;
+  }
+}
+
+/*
+ * Battle history: an open, chess-style move list under the steps. No box of
+ * its own, so the choice cards stay the only cards on screen.
+ */
+.sort-history {
+  grid-area: history;
+  justify-self: center;
+  width: min(30rem, 100%);
+  min-width: 0;
+  text-align: left;
+}
+
+.sort-historySummary,
+.sort-historyEmpty {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* A labelled rule, like "Now": clearly the start of the list, set apart
+   from the Undo / Redo / History buttons above it. */
+.sort-historySummary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.sort-historySummary::before,
+.sort-historySummary::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--color-control-border);
+  opacity: 0.5;
+}
+
+.sort-historyEmpty {
+  padding: 0.75rem 0;
+}
+
+.sort-historyList {
+  position: relative;
+  max-height: 14rem;
+  margin: 0;
+  padding: 0.75rem 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+  /* Rows fade out at the scroll edges instead of hitting a border. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 0.75rem,
+    #000 calc(100% - 0.75rem),
+    transparent
+  );
+}
+
+/* Number | left name | verdict | right name | balancing gutter. The fixed
+   verdict column lines every "vs" up down the list. */
+.sort-historyStep {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) 5.25rem minmax(0, 1fr) 2rem;
+  align-items: center;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0;
+  border: none;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background 0.15s ease-out;
+}
+
+.sort-historyStep:hover {
+  background: var(--color-bg-secondary);
+}
+
+.sort-historyStep:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: -2px;
+}
+
+.sort-historyItem[data-state="redo"] .sort-historyStep {
+  opacity: 0.45;
+}
+
+.sort-historyNum {
+  padding-left: 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+/* Both names hug the verdict, so each battle reads as one pair. */
+.sort-historyItemName {
+  min-width: 0;
+  padding-right: 0.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.sort-historyItemName:last-of-type {
+  padding: 0 0 0 0.5rem;
+  text-align: left;
+}
+
+.sort-historyItemName[data-picked] {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+/* The latest battle: its number takes the accent, nothing else moves. */
+.sort-historyItem[data-latest] .sort-historyNum {
+  color: var(--color-accent-text);
+  font-weight: 600;
+  opacity: 1;
+}
+
+.sort-historyVerdict {
+  justify-self: center;
+  color: var(--color-text-secondary);
+  font-size: 0.6875rem;
+  opacity: 0.8;
+}
+
+.sort-historyVerdict[data-decision="both"],
+.sort-historyVerdict[data-decision="none"] {
+  padding: 0 0.4rem;
+  border: 1px solid
+    color-mix(in srgb, var(--color-text-secondary) 45%, transparent);
+  border-radius: 999px;
+  line-height: 1.125rem;
+  opacity: 1;
+}
+
+.sort-historyNow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  color: var(--color-accent-text);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sort-historyNow::before,
+.sort-historyNow::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid currentColor;
+  opacity: 0.35;
+}
+
+.sort-historyMore {
+  display: flex;
+  justify-content: center;
+  padding: 0.25rem;
+}
+
+.sort-historyMore button {
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--color-accent-text);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.sort-historyMore button:hover {
+  background: var(--color-bg-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-historyStep {
+    transition: none;
+  }
+}
+
+/* Keyboard shortcuts: a utility button with a callout, like Trending's. */
+.sort-shortcuts {
+  position: relative;
+  z-index: 40; /* Over the cards, below modal backdrops (50). */
+  display: inline-flex;
+}
+
+/* Position only; the look and motion are shared with .featuredLists-callout. */
+.sort-tipsCallout {
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  text-align: left;
+  transform-origin: calc(100% - 22px) -8px;
+}
+
+.sort-tipsCallout::before {
+  right: 17px;
+  left: auto;
+}
+
+.sort-tipsList {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0.625rem 0 0;
+}
+
+.sort-tipsItem {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.sort-tipsKeys {
+  display: flex;
+  gap: 0.25rem;
+  min-width: 2.75rem;
+}
+
+.sort-tipsItem dd {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.sort-tipsActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.sort-tipsCallout .sort-tipsActions p {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+@media not ((hover: hover) and (pointer: fine)) {
+  .sort-shortcuts {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .sort-utilities {
+    position: relative;
+  }
+
+  .sort-shortcuts {
+    position: static;
+  }
+
+  .sort-tipsCallout {
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+    transform-origin: 50% -8px;
+  }
+
+  .sort-tipsCallout::before {
+    display: none;
+  }
+}
+
+.sort-gridHeader {
+  color: var(--color-text-primary);
+  grid-area: header;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+  padding: 1.1rem 1.33rem;
+}
+
+.sort-leftField,
+.sort-rightField,
+.sort-rightItemRow {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sort-leftField {
+  grid-area: leftField;
+}
+
+.sort-rightField {
+  grid-area: rightField;
+}
+
+.sort-both,
+.sort-noOpinion {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.sort-both {
+  grid-area: both;
+}
+
+.sort-noOpinion {
+  grid-area: noOpinion;
+}
+
+.sort-container {
+  width: min(42.5rem, calc(100% - 1rem));
+  margin: 0.5rem;
+  text-align: center;
+  display: grid;
+  grid-gap: 0.25rem;
+  grid-template-columns:
+    minmax(0, 3fr) minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr)
+    minmax(0, 3fr) minmax(0, 3fr);
+  /* Left and right span both middle rows, so they stand at least 7rem. */
+  grid-template-rows: auto minmax(3.5rem, auto) minmax(3.5rem, auto) auto auto;
+  grid-template-areas:
+    "back back header header utilities utilities"
+    "leftField leftField both both rightField rightField"
+    "leftField leftField noOpinion noOpinion rightField rightField"
+    "steps steps steps steps steps steps"
+    "history history history history history history";
+}
+
+.sort-resultsContainer {
+  width: 100%;
+  max-width: 48rem;
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+  text-align: center;
+  padding: 1.5rem;
+  border: none;
+}
+
+.sort-resultsContainer .sort-resultsContainer {
+  padding: 0;
+}
+
+.sort-resultsContainer > button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.sort-resultsTable {
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
+  min-width: 0;
+  width: 100%;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+  max-width: 45rem;
+  font-size: 1.1rem;
+  line-height: 1.4;
+  border: 1px solid hsl(0, 0%, 29%);
+  border-collapse: collapse;
+  border-spacing: 0;
+  text-align: center;
+}
+
+.sort-resultsHeaderContainer {
+  background: var(--color-bg-once-dark-faded-hover);
+}
+
+.sort-resultsHeader {
+  color: var(--color-text-primary);
+  text-align: center;
+}
+
+.sort-itemRow,
+.sort-leftItemRow {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sort-resultsHeader:first-child {
+  width: 4.5rem;
+}
+
+.sort-rightItemRow {
+  padding: 5px 0.75rem;
+  text-align: start;
+}
+
+.sort-resultsTable th,
+.sort-resultsTable td {
+  border-right: 1px solid hsl(0, 0%, 29%);
+  border-bottom: 1px solid hsl(0, 0%, 29%);
+}
+
+html[data-theme="light"] .sort-resultsTable {
+  border-color: var(--color-control-border);
+  box-shadow: var(--shadow-card);
+}
+
+html[data-theme="light"] .sort-resultsTable th,
+html[data-theme="light"] .sort-resultsTable td {
+  border-color: var(--color-hairline);
+}
+
+html[data-theme="light"] .sort-resultsHeaderContainer {
+  background: #ffe4ef;
+}
+
+html[data-theme="light"] .sort-export {
+  color: var(--color-text-primary);
+  background: var(--color-once);
+  border-color: var(--color-once);
+}
+
+html[data-theme="light"] .sort-export:hover {
+  color: var(--color-text-primary);
+  background: var(--color-once-hover);
+}
+
+.sort-resultsTable th:last-child,
+.sort-resultsTable td:last-child {
+  border-right: transparent;
+}
+
+.sort-resultsTable tr:last-child td {
+  border-bottom: transparent;
+}
+
+.sort-export {
+  color: var(--color-accent-text);
+  border-color: var(--color-accent-text);
+  background: transparent;
+  display: inline-block;
+  border-style: solid;
+  border-radius: 0.55rem;
+  cursor: pointer;
+  font-size: 1.4rem;
+  font-weight: bold;
+  user-select: none;
+  vertical-align: bottom;
+  position: relative;
+  overflow: hidden;
+  padding: 0.55rem;
+  transition:
+    color 0.15s ease-in,
+    background 0.15s ease-in;
+}
+
+.sort-export:hover {
+  color: white;
+  background: var(--color-accent-text);
+}
+
+.sort-export[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.sort-exportStatus {
+  min-height: 1.25rem;
+  margin: -0.75rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* PNG pages are drawn off-screen from the ranking data (results-png.ts). */
+.sort-exportStage {
+  position: fixed;
+  top: 0;
+  left: -200vw;
+  pointer-events: none;
+}
+
+.sort-exportPage {
+  width: 42rem;
+}
+
+.sort-exportPageInfo {
+  padding: 0.4rem 0.75rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sort-toggleResults {
+  color: var(--color-accent-text);
+  background: transparent;
+  border-color: var(--color-accent-text);
+  border-radius: 0.375rem;
+  border-style: solid;
+  border-width: 1px;
+  padding-left: 0.375em;
+  padding-right: 0.375em;
+}
+
+.sort-toggleResults:hover {
+  background: var(--color-bg-secondary);
+  cursor: pointer;
+}
+
+.sort-toggleResults:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
+}
+
+html[data-theme="dark"] .sort-leftField,
+html[data-theme="dark"] .sort-rightField,
+html[data-theme="dark"] .sort-both,
+html[data-theme="dark"] .sort-noOpinion {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-control-border);
+}
+
+html[data-theme="dark"] .sort-back {
+  color: #80b7ff;
+  transition: color 0.15s ease-in-out;
+}
+
+html[data-theme="dark"] .sort-back:hover {
+  color: #56a0ff;
+}
+
+html[data-theme="dark"] .sort-pollForm {
+  border: transparent;
+  box-shadow: var(--md-shadow-dp2);
+}
+
+html[data-theme="dark"] .sort-pollInput {
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+}
+
+html[data-theme="dark"] .sort-pollInput:disabled {
+  color: #bbbbbb;
+}
+
+html[data-theme="dark"] .sort-pollCancel {
+  color: var(--color-text-primary);
+}
+
+html[data-theme="dark"] .sort-pollCancel:hover {
+  background: var(--color-bg-tertiary);
+}
+
+html[data-theme="dark"] .sort-pollConfirm {
+  color: var(--color-text-once);
+}
+
+html[data-theme="dark"] .sort-pollConfirm:hover {
+  color: #1d1d1d;
+  background: var(--color-text-once);
+}
+
+html[data-theme="dark"] .sort-leftField:hover:enabled,
+html[data-theme="dark"] .sort-rightField:hover:enabled,
+html[data-theme="dark"] .sort-both:hover:enabled,
+html[data-theme="dark"] .sort-noOpinion:hover:enabled {
+  background: var(--color-bg-tertiary);
+}
+
+html[data-theme="dark"] .sort-export {
+  color: var(--color-bg-secondary);
+  border-color: var(--color-bg-once-dark-hover);
+  background: var(--color-bg-once-dark-faded-hover);
+  transition:
+    border-color 0.15s ease-in,
+    background 0.15s ease-in;
+}
+
+html[data-theme="dark"] .sort-export:hover {
+  background: var(--color-bg-once-dark-hover);
+}
+
+html[data-theme="dark"] .sort-toggleResults {
+  color: var(--color-bg-once-dark-faded-hover);
+  border-color: var(--color-bg-once-dark-faded-hover);
+}
+
+html[data-theme="dark"] .sort-resultsHeader {
+  color: var(--color-bg-primary);
+}
+
+html[data-theme="dark"] .sort-resultsTable {
+  background: var(--color-bg-secondary);
+  border-color: var(--color-bg-tertiary);
+}
+
+html[data-theme="dark"] .sort-resultsTable th,
+html[data-theme="dark"] .sort-resultsTable td {
+  border-right: 1px solid var(--color-bg-tertiary);
+  border-bottom: 1px solid var(--color-bg-tertiary);
+}
+
+@media (max-width: 600px) {
+  .sort-container {
+    grid-gap: 0.5rem;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-rows: auto auto minmax(4.5rem, auto) auto auto auto;
+    grid-template-areas:
+      "back back header header . ."
+      "utilities utilities utilities utilities utilities utilities"
+      "leftField leftField leftField rightField rightField rightField"
+      "both both both noOpinion noOpinion noOpinion"
+      "steps steps steps steps steps steps"
+      "history history history history history history";
+  }
+
+  .sort-pollForm {
+    gap: 0.5rem;
+  }
+
+  .sort-gridHeader {
+    font-size: 0.75rem;
+    padding: 0.5rem 0;
+  }
+
+  .sort-leftField,
+  .sort-rightField,
+  .sort-both,
+  .sort-noOpinion {
+    padding: 0.5rem;
+    font-size: 1rem;
+  }
+
+  .sort-resultsTable {
+    max-width: 98vw;
+  }
+}
+
+@media (pointer: coarse) {
+  .sort-pollInput {
+    font-size: max(1rem, 16px);
+  }
+}

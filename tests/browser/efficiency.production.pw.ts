@@ -324,11 +324,15 @@ test("failed sorting and export chunks retry without losing the running session"
   await page.route("https://id.twitch.tv/**", (route) =>
     route.fulfill({ status: 401, json: { status: 401 } })
   );
-  let sortAttempts = 0;
   let exportAttempts = 0;
-  await page.route(`**/${feature.sort}*`, (route) =>
-    ++sortAttempts === 1 ? route.abort("failed") : route.continue()
-  );
+  // Vite modulepreloads a feature chunk alongside its stylesheet, so the
+  // first attempt can request the chunk twice; fail all of them.
+  let sortOffline = true;
+  const sortRequests: string[] = [];
+  await page.route(`**/${feature.sort}*`, (route) => {
+    sortRequests.push(route.request().url());
+    return sortOffline ? route.abort("failed") : route.continue();
+  });
   await page.route(`**/${feature.export}*`, (route) =>
     ++exportAttempts === 1 ? route.abort("failed") : route.continue()
   );
@@ -341,6 +345,8 @@ test("failed sorting and export chunks retry without losing the running session"
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Zulu"
   );
+  sortOffline = false;
+  const firstAttempt = sortRequests.length;
   await page.getByRole("button", { name: "Retry sorting" }).click();
   const progress = await page.locator(".sort-gridHeader").innerText();
   await page
@@ -355,8 +361,42 @@ test("failed sorting and export chunks retry without losing the running session"
   await expect(page.locator(".sort-gridHeader")).toHaveText(progress, {
     useInnerText: true,
   });
-  expect(sortAttempts).toBe(2);
+  expect(sortRequests.slice(firstAttempt)).toEqual([
+    expect.stringContaining("?retry=1"),
+  ]);
   expect(exportAttempts).toBe(2);
+});
+
+test("a feature stylesheet that failed to load is fetched again before the feature mounts", async ({
+  page,
+}) => {
+  await api(page);
+  await page.route("https://id.twitch.tv/**", (route) =>
+    route.fulfill({ status: 401, json: { status: 401 } })
+  );
+  const [sortCss] = manifest["src/components/Sort.tsx"].css ?? [];
+  expect(sortCss).toMatch(/\.css$/);
+  // Sorting styles are not part of the homepage.
+  expect(manifest["index.html"].css ?? []).not.toContain(sortCss);
+  const cssRequests: string[] = [];
+  await page.route(`**/${sortCss}*`, (route) => {
+    cssRequests.push(route.request().url());
+    return cssRequests.length === 1 ? route.abort("failed") : route.continue();
+  });
+  await page.goto("/?list=source");
+  await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
+    "Zulu"
+  );
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not load sorting");
+  await page.getByRole("button", { name: "Retry sorting" }).click();
+  const container = page.locator(".sort-container");
+  await expect(container).toBeVisible();
+  expect(
+    await container.evaluate((element) => getComputedStyle(element).display)
+  ).toBe("grid");
+  expect(cssRequests).toHaveLength(2);
+  expect(cssRequests[1]).toContain("?retry=1");
 });
 
 async function startSort(page: Page, values: string[]) {

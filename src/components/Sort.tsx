@@ -45,6 +45,7 @@ import {
   type ResultRow,
   viewOf,
 } from "@/utils/sort-engine";
+import "@/styles/sort.css";
 
 const DownloadAsPng = lazy(() => import("../components/DownloadAsPngButton"));
 

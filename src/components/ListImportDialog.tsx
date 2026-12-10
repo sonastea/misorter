@@ -35,6 +35,7 @@ import {
   utf8ByteLength,
   validateDraft,
 } from "@/utils/list-transfer/schema";
+import "@/styles/import.css";
 
 const describe = (progress: SortProgress) =>
   progress.finished
