@@ -380,3 +380,22 @@ test("two tabs sorting the same list ask before either overwrites the other", as
   expect(await saved()).toBe("rll");
   await expect(header(page)).toContainText("Battle #4");
 });
+
+test("the list screen offers Resume as soon as another tab saves progress", async ({
+  page,
+  context,
+}) => {
+  await openSharedList(page);
+  await expect(button(page, "Start ranking")).toBeVisible();
+  const other = await context.newPage();
+  await openSharedList(other);
+  await begin(other);
+  await other.keyboard.press("d");
+  await expect(header(other)).toContainText("Battle #2");
+
+  // No reload: the first tab hears the save and updates its prompt.
+  await expect(button(page, "Resume")).toHaveAccessibleDescription(
+    /In progress: Battle #2/
+  );
+  await expect(button(page, "Start ranking")).toHaveCount(0);
+});

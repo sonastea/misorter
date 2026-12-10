@@ -2,6 +2,7 @@ import {
   KeyboardEvent,
   memo,
   useCallback,
+  useEffect,
   useId,
   type RefObject,
   useLayoutEffect,
@@ -23,6 +24,7 @@ import {
   loadSortProgress,
   saveSortProgress,
   sortProgressKey,
+  subscribeSortProgress,
 } from "@/utils/sort-progress";
 import { toast } from "@/utils/notify";
 
@@ -249,14 +251,21 @@ const Setup = ({
   const progressId = useId();
   const clearedId = useId();
   const startNoteId = useId();
+  // Bumped when another tab saves or clears progress, so the Resume prompt
+  // never offers a save that has since moved on.
+  const [progressRevision, setProgressRevision] = useState(0);
+  useEffect(
+    () => subscribeSortProgress(() => setProgressRevision((r) => r + 1)),
+    []
+  );
   // Read fresh on mount, so returning from a sort shows its latest save.
   // Hashing is skipped entirely while nothing is saved.
   const savedProgress = useMemo(
     () =>
-      list.length >= 2 && hasSortProgress()
+      progressRevision >= 0 && list.length >= 2 && hasSortProgress()
         ? loadSortProgress(sortProgressKey(list.map(({ value }) => value)))
         : null,
-    [list]
+    [list, progressRevision]
   );
   // Start makes a share link, except for an unchanged shared list, which
   // already has one.
