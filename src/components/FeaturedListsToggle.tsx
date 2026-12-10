@@ -1,6 +1,51 @@
 import { Button } from "@headlessui/react";
-import { type RefObject } from "react";
-import { rememberTrendingTipDismissal } from "@/components/TrendingTip";
+import { type RefObject, useState } from "react";
+import {
+  rememberTrendingTipDismissal,
+  trendingTipWasDismissed,
+} from "@/components/TrendingTip";
+
+const invitesKey = "misorter:trending-invites:v1";
+/** Arrivals that flicker the flame before trending lists are ever opened. */
+const MAX_INVITES = 3;
+let invitedThisVisit: boolean | undefined;
+
+/**
+ * Whether the flame should flicker on arrival: on the first few visits,
+ * until trending lists have been opened. Counted once per page load.
+ */
+function shouldInvite() {
+  if (invitedThisVisit !== undefined) return invitedThisVisit;
+  invitedThisVisit = false;
+  if (trendingTipWasDismissed()) return false;
+  try {
+    const shown = Number(localStorage.getItem(invitesKey)) || 0;
+    if (shown >= MAX_INVITES) return false;
+    localStorage.setItem(invitesKey, String(shown + 1));
+    invitedThisVisit = true;
+  } catch {
+    // Without storage, skip the arrival flicker rather than repeat it.
+  }
+  return invitedThisVisit;
+}
+
+const Flame = () => (
+  <svg
+    className="featuredLists-flame"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path
+      className="featuredLists-flameOuter"
+      d="M13 1.5c.6 3.2-.7 5.3-2.4 7.2C8.6 10.9 5 13 5 16.6a6.9 6.9 0 0 0 7 5.9 7 7 0 0 0 7-7c0-3-1.4-5.4-3.2-7.2-.2 1.6-.9 3-2.2 3.8.5-4.3-.1-8.3-.6-10.6z"
+    />
+    <path
+      className="featuredLists-flameCore"
+      d="M12.2 12.6c-.6 1.9-3.3 3.2-3.3 5.8a3.2 3.2 0 0 0 6.4.1c0-2-1.5-3.7-3.1-5.9z"
+    />
+  </svg>
+);
 
 const FeaturedListsToggle = ({
   toggleFeaturedLists,
@@ -15,6 +60,7 @@ const FeaturedListsToggle = ({
   failed: boolean;
   buttonRef?: RefObject<HTMLButtonElement | null>;
 }) => {
+  const [invite] = useState(shouldInvite);
   const explore = () => {
     rememberTrendingTipDismissal();
     buttonRef?.current?.focus();
@@ -25,18 +71,26 @@ const FeaturedListsToggle = ({
     <div className="featuredLists-discovery">
       <Button
         ref={buttonRef}
-        className="toggle featuredLists group"
+        className="featuredLists"
         type="button"
         onClick={explore}
-        title="Explore trending lists"
-        aria-label="Explore trending lists"
+        data-invite={invite || undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-busy={loading}
         disabled={loading}
       >
-        <span className="toggleIcon" aria-hidden="true">
-          {loading ? "…" : "🔥"}
+        {loading ? (
+          <span className="featuredLists-pending" aria-hidden="true">
+            …
+          </span>
+        ) : (
+          <Flame />
+        )}
+        {/* On the narrowest phones only "Trending" shows; the name stays
+            "Trending lists". */}
+        <span className="featuredLists-label">
+          Trending<span className="featuredLists-labelTail"> lists</span>
         </span>
       </Button>
       {loading && (

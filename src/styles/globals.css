@@ -418,29 +418,180 @@ a:hover {
   z-index: 999;
 }
 
-.featuredLists {
-  right: unset;
-  top: 0;
-}
-
 .featuredLists-discovery {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 40; /* Discovery sits below modal backdrops (50). */
-}
-
-.featuredLists-discovery .featuredLists {
-  position: relative;
   display: flex;
-  width: auto;
-  min-width: 44px;
-  min-height: 44px;
-  z-index: auto;
+  align-items: center;
+  min-height: 3.75rem;
+  padding-left: 1rem;
 }
 
-.featuredLists[aria-expanded="true"] .toggleIcon {
+/* A labelled chip in the header, styled like Help, so a first visit can
+   see what it opens. */
+.featuredLists {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 1rem 0 0.75rem;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 999px;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+html[data-theme="light"] .featuredLists {
+  background: var(--color-bg-primary);
+  border-color: var(--color-hairline);
+}
+
+.featuredLists:hover:enabled {
+  border-color: var(--color-text-secondary);
+}
+
+.featuredLists[aria-expanded="true"],
+html[data-theme="light"] .featuredLists[aria-expanded="true"] {
   background: var(--color-bg-tertiary);
+}
+
+.featuredLists:disabled {
+  cursor: progress;
+}
+
+.featuredLists-flame,
+.featuredLists-pending {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.featuredLists-pending {
+  line-height: 1;
+  text-align: center;
+}
+
+.featuredLists-flameOuter {
+  fill: var(--color-once-hover);
+}
+
+.featuredLists-flameCore {
+  fill: var(--color-amber-400);
+}
+
+html[data-theme="dark"] .featuredLists-flameOuter {
+  fill: var(--color-text-once);
+}
+
+/* The flame flickers (transform and opacity only, from its base) three
+   times on the first few arrivals until trending lists are opened, and
+   once on hover. Nothing moves with reduced motion. */
+.featuredLists-flame {
+  transform-origin: 50% 88%;
+}
+
+.featuredLists[data-invite] .featuredLists-flame {
+  animation: featuredLists-flicker 0.9s cubic-bezier(0.77, 0, 0.175, 1) 0.6s 3;
+}
+
+.featuredLists[data-invite] .featuredLists-flameCore {
+  animation: featuredLists-glow 0.9s ease-in-out 0.6s 3;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .featuredLists:hover:enabled .featuredLists-flame {
+    animation: featuredLists-flicker 0.9s cubic-bezier(0.77, 0, 0.175, 1);
+  }
+
+  .featuredLists:hover:enabled .featuredLists-flameCore {
+    animation: featuredLists-glow 0.9s ease-in-out;
+  }
+}
+
+@keyframes featuredLists-flicker {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: scale(0.94, 1.1) skewX(-4deg);
+  }
+  50% {
+    transform: scale(1.05, 0.95) skewX(3deg);
+  }
+  75% {
+    transform: scale(0.97, 1.06) skewX(-2deg);
+  }
+}
+
+@keyframes featuredLists-glow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 0.55;
+  }
+  60% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.7;
+  }
+}
+
+@media (max-width: 600px) {
+  .featuredLists-discovery {
+    min-height: 3.25rem;
+    padding-left: 0.5rem;
+  }
+}
+
+/* Below 375px a tighter chip shows "Trending", so it clears Help. */
+@media (max-width: 23.375rem) {
+  .featuredLists-discovery {
+    padding-left: 0.25rem;
+  }
+
+  .featuredLists {
+    gap: 0.25rem;
+    padding: 0 0.625rem 0 0.5rem;
+  }
+
+  .featuredLists-labelTail {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .featuredLists .featuredLists-flame,
+  .featuredLists .featuredLists-flameCore,
+  .featuredLists:hover .featuredLists-flame,
+  .featuredLists:hover .featuredLists-flameCore {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .featuredLists-flameOuter,
+  .featuredLists-flameCore {
+    fill: ButtonText;
+  }
 }
 
 .toggle:focus-visible {
@@ -513,13 +664,6 @@ html[data-theme="dark"] .featuredLists-callout .home-start {
 
 html[data-theme="dark"] .featuredLists-callout .home-start:hover {
   background: var(--color-bg-tertiary);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .featuredLists-discovery .toggle,
-  .featuredLists-discovery .toggleIcon {
-    transition: none;
-  }
 }
 
 .toggleIcon {

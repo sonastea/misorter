@@ -4,7 +4,8 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 const discoveryKey = "misorter:trending-discovery-dismissed:v1";
 let dismissedThisVisit = false;
 
-function trendingTipWasDismissed() {
+/** Whether trending lists were opened (or the tip dismissed) before. */
+export function trendingTipWasDismissed() {
   if (dismissedThisVisit) return true;
   try {
     return !!localStorage.getItem(discoveryKey);
@@ -25,8 +26,9 @@ export function rememberTrendingTipDismissal() {
 
 /**
  * A one-time pointer to trending lists, on a later visit than the general
- * tips. It sits in the page flow below the editor, so it never covers a
- * control; Explore lists opens the dialog from the 🔥 button.
+ * tips. The labelled Trending lists button says what it opens; this says
+ * why to try it. It sits in the page flow below the editor, so it never
+ * covers a control; Explore lists opens the dialog from that button.
  */
 const TrendingTip = ({
   show,
@@ -36,7 +38,7 @@ const TrendingTip = ({
 }: {
   show: boolean;
   onExplore: () => void;
-  /** The 🔥 button; the dialog returns focus there. */
+  /** The Trending lists button; the dialog returns focus there. */
   toggleRef: RefObject<HTMLButtonElement | null>;
   /** Where focus goes when the tip is dismissed from inside. */
   returnFocusRef: RefObject<HTMLElement | null>;
@@ -76,7 +78,7 @@ const TrendingTip = ({
           <h2>Discover trending lists</h2>
           <p className="usageTips-lede">
             Pick a list and try ranking it yourself. They&rsquo;re always under
-            the 🔥 button.
+            Trending lists at the top of the page.
           </p>
         </div>
         <Button
