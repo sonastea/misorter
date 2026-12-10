@@ -929,7 +929,7 @@ export const listingRouter = router({
       const existingLabels = new Set(existingListings.map((l) => l.label));
       const notFoundLabels = input.labels.filter((l) => !existingLabels.has(l));
 
-      // One multi-key DEL instead of one request per label.
+      // One invalidation for every label (KV deletes each key separately).
       ctx.waitUntil(invalidateListCaches(input.labels, "bulk listing delete"));
 
       if (existingListings.length === 0) {

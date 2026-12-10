@@ -17,8 +17,6 @@ export type Cache = {
   getWithMetadata: (
     key: string
   ) => Promise<{ value: unknown; metadata: unknown }>;
-  /** Reads up to 100 keys in one call, preserving key order. */
-  getMany: (keys: string[]) => Promise<unknown[]>;
   /** KV rejects TTLs below 60 seconds. */
   set: (
     key: string,
@@ -26,6 +24,7 @@ export type Cache = {
     ttlSeconds: number,
     metadata?: CacheMetadata
   ) => Promise<void>;
+  /** One KV delete per key, in parallel (KV has no multi-key delete). */
   del: (...keys: string[]) => Promise<void>;
 };
 
@@ -44,11 +43,6 @@ export const getCache = (): Cache => {
       getWithMetadata: async (key) => {
         const { value, metadata } = await kv.getWithMetadata(key, "json");
         return { value, metadata };
-      },
-      getMany: async (keys) => {
-        if (keys.length === 0) return [];
-        const found = await kv.get(keys, "json");
-        return keys.map((key) => found.get(key) ?? null);
       },
       set: (key, value, ttlSeconds, metadata) =>
         kv.put(key, JSON.stringify(value), {

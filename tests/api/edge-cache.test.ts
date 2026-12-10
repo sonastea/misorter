@@ -71,7 +71,6 @@ mock.module("../../src/db/client", () => ({ getDb, getReadDb: getDb }));
 mock.module("../../src/utils/cache", () => ({
   getCache: () => ({
     get: async (key: string) => store.get(key)?.value ?? null,
-    getMany: async (keys: string[]) => keys.map(() => null),
     set: cacheSet,
     del: cacheDel,
   }),

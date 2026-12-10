@@ -74,16 +74,12 @@ const cacheSet = mock(
   (_label: string, _value: unknown, _ttlSeconds: number) => cacheWrite
 );
 const cacheDelete = mock(async (..._labels: string[]) => {});
-const cacheGetMany = mock(async (labels: string[]): Promise<unknown[]> =>
-  labels.map(() => null)
-);
 mock.module("../../src/db/client", () => ({ getDb, getReadDb }));
 mock.module("../../src/utils/cache", () => ({
   getCache: () => ({
     get: cacheGet,
     set: cacheSet,
     del: cacheDelete,
-    getMany: cacheGetMany,
   }),
 }));
 const { listingRouter, listCacheKey, FEATURED_CANDIDATES_KEY } =
@@ -109,7 +105,6 @@ beforeEach(() => {
     cacheGet,
     cacheSet,
     cacheDelete,
-    cacheGetMany,
   ])
     boundary.mockClear();
   itemChanges = undefined;
@@ -279,8 +274,11 @@ test("warm featured previews come from one KV read, keeping the top list first",
   }));
   cacheGet.mockImplementationOnce(async () => pool);
   const featured = await caller.getFeatured();
+  // One KV read, no other KV call and no D1 call.
   expect(cacheGet.mock.calls).toEqual([[FEATURED_CANDIDATES_KEY]]);
-  expect(cacheGetMany).not.toHaveBeenCalled();
+  expect(cacheSet).not.toHaveBeenCalled();
+  expect(cacheDelete).not.toHaveBeenCalled();
+  expect(background).toEqual([]);
   expect(getDb).not.toHaveBeenCalled();
   expect(getReadDb).not.toHaveBeenCalled();
   expect(featured).toHaveLength(5);

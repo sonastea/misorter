@@ -30,7 +30,6 @@ const cacheSet = mock(
 mock.module("../../src/utils/cache", () => ({
   getCache: () => ({
     get: async () => null,
-    getMany: async (keys: string[]) => keys.map(() => null),
     set: cacheSet,
     del: async () => {},
   }),
