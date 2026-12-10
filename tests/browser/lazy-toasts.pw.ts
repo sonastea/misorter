@@ -51,6 +51,39 @@ test("the toaster loads with the first message, which still shows", async ({
   expect(requests).toHaveLength(1);
 });
 
+test("messages sent while the toaster is still loading all show", async ({
+  page,
+}) => {
+  await api(page);
+  // Hold the toaster's module until both messages have been sent.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requested!: () => void;
+  const toasterRequested = new Promise<void>((resolve) => {
+    requested = resolve;
+  });
+  await page.route(/\/Toaster[-.]/, async (route) => {
+    requested();
+    await held;
+    await route.continue();
+  });
+  await page.goto("/");
+
+  await renameList(page, "First rename");
+  await toasterRequested;
+  await renameList(page, "Second rename");
+  await expect(page.locator("[data-sonner-toaster]")).toHaveCount(0);
+
+  release();
+  await expect(
+    page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: "List title updated." })
+  ).toHaveCount(2);
+});
+
 test("without the toaster, messages fall back to an announced notice", async ({
   page,
 }) => {
