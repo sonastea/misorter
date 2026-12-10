@@ -34,7 +34,10 @@ import {
 import SortHistory from "@/components/SortHistory";
 import SortShortcutTips, {
   rememberSortShortcutTipsDismissal,
+  setSortShortcutsEnabled,
   shouldShowSortShortcutTips,
+  SortShortcutHint,
+  sortShortcutsEnabled,
 } from "@/components/SortShortcutTips";
 
 import {
@@ -121,6 +124,20 @@ function isEditable(target: Element) {
     (target instanceof HTMLElement && target.isContentEditable)
   );
 }
+
+const interactive =
+  "a[href], button, input, select, textarea, summary, [role='button'], [role='link'], [role='switch'], [role='checkbox'], [role='tab'], [role='menuitem'], [role='option']";
+
+/**
+ * Single-key shortcuts act only while focus rests on the page, the sort's
+ * own text, or the sort's controls (marked `data-sort-keys`): never from an
+ * unrelated control such as Share or Back (WCAG 2.1.4).
+ */
+const inShortcutScope = (target: Element) =>
+  target === document.body ||
+  target === document.documentElement ||
+  target.closest("[data-sort-keys]") !== null ||
+  target.closest(interactive) === null;
 
 const Sort = ({
   title,
@@ -384,7 +401,10 @@ const SortSession = ({
     }
     setHistoryOpen(!historyOpen);
   };
+  // The keys legend, on demand; the first-sort hint sits in the flow.
   const [tipsOpen, setTipsOpen] = useState(false);
+  const [hintOpen, setHintOpen] = useState(shouldShowSortShortcutTips);
+  const [shortcutsOn, setShortcutsOn] = useState(sortShortcutsEnabled);
   const headerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -394,20 +414,13 @@ const SortSession = ({
     Partial<Record<Decision, HTMLButtonElement | null>>
   >({});
   useEffect(() => headerRef.current?.focus(), []);
-  useEffect(() => {
-    // Let the first battle land before introducing the keys. Checked when the
-    // timer fires: a keyboard choice before then means they already know.
-    const timer = window.setTimeout(() => {
-      if (shouldShowSortShortcutTips()) setTipsOpen(true);
-    }, 600);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   const choose = (decision: Decision) => {
     const eng = engineRef.current;
     if (eng.finishFlag !== 0) return;
-    // The callout overlaps the cards; it has done its job once sorting starts.
+    // The legend overlaps the cards, and the hint has done its job.
     if (tipsOpen) closeTips();
+    if (hintOpen) dismissHint();
     const finished = advance(eng, decisionFlags[decision]);
     setDecisions((prev) => [...prev, decision]);
     // Repeating the next redo step keeps the rest; anything else replaces it.
@@ -458,8 +471,11 @@ const SortSession = ({
   const undo = () => jumpTo(decisions.length - 1);
   const redoStep = () => jumpTo(decisions.length + 1);
 
-  const closeTips = () => {
+  const dismissHint = () => {
     rememberSortShortcutTipsDismissal();
+    setHintOpen(false);
+  };
+  const closeTips = () => {
     // The callout unmounts; return focus to the button that owns it.
     if (tipsCalloutRef.current?.contains(document.activeElement)) {
       tipsButtonRef.current?.focus();
@@ -467,8 +483,17 @@ const SortSession = ({
     setTipsOpen(false);
   };
   const toggleTips = () => {
-    if (tipsOpen) closeTips();
-    else setTipsOpen(true);
+    if (tipsOpen) {
+      closeTips();
+      return;
+    }
+    // They found the keys; the hint can go.
+    if (hintOpen) dismissHint();
+    setTipsOpen(true);
+  };
+  const changeShortcuts = (enabled: boolean) => {
+    setSortShortcutsEnabled(enabled);
+    setShortcutsOn(enabled);
   };
 
   // Mirror the pointer press on the button a shortcut chose.
@@ -505,17 +530,25 @@ const SortSession = ({
     const key = event.key.toLowerCase();
     const command = event.metaKey || event.ctrlKey;
 
+    if (key === "escape" && tipsOpen && !command && !event.shiftKey) {
+      event.preventDefault();
+      closeTips();
+      return;
+    }
+    // Everything else can be turned off, and never acts from an unrelated
+    // control.
+    if (!shortcutsOn) return;
+    const inTips = target.closest(".sort-shortcuts") !== null;
+    if (!inTips && !inShortcutScope(target)) return;
+
     // "?" needs Shift on most layouts, so it's checked before Shift is refused.
     if (key === "?" && !command) {
       event.preventDefault();
       toggleTips();
       return;
     }
-    if (key === "escape" && tipsOpen && !command && !event.shiftKey) {
-      event.preventDefault();
-      closeTips();
-      return;
-    }
+    // The legend's own controls keep their keys.
+    if (inTips) return;
 
     // R redoes; Shift+Z, Ctrl/Cmd+Shift+Z and Ctrl+Y also do, as in most
     // editors. Ctrl/Cmd+R stays the browser's reload.
@@ -552,6 +585,7 @@ const SortSession = ({
     event.preventDefault();
     // Someone sorting by keyboard doesn't need the keyboard introduction.
     rememberSortShortcutTipsDismissal();
+    setHintOpen(false);
     flash(decision);
     choose(decision);
   });
@@ -581,7 +615,11 @@ const SortSession = ({
 
   return (
     <div className="sort-session" ref={sessionRef}>
-      <div className="sort-container" ref={containerRef}>
+      <div
+        className="sort-container"
+        ref={containerRef}
+        data-shortcuts={shortcutsOn ? undefined : "off"}
+      >
         {goBack && (
           <ConfirmModal
             title="Would you like to return and edit the current list, or create a new one?"
@@ -657,8 +695,10 @@ const SortSession = ({
           </Button>
           <SortShortcutTips
             open={tipsOpen && !finishedSort}
+            enabled={shortcutsOn}
             onToggle={toggleTips}
             onDismiss={closeTips}
+            onEnabledChange={changeShortcuts}
             buttonRef={tipsButtonRef}
             calloutRef={tipsCalloutRef}
           />
@@ -672,7 +712,10 @@ const SortSession = ({
             type="button"
             className={className}
             disabled={finishedSort}
-            aria-keyshortcuts={`Arrow${arrow} ${letter}`}
+            data-sort-keys
+            aria-keyshortcuts={
+              shortcutsOn ? `Arrow${arrow} ${letter}` : undefined
+            }
             onClick={() => choose(decision)}
             onAnimationEnd={(event) =>
               event.currentTarget.removeAttribute("data-pressed")
@@ -696,13 +739,20 @@ const SortSession = ({
             </span>
           </Button>
         ))}
-        <div className="sort-steps" role="group" aria-label="Steps">
+        <div
+          className="sort-steps"
+          role="group"
+          aria-label="Steps"
+          data-sort-keys
+        >
           <Button
             className="sort-step"
             type="button"
             aria-label="Undo last choice"
-            title="Undo last choice (Z)"
-            aria-keyshortcuts="Z Backspace Control+Z Meta+Z"
+            title={shortcutsOn ? "Undo last choice (Z)" : "Undo last choice"}
+            aria-keyshortcuts={
+              shortcutsOn ? "Z Backspace Control+Z Meta+Z" : undefined
+            }
             aria-disabled={!canUndo}
             onClick={undo}
           >
@@ -730,8 +780,12 @@ const SortSession = ({
             className="sort-step"
             type="button"
             aria-label="Redo choice"
-            title="Redo choice (R)"
-            aria-keyshortcuts="R Shift+Z Control+Shift+Z Meta+Shift+Z Control+Y"
+            title={shortcutsOn ? "Redo choice (R)" : "Redo choice"}
+            aria-keyshortcuts={
+              shortcutsOn
+                ? "R Shift+Z Control+Shift+Z Meta+Shift+Z Control+Y"
+                : undefined
+            }
             aria-disabled={!canRedo}
             onClick={redoStep}
           >
@@ -758,8 +812,8 @@ const SortSession = ({
           <Button
             className="sort-step"
             type="button"
-            title="Battle history (H)"
-            aria-keyshortcuts="H"
+            title={shortcutsOn ? "Battle history (H)" : "Battle history"}
+            aria-keyshortcuts={shortcutsOn ? "H" : undefined}
             aria-expanded={historyOpen}
             aria-controls={historyOpen ? historyId : undefined}
             onClick={toggleHistory}
@@ -785,6 +839,9 @@ const SortSession = ({
             </kbd>
           </Button>
         </div>
+        {hintOpen && shortcutsOn && !finishedSort && (
+          <SortShortcutHint onDismiss={dismissHint} />
+        )}
         {historyOpen && (
           <SortHistory
             id={historyId}
@@ -837,6 +894,7 @@ const Results = ({
     <div className="sort-resultsContainer">
       <button
         className="sort-toggleResults"
+        data-sort-keys
         type="button"
         autoFocus
         aria-expanded={showResults}

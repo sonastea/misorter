@@ -2,14 +2,31 @@ import { expect, test, type Page } from "@playwright/test";
 
 const items = ["Alpha", "Beta", "Gamma", "Delta"];
 
-async function startSorting(page: Page, values = items) {
+async function startSorting(page: Page, values = items, share = false) {
   await page.route("**/trpc/**", async (route) => {
     const url = new URL(route.request().url());
     const names = url.pathname.split("/trpc/")[1].split(",");
-    // Leave link creation pending; sorting must not depend on it.
-    if (names.includes("listing.create")) return;
+    // Leave link creation pending unless asked; sorting must not depend on it.
+    if (names.includes("listing.create") && !share) return;
     const results = names.map((name) => ({
-      result: { data: { json: name === "listing.getFeatured" ? [] : null } },
+      result: {
+        data: {
+          json:
+            name === "listing.getFeatured"
+              ? []
+              : name === "listing.create"
+                ? {
+                    ...(
+                      route.request().postDataJSON() as Record<
+                        string,
+                        { json: object }
+                      >
+                    )["0"].json,
+                    label: "keys",
+                  }
+                : null,
+        },
+      },
     }));
     await route.fulfill({
       json: url.searchParams.has("batch") ? results : results[0],
@@ -213,21 +230,28 @@ test("long items never run into the key hints", async ({ page }) => {
   }
 });
 
-test("keyboard tips pop up on the first sort and can be brought back", async ({
+const hint = (page: Page) =>
+  page.getByRole("complementary", { name: "Keyboard tip" });
+
+test("the first sort shows a keyboard hint; the full legend opens on demand", async ({
   page,
 }) => {
-  await page.clock.install();
   const header = await startSorting(page);
-  await page.clock.runFor(1000);
   const toggle = page.getByRole("button", { name: "Keyboard shortcuts" });
+  await expect(hint(page)).toContainText("Press ? for every key.");
+  await expect(tips(page)).toHaveCount(0);
+  // The hint doesn't take focus from the battle.
+  await expect(header).toBeFocused();
+
+  await hint(page).getByRole("button", { name: "Got it" }).click();
+  await expect(hint(page)).toHaveCount(0);
+
+  await toggle.click();
   await expect(tips(page)).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(tips(page)).toContainText("Up arrow or W");
-  // The callout doesn't take focus from the battle.
-  await expect(header).toBeFocused();
-
   // Dismissal returns focus to the button that owns the callout.
-  await page.getByRole("button", { name: "Got it" }).click();
+  await tips(page).getByRole("button", { name: "Got it" }).click();
   await expect(tips(page)).toHaveCount(0);
   await expect(toggle).toBeFocused();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -236,6 +260,7 @@ test("keyboard tips pop up on the first sort and can be brought back", async ({
   await expect(tips(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(tips(page)).toHaveCount(0);
+  await header.focus();
   await page.keyboard.press("?");
   await expect(tips(page)).toBeVisible();
   await page.keyboard.press("?");
@@ -251,16 +276,15 @@ test("keyboard tips pop up on the first sort and can be brought back", async ({
   await page.getByRole("button", { name: "Confirm Button" }).click();
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(header).toBeFocused();
-  await page.clock.runFor(2000);
-  await expect(tips(page)).toHaveCount(0);
+  await expect(hint(page)).toHaveCount(0);
 });
 
-test("a choice closes the keyboard tips for good", async ({ page }) => {
+test("a choice dismisses the keyboard hint for good", async ({ page }) => {
   const header = await startSorting(page);
-  await expect(tips(page)).toBeVisible();
+  await expect(hint(page)).toBeVisible();
   await page.getByRole("button", { name: "Both", exact: true }).click();
   await expect(header).toContainText("Battle #2");
-  await expect(tips(page)).toHaveCount(0);
+  await expect(hint(page)).toHaveCount(0);
   expect(
     await page.evaluate(() =>
       localStorage.getItem("misorter:sort-shortcut-tips-dismissed:v1")
@@ -268,15 +292,131 @@ test("a choice closes the keyboard tips for good", async ({ page }) => {
   ).toBe("true");
 });
 
-test("sorting by keyboard before the tips appear skips them", async ({
-  page,
-}) => {
-  await page.clock.install();
+test("sorting by keyboard dismisses the hint", async ({ page }) => {
   const header = await startSorting(page);
   await page.keyboard.press("s");
   await expect(header).toContainText("Battle #2");
-  await page.clock.runFor(2000);
+  await expect(hint(page)).toHaveCount(0);
+});
+
+/** Whether `a` and `b` overlap on screen. */
+async function overlaps(
+  a: ReturnType<Page["locator"]>,
+  b: ReturnType<Page["locator"]>
+) {
+  const [x, y] = [await a.boundingBox(), await b.boundingBox()];
+  if (!x || !y) return false;
+  return (
+    x.x < y.x + y.width &&
+    y.x < x.x + x.width &&
+    x.y < y.y + y.height &&
+    y.y < x.y + x.height
+  );
+}
+
+for (const width of [320, 1280]) {
+  test(`the keyboard hint covers no control at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await startSorting(page);
+    await expect(hint(page)).toBeVisible();
+    const controls = page.locator(
+      ".sort-container button:not(.sort-tipsHintDismiss)"
+    );
+    for (const control of await controls.all()) {
+      if (!(await control.isVisible())) continue;
+      expect(await overlaps(hint(page), control)).toBe(false);
+    }
+  });
+}
+
+test("the keys legend closes once focus moves past it", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const header = await startSorting(page);
+  await page.keyboard.press("?");
+  await expect(tips(page)).toBeVisible();
+  // Focus heads for controls the callout lies over.
+  await page.keyboard.press("Tab");
   await expect(tips(page)).toHaveCount(0);
+
+  await header.focus();
+  await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+  await expect(tips(page)).toBeVisible();
+  await page.getByRole("button", { name: "Undo last choice" }).focus();
+  await expect(tips(page)).toHaveCount(0);
+});
+
+test("single keys never act from an unrelated control", async ({ page }) => {
+  const header = await startSorting(page, items, true);
+  await expect(
+    page.getByRole("button", { name: "Share a direct link to this list" })
+  ).toBeEnabled();
+  for (const name of [
+    "Share a direct link to this list",
+    "Export input list",
+    "Keyboard shortcuts",
+    "← Back",
+  ]) {
+    await page.getByRole("button", { name, exact: true }).focus();
+    for (const key of ["d", "ArrowLeft", "h"]) await page.keyboard.press(key);
+  }
+  await expect(header).toContainText("Battle #1");
+  await expect(page.getByRole("region", { name: "Sort history" })).toHaveCount(
+    0
+  );
+  // The sort's own controls keep them.
+  await page.getByRole("button", { name: "Undo last choice" }).focus();
+  await page.keyboard.press("d");
+  await expect(header).toContainText("Battle #2");
+  await page.locator(".sort-leftField").focus();
+  await page.keyboard.press("a");
+  await expect(header).toContainText("Battle #3");
+});
+
+test("single-key shortcuts can be turned off, and stay off", async ({
+  page,
+}) => {
+  const header = await startSorting(page);
+  await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+  const toggle = tips(page).getByRole("switch", {
+    name: "Single-key shortcuts",
+  });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(tips(page)).toContainText("Keys do nothing while off");
+  await page.keyboard.press("Escape");
+  await expect(tips(page)).toHaveCount(0);
+
+  await header.focus();
+  for (const key of ["a", "ArrowRight", "?", "h"])
+    await page.keyboard.press(key);
+  await expect(header).toContainText("Battle #1");
+  await expect(tips(page)).toHaveCount(0);
+  await expect(page.locator(".sort-leftField")).not.toHaveAttribute(
+    "aria-keyshortcuts"
+  );
+  await expect(page.locator(".sort-keys").first()).toBeHidden();
+
+  expect(
+    await page.evaluate(() =>
+      localStorage.getItem("misorter:sort-shortcuts:v1")
+    )
+  ).toBe("off");
+  await page.getByRole("button", { name: "← Back", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm Button" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(header).toBeFocused();
+  await page.keyboard.press("a");
+  await expect(header).toContainText("Battle #1");
+
+  // And back on.
+  await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+  await tips(page).getByRole("switch").click();
+  await header.focus();
+  await page.keyboard.press("a");
+  await expect(header).toContainText("Battle #2");
 });
 
 test("keyboard choices flash their button and remember the tips once", async ({
@@ -326,7 +466,6 @@ test("keyboard choices flash their button and remember the tips once", async ({
 test("touch screens get no key hints or keyboard tips", async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, isMobile: true });
   const page = await context.newPage();
-  await page.clock.install();
   await startSorting(page);
   await expect(page.locator(".sort-keys").first()).toBeHidden();
   for (const hint of await page.locator(".sort-step .sort-key").all()) {
@@ -335,7 +474,7 @@ test("touch screens get no key hints or keyboard tips", async ({ browser }) => {
   await expect(
     page.getByRole("button", { name: "Keyboard shortcuts" })
   ).toBeHidden();
-  await page.clock.runFor(2000);
+  await expect(hint(page)).toBeHidden();
   await expect(tips(page)).toHaveCount(0);
   await context.close();
 });

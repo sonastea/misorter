@@ -92,6 +92,8 @@ test("Back says what happens to progress; Start over replaces it only once you c
     "You haven’t made any choices yet."
   );
   await page.getByRole("button", { name: "Cancel Button" }).click();
+  // Focus is back on Back, which single keys leave alone.
+  await header(page).focus();
   await page.keyboard.press("ArrowLeft");
   await expect(header(page)).toContainText("Battle #2");
   await button(page, "← Back").click();
@@ -200,6 +202,8 @@ test("an exported sort resumes on another device after import", async ({
     "Rankings are not included."
   );
   await button(page, "Close").click();
+  // Focus is back on the export button, which single keys leave alone.
+  await header(page).focus();
   await page.keyboard.press("d");
   await page.keyboard.press("w");
   await expect(header(page)).toContainText("Battle #3");

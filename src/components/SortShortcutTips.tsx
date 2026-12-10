@@ -1,12 +1,20 @@
-import { Button, Transition } from "@headlessui/react";
-import { Fragment, type RefObject, useId } from "react";
+import { Button, Field, Label, Switch, Transition } from "@headlessui/react";
+import {
+  Fragment,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+} from "react";
 
 const dismissedKey = "misorter:sort-shortcut-tips-dismissed:v1";
+const enabledKey = "misorter:sort-shortcuts:v1";
 let dismissedThisVisit = false;
 
 /**
  * First sort, until dismissed. Touch screens never see it: CSS hides the
- * keyboard button and its callout there.
+ * keyboard button and the hint there.
  */
 export function shouldShowSortShortcutTips() {
   if (dismissedThisVisit) return false;
@@ -28,6 +36,28 @@ export function rememberSortShortcutTipsDismissal() {
   }
 }
 
+let enabledThisVisit: boolean | undefined;
+
+/** Single-key shortcuts are on unless turned off (WCAG 2.1.4). */
+export function sortShortcutsEnabled() {
+  if (enabledThisVisit !== undefined) return enabledThisVisit;
+  try {
+    return localStorage.getItem(enabledKey) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setSortShortcutsEnabled(enabled: boolean) {
+  enabledThisVisit = enabled;
+  try {
+    if (enabled) localStorage.removeItem(enabledKey);
+    else localStorage.setItem(enabledKey, "off");
+  } catch {
+    // Kept for this visit when browser storage is unavailable.
+  }
+}
+
 type Key = { label: string; name: string };
 const key = (label: string, name = label): Key => ({ label, name });
 
@@ -41,29 +71,84 @@ const shortcuts: { keys: Key[]; action: string }[] = [
   { keys: [key("H")], action: "History" },
 ];
 
-/** Keyboard button in the sort utilities, with a callout listing the keys. */
+/**
+ * The first-sort introduction to the keys. It sits in the page's flow under
+ * the steps, so it never covers a control (WCAG 2.4.11).
+ */
+export const SortShortcutHint = ({ onDismiss }: { onDismiss: () => void }) => (
+  <aside className="sort-tipsHint" aria-label="Keyboard tip">
+    <p>
+      Choose with{" "}
+      <span className="sort-tipsHintKeys" aria-hidden="true">
+        {["←", "→", "↑", "↓"].map((arrow) => (
+          <kbd key={arrow} className="sort-key">
+            {arrow}
+          </kbd>
+        ))}
+      </span>
+      <span className="sr-only">the arrow keys</span> or{" "}
+      <span className="sort-tipsHintKeys">
+        {["A", "D", "W", "S"].map((letter) => (
+          <kbd key={letter} className="sort-key">
+            {letter}
+          </kbd>
+        ))}
+      </span>
+      . Press <kbd className="sort-key">?</kbd> for every key.
+    </p>
+    <Button type="button" className="sort-tipsHintDismiss" onClick={onDismiss}>
+      Got it
+    </Button>
+  </aside>
+);
+
+/**
+ * Keyboard button in the sort utilities, with a callout listing the keys
+ * and the switch that turns them off. The callout closes once focus moves
+ * past it, so it never hides the control that has focus.
+ */
 const SortShortcutTips = ({
   open,
+  enabled,
   onToggle,
   onDismiss,
+  onEnabledChange,
   buttonRef,
   calloutRef,
 }: {
   open: boolean;
+  enabled: boolean;
   onToggle: () => void;
   onDismiss: () => void;
+  onEnabledChange: (enabled: boolean) => void;
   buttonRef: RefObject<HTMLButtonElement | null>;
   calloutRef: RefObject<HTMLElement | null>;
 }) => {
   const calloutId = useId();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  // Focus moving anywhere else (Tab from the callout, or from the page after
+  // "?") closes it before it could cover what now has focus.
+  const onFocusIn = useEffectEvent((event: FocusEvent) => {
+    if (
+      event.target instanceof Node &&
+      !wrapperRef.current?.contains(event.target)
+    ) {
+      onDismiss();
+    }
+  });
+  useEffect(() => {
+    if (!open) return;
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, [open]);
   return (
-    <div className="sort-shortcuts">
+    <div className="sort-shortcuts" ref={wrapperRef}>
       <Button
         ref={buttonRef}
         className="sort-utility"
         type="button"
         aria-label="Keyboard shortcuts"
-        title="Keyboard shortcuts (?)"
+        title={enabled ? "Keyboard shortcuts (?)" : "Keyboard shortcuts"}
         aria-expanded={open}
         aria-controls={open ? calloutId : undefined}
         onClick={onToggle}
@@ -112,9 +197,25 @@ const SortShortcutTips = ({
               </div>
             ))}
           </dl>
+          <Field className="sort-tipsSwitch">
+            <Label>Single-key shortcuts</Label>
+            <Switch
+              checked={enabled}
+              onChange={onEnabledChange}
+              className="sort-switch"
+            >
+              <span className="sort-switchThumb" aria-hidden="true" />
+            </Switch>
+          </Field>
           <div className="sort-tipsActions">
             <p>
-              Press <kbd className="sort-key">?</kbd> to reopen
+              {enabled ? (
+                <>
+                  Press <kbd className="sort-key">?</kbd> to reopen
+                </>
+              ) : (
+                "Keys do nothing while off"
+              )}
             </p>
             <Button type="button" className="home-start" onClick={onDismiss}>
               Got it

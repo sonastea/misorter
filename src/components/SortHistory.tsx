@@ -175,7 +175,13 @@ const SortHistory = ({
   }
 
   return (
-    <section id={id} className="sort-history" aria-label="Sort history">
+    <section
+      id={id}
+      className="sort-history"
+      aria-label="Sort history"
+      // Battle keys still work from a history row.
+      data-sort-keys
+    >
       <p className="sort-historySummary">
         <span>
           History · {current === 1 ? "1 battle" : `${current} battles`}
