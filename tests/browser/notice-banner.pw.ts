@@ -145,3 +145,50 @@ test("long notices wrap on narrow screens and stay dismissible", async ({
   await page.getByRole("button", { name: "Dismiss notice" }).click();
   await expect(banner(page)).toHaveCount(0);
 });
+
+test("a failed poll never brings back a notice the server ended", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const state: { notice: Notice | null } = { notice: maintenance };
+  await api(page, state);
+  await page.goto("/");
+  await expect.poll(() => stored(page)).not.toBeNull();
+  // This visit starts with the remembered copy.
+  await page.reload();
+  await expect(banner(page)).toBeVisible();
+
+  state.notice = null;
+  await page.clock.runFor(61_000);
+  await expect(banner(page)).toHaveCount(0);
+  await expect.poll(() => stored(page)).toBeNull();
+
+  let failures = 0;
+  await page.route("**/trpc/**notice.getActive**", (route) => {
+    failures++;
+    return route.abort();
+  });
+  // The poll and its retries, with real time between them for the network
+  // and for the query's (timer-scheduled) updates to reach React.
+  for (let step = 0; step < 20 && failures < 4; step++) {
+    await page.clock.runFor(10_000);
+    await page.waitForTimeout(50);
+  }
+  expect(failures).toBe(4);
+  await page.clock.runFor(1_000);
+  await page.waitForTimeout(200);
+  await expect(banner(page)).toHaveCount(0);
+});
+
+test("a notice on screen goes when it expires", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-06-01T12:00:00Z") });
+  await api(page, {
+    notice: { ...maintenance, expiresAt: "2026-06-01T12:00:30.000Z" },
+  });
+  await page.goto("/");
+  await expect(banner(page)).toBeVisible();
+  await page.clock.runFor(20_000);
+  await expect(banner(page)).toBeVisible();
+  await page.clock.runFor(15_000);
+  await expect(banner(page)).toHaveCount(0);
+});

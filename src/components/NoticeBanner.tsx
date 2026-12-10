@@ -57,11 +57,18 @@ const typeClasses: Record<NoticeType, string> = {
   info: "notice-banner-info",
 };
 
+/** setTimeout's longest delay (about 24.8 days). */
+const MAX_DELAY = 2 ** 31 - 1;
+
 const NoticeBanner = () => {
   const [dismissed, setDismissed] = useState(false);
   const [stored] = useState(readStoredNotice);
+  // Notices whose end has passed while the page was open.
+  const [expiredAt, setExpiredAt] = useState<number | null>(null);
 
-  const { data, isSuccess } = useQuery({
+  // `data` keeps the last successful answer (null: no notice) through a
+  // failed poll, so a failure never brings back a notice the server ended.
+  const { data } = useQuery({
     ...trpc.notice.getActive.queryOptions(),
     refetchInterval: 60000, // Refetch every minute to check for new notices
   });
@@ -71,15 +78,28 @@ const NoticeBanner = () => {
     type: data.type,
     expiresAt: data.expiresAt ? new Date(data.expiresAt).getTime() : null,
   };
-  const fetchedKey = isSuccess ? JSON.stringify(fetched ?? null) : undefined;
+  const fetchedKey =
+    data === undefined ? undefined : JSON.stringify(fetched ?? null);
   useEffect(() => {
     if (fetchedKey === undefined) return;
     storeNotice(JSON.parse(fetchedKey) as StoredNotice | null);
   }, [fetchedKey]);
 
-  // Offline or failing, the stored notice stays up.
-  const notice = isSuccess ? fetched : stored;
-  if (!notice || dismissed) {
+  // Until a request succeeds (offline, failing), the stored notice stays up.
+  const notice = data === undefined ? stored : fetched;
+  const expiresAt = notice?.expiresAt ?? null;
+  useEffect(() => {
+    if (expiresAt === null) return;
+    const delay = expiresAt - Date.now();
+    if (delay > MAX_DELAY) return;
+    const timer = window.setTimeout(
+      () => setExpiredAt(expiresAt),
+      Math.max(0, delay)
+    );
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+
+  if (!notice || dismissed || (expiresAt !== null && expiredAt === expiresAt)) {
     return null;
   }
 
