@@ -576,7 +576,8 @@ test("a departed setup ignores its load and returning starts a fresh session wit
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Zulu"
   );
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  // The finished ranking is saved on this device; Start over begins anew.
+  await page.getByRole("button", { name: "Start over", exact: true }).click();
   await expect(page.getByText("Alpha", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Collapse results", exact: true })
