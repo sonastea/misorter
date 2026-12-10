@@ -55,7 +55,10 @@ const trpcClient = createTRPCClient<AppRouter>({
         url: getUrl("/admin/trpc"),
       }),
       false: splitLink({
-        condition: (op) => op.path === "listing.get",
+        // Not held back by a batch: a shared list, and the notice, which
+        // shifts the page if it renders late.
+        condition: (op) =>
+          op.path === "listing.get" || op.path === "notice.getActive",
         true: httpLink({
           transformer: superjson,
           url: getUrl(),
