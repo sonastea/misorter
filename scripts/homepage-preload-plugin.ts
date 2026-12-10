@@ -2,6 +2,25 @@ import type { Plugin } from "vite";
 import { listParam } from "../src/utils/list-param";
 
 /**
+ * A build-time value as a JavaScript literal that is safe inside an inline
+ * <script>: JSON with `<` escaped (so no `</script` or `<!--` can end or
+ * change the script element) and U+2028/U+2029 escaped (line terminators in
+ * older JavaScript engines).
+ */
+export const inlineLiteral = (value: unknown) =>
+  JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+
+/** Refuses script text the HTML parser wouldn't treat as plain script data. */
+const assertInlineSafe = (script: string) => {
+  if (/<\/script|<!--/i.test(script))
+    throw new Error("Inline preload script would break out of <script>");
+  return script;
+};
+
+/**
  * Discover hashed route chunks at build time without eagerly importing the
  * route. For a shared list (`/?list=<label>`), also start its `listing.get`
  * request while the app boots, as a preload the app's own fetch consumes.
@@ -46,8 +65,9 @@ export function homepagePreload(): Plugin {
             tag: "script",
             injectTo: "head-prepend",
             // The SPA shell also serves login/admin URLs. Don't preload Home there.
-            children: `if (location.pathname === ${JSON.stringify(new URL(base, "https://build.invalid").pathname)}) {
-  for (const href of ${JSON.stringify([...files].map((file) => `${base}${file}`))}) {
+            children:
+              assertInlineSafe(`if (location.pathname === ${inlineLiteral(new URL(base, "https://build.invalid").pathname)}) {
+  for (const href of ${inlineLiteral([...files].map((file) => `${base}${file}`))}) {
     if (document.querySelector('link[rel="modulepreload"][href="' + href + '"]')) continue;
     const link = document.createElement("link");
     link.rel = "modulepreload";
@@ -56,7 +76,7 @@ export function homepagePreload(): Plugin {
     document.head.appendChild(link);
   }
   ${sharedListPreload(api)}
-}`,
+}`),
           },
         ];
       },
@@ -79,7 +99,7 @@ function sharedListPreload(api: string) {
     link.rel = "preload";
     link.as = "fetch";
     link.crossOrigin = "anonymous";
-    link.href = ${JSON.stringify(`${api}/trpc/listing.get?input=`)} + encodeURIComponent(JSON.stringify({ json: { label } }));
+    link.href = ${inlineLiteral(`${api}/trpc/listing.get?input=`)} + encodeURIComponent(JSON.stringify({ json: { label } }));
     document.head.appendChild(link);
   }`;
 }
