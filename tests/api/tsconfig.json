@@ -1,7 +1,9 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "types": ["bun-types/test", "node"]
+    // Bun's full types (bun:sqlite, import.meta.dir), not only bun:test.
+    "types": ["bun", "node"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
   "include": ["./**/*.ts"]
 }
