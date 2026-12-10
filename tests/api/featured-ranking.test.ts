@@ -104,3 +104,21 @@ test("rows come back with the cached candidate shape", async () => {
 test("with no lists the pool is empty", async () => {
   expect(await rank()).toEqual([]);
 });
+
+test("visits left by deleted lists never take a slot in the pool", async () => {
+  const labels = Array.from(
+    { length: 45 },
+    (_, i) => `L${String(i).padStart(2, "0")}`
+  );
+  labels.forEach((label) => addList(label));
+  visit("L44", 0, 1);
+  visit("L43", 0, 1);
+  // More, busier, recently visited labels than the pool holds, none of which
+  // exist any more.
+  for (let i = 0; i < 45; i++) visit(`gone${i}`, 0, 5);
+
+  const ranked = await rank();
+  expect(ranked).toHaveLength(40);
+  expect(ranked.slice(0, 2)).toEqual(["L43", "L44"]);
+  expect(ranked.some((label) => label.startsWith("gone"))).toBe(false);
+});

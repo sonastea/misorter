@@ -12,6 +12,7 @@ const migrationsDir = join(import.meta.dir, "../../migrations");
 let sqlite: Database;
 let db: ReturnType<typeof drizzle<typeof schema.relations>>;
 const batches: number[] = [];
+const background: Promise<unknown>[] = [];
 
 mock.module("../../src/db/client", () => ({
   getDb: () => db,
@@ -36,7 +37,9 @@ const caller = () =>
   listingRouter.createCaller({
     req: new Request("http://localhost/admin/trpc"),
     resHeaders: new Headers(),
-    waitUntil: () => {},
+    waitUntil: (promise) => {
+      background.push(promise);
+    },
   });
 
 const addList = (
@@ -74,6 +77,7 @@ beforeEach(() => {
   // Drizzle's Bun SQLite driver has no batch(); D1's runs the statements in
   // order in one round trip, which this mirrors (minus the transaction).
   batches.length = 0;
+  background.length = 0;
   Object.assign(db, {
     batch: async (queries: PromiseLike<unknown>[]) => {
       batches.push(queries.length);
@@ -202,4 +206,18 @@ test("bulk deletes remove children of every deleted list and clear orphans", asy
     )
     .all();
   expect(left).toEqual([{ listingLabel: "delta", n: 2 }]);
+});
+
+test("a visit is recorded only while its list exists", async () => {
+  const visitRows = () =>
+    sqlite.query("SELECT listingLabel, source FROM Visit WHERE id > 3").all();
+  await caller().createVisit({ label: "delta", source: "URL" });
+  await caller().createVisit({ label: "missing", source: "FEATURED" });
+  await Promise.all(background);
+  expect(batches).toEqual([2, 2]);
+  expect(visitRows()).toEqual([{ listingLabel: "delta", source: "URL" }]);
+  const counts = sqlite
+    .query("SELECT label, visitCount FROM Listing WHERE label = 'delta'")
+    .all();
+  expect(counts).toEqual([{ label: "delta", visitCount: 1 }]);
 });

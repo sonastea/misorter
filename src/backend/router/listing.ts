@@ -145,7 +145,8 @@ type CandidateRow = {
  * Ranks lists by recent visits. Runs on the primary: after a delete drops the
  * cached pool, a lagging replica could otherwise rank the deleted list again.
  *
- * Lists visited in the last DAYS_AGO days come first (most visits first). The
+ * Lists visited in the last DAYS_AGO days come first (most visits first);
+ * visits whose list no longer exists are skipped before the pool is cut. The
  * rest of the pool is filled in label order, which walks the unique label
  * index, so a run reads about 150 rows instead of scanning every list and
  * visit. Labels are random, so label order is an arbitrary but stable mix.
@@ -164,6 +165,10 @@ export const queryFeaturedCandidates = async (
       SELECT ${visits.listingLabel} AS listingLabel, count(*) AS visitCount
       FROM ${visits} INDEXED BY Visit_createdAt_listingLabel_idx
       WHERE ${visits.createdAt} >= ${since}
+        -- Before LIMIT, so visits left by a deleted list can't take a slot.
+        AND EXISTS (
+          SELECT 1 FROM ${listings} WHERE ${listings.label} = ${visits.listingLabel}
+        )
       GROUP BY ${visits.listingLabel}
       ORDER BY visitCount DESC
       LIMIT ${CANDIDATE_POOL_SIZE}
@@ -262,30 +267,34 @@ const findList = (db: DbClient, label: string) =>
 const VisitSourceSchema = v.picklist(["URL", "FEATURED", "NEW"]);
 type VisitSource = v.InferInput<typeof VisitSourceSchema>;
 
-const updateListingVisited = async (listingId: string, source: VisitSource) => {
+/**
+ * Records a visit, only if the list exists. D1 has no interactive
+ * transactions; a batch runs its statements in order in one implicit
+ * transaction instead. The visit row is selected from the list's own row
+ * (one probe of the unique label index), so a missing or concurrently
+ * deleted list gets neither the counter bump nor an orphaned visit.
+ */
+const updateListingVisited = async (label: string, source: VisitSource) => {
   const date = new Date();
+  const db = getDb();
 
-  try {
-    const db = getDb();
-
-    // D1 has no interactive transactions; a batch runs atomically instead.
-    const [, visitResult] = await db.batch([
+  await db.batch([
+    db
+      .update(listings)
+      // The visit counter rides along in the write that already happens.
+      .set({ updatedAt: date, visitCount: sql`${listings.visitCount} + 1` })
+      .where(eq(listings.label, label)),
+    db.insert(visits).select(
       db
-        .update(listings)
-        // The visit counter rides along in the write that already happens.
-        .set({ updatedAt: date, visitCount: sql`${listings.visitCount} + 1` })
-        .where(eq(listings.label, listingId)),
-      db
-        .insert(visits)
-        .values({ createdAt: date, listingLabel: listingId, source })
-        .returning({ id: visits.id }),
-    ]);
-
-    return visitResult[0] || { id: -1 };
-  } catch (e) {
-    console.error("Database Error:", e);
-    return { id: -1 };
-  }
+        .select({
+          createdAt: sql<Date>`${date.getTime()}`.as("createdAt"),
+          listingLabel: listings.label,
+          source: sql<VisitSource>`${source}`.as("source"),
+        })
+        .from(listings)
+        .where(eq(listings.label, label))
+    ),
+  ]);
 };
 
 export const listingRouter = router({
@@ -475,7 +484,7 @@ export const listingRouter = router({
     .mutation(async ({ input, ctx }) => {
       ctx.waitUntil(
         updateListingVisited(input.label, input.source).catch((e) => {
-          console.error("Failed to update visit:", e);
+          console.error("Failed to record visit:", e);
         })
       );
 
