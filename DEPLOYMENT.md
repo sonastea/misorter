@@ -299,6 +299,28 @@ Migrations run before the new code goes live, so write them to be
 backward-compatible with the version still serving: add columns with
 defaults or new tables first, and remove old ones in a later deploy.
 
+**After a rollout: post-cutover check.** Until the new version has fully
+taken over, the previous one keeps serving. A version that predates the
+current delete can remove a list but leave its Item and Visit rows (after the
+one-time cleanup migration has already run), and it doesn't drop the KV keys
+only newer versions write (`list:v1:<label>`, `featured:v2:candidates`), so a
+list it deletes can keep being served from KV until the entry expires. Once
+the deploy has finished, check for both, read-only:
+
+```bash
+bun run db:post-cutover -- --remote          # production
+bun run db:post-cutover -- --remote --env dev
+bun run db:post-cutover                      # local state under .wrangler/
+```
+
+It reports orphaned rows and cached lists (both key formats) whose list no
+longer exists. Add `--sweep` to remove them; that re-runs the cleanup
+migration's statements, deletes those KV keys and drops the featured pool
+(the next request re-ranks it). The sweep is idempotent, so run it again after
+any rollout that overlapped list deletes. The remote check lists every KV key
+and reads D1 once per 90 cached lists; it needs a Wrangler login with D1 and
+KV access.
+
 The build token needs D1 permissions (time travel, migrations) in addition to
 Workers deploy. Pushes that only change `migrations/` trigger a build (it is
 not in the build watch exclusions).

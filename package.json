@@ -24,7 +24,8 @@
     "db:generate": "drizzle-kit generate && bun scripts/sync-d1-migrations.ts",
     "db:migrate:dev": "wrangler d1 migrations apply DB --remote --env dev",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "db:post-cutover": "bun scripts/post-cutover-check.ts"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.10",
