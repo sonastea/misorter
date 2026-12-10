@@ -2,3 +2,8 @@
 # indexes (Cloudflare adds this automatically only for workers.dev URLs).
 https://:branch.preview.misorter.com/*
   X-Robots-Tag: noindex
+
+# The build appends a one-year immutable Cache-Control rule for each
+# fingerprinted file in /assets (scripts/immutable-headers-plugin.ts).
+# Everything else, including index.html, keeps Cloudflare's revalidating
+# default.
