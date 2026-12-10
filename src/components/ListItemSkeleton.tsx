@@ -3,9 +3,9 @@ const ListItemSkeleton = () => {
     <li className="home-item">
       <p>&#8205;</p>
       <svg
-        className="home-removeItem"
-        style={{ width: "1.75em", height: "1.75em", opacity: "0.1" }}
+        className="home-removeItem home-skeletonFaded"
         viewBox="0 0 24 24"
+        aria-hidden="true"
       >
         <path
           fill="currentColor"

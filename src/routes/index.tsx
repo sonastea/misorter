@@ -359,7 +359,15 @@ function Home() {
     }
   }, [code, state, navigate]);
 
-  useEffect(() => {
+  const cancelSharedList = () =>
+    void navigate({
+      to: "/",
+      search: (p) => ({ ...p, list: undefined }),
+    });
+
+  // A layout effect, so the editor's first paint already holds the list:
+  // painting it empty for a frame first moved Start and the title (CLS).
+  useLayoutEffect(() => {
     if (!listLabel) {
       detachedLabelRef.current = undefined;
       return;
@@ -409,18 +417,13 @@ function Home() {
             />
           )}
 
-          {listLabel && !startSort && (
+          {listLabel && !startSort && !isFetching && (
             <FeatureLoadStatus
               name="shared list"
-              loading={isFetching}
-              error={isError && !isFetching}
+              loading={false}
+              error={isError}
               onRetry={() => void refetch()}
-              onCancel={() =>
-                void navigate({
-                  to: "/",
-                  search: (p) => ({ ...p, list: undefined }),
-                })
-              }
+              onCancel={cancelSharedList}
             />
           )}
           {listLabel && data === null && !isFetching && (
@@ -428,7 +431,19 @@ function Home() {
               This list is no longer available. Start a new one below.
             </p>
           )}
-          {isFetching && <ListItemsSkeletonLoader />}
+          {isFetching && (
+            <ListItemsSkeletonLoader
+              status={
+                <FeatureLoadStatus
+                  name="shared list"
+                  loading
+                  error={false}
+                  onRetry={() => void refetch()}
+                  onCancel={cancelSharedList}
+                />
+              }
+            />
+          )}
 
           {!isFetching && !startSort && (
             <Setup

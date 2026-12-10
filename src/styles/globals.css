@@ -1863,6 +1863,17 @@ html:has(.home-actionBar[data-sticky]) {
   scroll-padding-bottom: 9rem;
 }
 
+/* Placeholder controls in the shared-list skeleton. */
+.home-skeletonFaded {
+  opacity: 0.1;
+}
+
+svg.home-removeItem {
+  box-sizing: content-box;
+  width: 1.75em;
+  height: 1.75em;
+}
+
 .home-count {
   margin: 0;
   color: var(--color-text-secondary);

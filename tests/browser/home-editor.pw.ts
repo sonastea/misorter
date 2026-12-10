@@ -63,3 +63,90 @@ test("adding an item after Clear list drops the undo offer", async ({
     "Delta"
   );
 });
+
+test("a shared list replaces its skeleton without moving the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/trpc/**", async (route) => {
+    const url = new URL(route.request().url());
+    const names = url.pathname.split("/trpc/")[1].split(",");
+    if (names.includes("listing.get")) await gate;
+    const results = names.map((name) => ({
+      result: {
+        data: {
+          json:
+            name === "listing.get"
+              ? {
+                  label: "shared",
+                  title: "misorter",
+                  items: Array.from({ length: 12 }, (_, index) => ({
+                    value: `Song ${index + 1}`,
+                  })),
+                }
+              : name === "listing.getFeatured"
+                ? []
+                : null,
+        },
+      },
+    }));
+    await route.fulfill({
+      json: url.searchParams.has("batch") ? results : results[0],
+    });
+  });
+  await page.addInitScript(() => {
+    const shifts: number[] = [];
+    // An editor committed without its rows would be painted empty for a
+    // frame on a slow phone, then pushed down by the rows (CLS).
+    const emptyEditor = { seen: false };
+    Object.assign(window, { shifts, emptyEditor });
+    new MutationObserver(() => {
+      if (
+        document.querySelector(".home-actionBar:not([inert])") &&
+        !document.querySelector(".home-listTable li")
+      )
+        emptyEditor.seen = true;
+    }).observe(document, { childList: true, subtree: true });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & {
+        value: number;
+        hadRecentInput: boolean;
+      })[])
+        if (!entry.hadRecentInput) shifts.push(entry.value);
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+  await page.goto("/?list=shared");
+  await expect(page.getByRole("status")).toHaveText("Loading shared list…");
+  // The skeleton has the editor's layout, its status where the list tools go.
+  const skeleton = await page
+    .locator(".home-listTable")
+    .evaluate((list) => list.getBoundingClientRect().top);
+  release();
+  await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
+    "Song 1"
+  );
+  expect(
+    await page
+      .locator(".home-listTable")
+      .evaluate((list) => list.getBoundingClientRect().top)
+  ).toBe(skeleton);
+  await page.waitForTimeout(500);
+  const total = await page.evaluate(() =>
+    (window as unknown as { shifts: number[] }).shifts.reduce(
+      (sum, value) => sum + value,
+      0
+    )
+  );
+  expect(total).toBeLessThan(0.01);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { emptyEditor: { seen: boolean } }).emptyEditor
+          .seen
+    )
+  ).toBe(false);
+});
