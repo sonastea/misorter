@@ -92,13 +92,22 @@ test("going back keeps later battles to redo until a new choice", async ({
   await expect(header(page)).toContainText("Battle #1");
   await expect(header(page)).toContainText("Gamma versus Delta");
   await expect(panel(page)).toContainText("0 battles · 3 to redo");
-  await expect(step(page, 1)).toHaveAccessibleName(/Redo up to this battle\.$/);
+  await expect(step(page, 1)).toHaveAccessibleName(
+    /Redo through this battle\.$/
+  );
   await expect(redo(page)).toHaveAttribute("aria-disabled", "false");
 
-  // Redo walks forward; choosing a later row jumps ahead.
+  // The first row after "now" redoes its own choice.
+  await step(page, 1).click();
+  await expect(header(page)).toContainText("Battle #2");
+  await expect(panel(page)).toContainText("1 battle · 2 to redo");
+  await page.keyboard.press("z");
+  await expect(header(page)).toContainText("Battle #1");
+
+  // Redo walks forward; choosing a later row redoes through it.
   await page.keyboard.press("r");
   await expect(header(page)).toContainText("Battle #2");
-  await step(page, 3).click();
+  await step(page, 2).click();
   await expect(header(page)).toHaveText(third!);
   await page.keyboard.press("ControlOrMeta+Shift+Z");
   await expect(header(page)).toContainText("Battle #4");
@@ -203,7 +212,7 @@ test("a resumed sort lists its earlier battles and branches correctly", async ({
     "Battle 1: Gamma versus Delta. You picked Delta. Go back to this battle."
   );
   await expect(step(page, 2)).toHaveAccessibleName(
-    "Battle 2: Alpha versus Beta. You liked both. Redo up to this battle."
+    "Battle 2: Alpha versus Beta. You liked both. Redo through this battle."
   );
 
   // A different pick replaces the redo line with the new battle.

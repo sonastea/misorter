@@ -76,8 +76,10 @@ const HistoryRow = memo(function HistoryRow({
       <Button
         type="button"
         className="sort-historyStep"
-        onClick={() => onJump(index)}
-        aria-label={`Battle ${n}: ${step.left} versus ${step.right}. ${picked[step.decision](step)} ${done ? "Go back to this battle." : "Redo up to this battle."}`}
+        // A done row returns to its battle; a redo row redoes through its
+        // own choice, so the first one after "now" redoes one step.
+        onClick={() => onJump(done ? index : index + 1)}
+        aria-label={`Battle ${n}: ${step.left} versus ${step.right}. ${picked[step.decision](step)} ${done ? "Go back to this battle." : "Redo through this battle."}`}
       >
         <span className="sort-historyNum">{n}</span>
         <span
@@ -104,8 +106,8 @@ const HistoryRow = memo(function HistoryRow({
 
 /**
  * Every battle so far, like a chess move list. Rows before "now" are done;
- * rows after it are redo steps left by a jump back. Choosing any row returns
- * to that battle.
+ * rows after it are redo steps left by a jump back. Choosing a done row
+ * returns to that battle; choosing a redo row redoes up to and including it.
  */
 const SortHistory = ({
   id,
