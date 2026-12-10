@@ -5,7 +5,7 @@ import { NOTICE_MESSAGE_MAX, noticeTypes } from "@/utils/notice";
 import { getCache } from "@/utils/cache";
 import { storeRefreshed } from "@/utils/cache-refresh";
 import { TRPCError } from "@trpc/server";
-import { desc, eq, gte, isNull, ne, or } from "drizzle-orm";
+import { count, desc, gte, isNull, ne, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 type Notice = typeof notices.$inferSelect;
@@ -91,33 +91,47 @@ const pickActive = (schedule: Notice[], now: Date): Notice | null =>
       (notice.expiresAt == null || notice.expiresAt >= now)
   ) ?? null;
 
+// The site notice is the newest row; saves remove any older ones.
+const newestFirst = [desc(notices.createdAt), desc(notices.id)] as const;
+
 const findCurrent = async (db: DbClient): Promise<Notice | null> => {
   const [notice] = await db
     .select()
     .from(notices)
-    .orderBy(desc(notices.createdAt), desc(notices.id))
+    .orderBy(...newestFirst)
     .limit(1);
   return notice ?? null;
 };
 
+/** The site notice's id as a subquery: NULL when there is none. */
+const currentNoticeId = (db: DbClient) =>
+  sql`${db
+    .select({ id: notices.id })
+    .from(notices)
+    .orderBy(...newestFirst)
+    .limit(1)}`;
+
 type Background = { waitUntil: (promise: Promise<unknown>) => void };
 
 /**
- * After a change, write the primary's schedule to KV (rather than only
- * deleting the key, which a lagging replica read could refill with the old
- * notice) and record the change in the activity log.
+ * After a change (or a removal that found nothing, in case KV still holds a
+ * notice), write the primary's schedule to KV rather than only deleting the
+ * key, which a lagging replica read could refill with the old notice.
  */
-const afterNoticeChange = (
-  ctx: Background,
-  db: DbClient,
-  action: "notice_update" | "notice_delete",
-  details: string
-) => {
+const refreshNoticeCache = (ctx: Background, db: DbClient) =>
   ctx.waitUntil(
     refreshNoticeSchedule(db).catch((e) => {
       console.error("Cache refresh error on notice change:", e);
     })
   );
+
+/** Records a change that happened in the activity log. */
+const logNoticeChange = (
+  ctx: Background,
+  db: DbClient,
+  action: "notice_update" | "notice_delete",
+  details: string
+) => {
   ctx.waitUntil(
     db
       .insert(activityLogs)
@@ -178,24 +192,21 @@ export const noticeRouter = router({
         expiresAt: input.expiresAt,
         updatedAt: now,
       };
-      const current = await findCurrent(db);
-
-      let saved: Notice | undefined;
-      if (current) {
-        // One batch (one implicit transaction): edit the current notice and
-        // drop any older rows so only one notice exists.
-        const [updated] = await db.batch([
-          db
-            .update(notices)
-            .set(values)
-            .where(eq(notices.id, current.id))
-            .returning(),
-          db.delete(notices).where(ne(notices.id, current.id)),
-        ]);
-        saved = updated[0];
-      } else {
-        [saved] = await db.insert(notices).values(values).returning();
-      }
+      // One batch, which D1 runs as one transaction, serialized with every
+      // other write. The upsert targets whichever notice is current when it
+      // runs (a NULL id, when there is none, inserts a new row), then older
+      // rows are dropped. Reading the current notice in an earlier request
+      // instead let two first saves both insert, and let a save based on a
+      // stale read delete a notice saved in between.
+      const [[existing], [saved]] = await db.batch([
+        db.select({ count: count() }).from(notices),
+        db
+          .insert(notices)
+          .values({ id: currentNoticeId(db), ...values })
+          .onConflictDoUpdate({ target: notices.id, set: values })
+          .returning(),
+        db.delete(notices).where(ne(notices.id, currentNoticeId(db))),
+      ]);
 
       if (!saved) {
         throw new TRPCError({
@@ -204,11 +215,12 @@ export const noticeRouter = router({
         });
       }
 
-      afterNoticeChange(
+      refreshNoticeCache(ctx, db);
+      logNoticeChange(
         ctx,
         db,
         "notice_update",
-        `${current ? "Updated" : "Created"} ${saved.type} notice`
+        `${existing?.count ? "Updated" : "Created"} ${saved.type} notice`
       );
       return saved;
     }),
@@ -218,8 +230,9 @@ export const noticeRouter = router({
     const db = getDb();
     const deleted = await db.delete(notices).returning({ id: notices.id });
 
-    // Refresh even when nothing was deleted, in case KV still holds one.
-    afterNoticeChange(ctx, db, "notice_delete", "Removed site notice");
+    // Refresh even when nothing was deleted, in case KV still holds one,
+    // but only log a removal that happened.
+    refreshNoticeCache(ctx, db);
 
     if (deleted.length === 0) {
       throw new TRPCError({
@@ -227,6 +240,7 @@ export const noticeRouter = router({
         message: "No notice to remove",
       });
     }
+    logNoticeChange(ctx, db, "notice_delete", "Removed site notice");
     return { success: true };
   }),
 });

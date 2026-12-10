@@ -1,64 +1,35 @@
 /* eslint @typescript-eslint/no-unused-vars: ["error", { "argsIgnorePattern": "^_" }] -- Mock signatures keep storage arguments for call assertions. */
+import { Database } from "bun:sqlite";
 import { beforeEach, expect, mock, test } from "bun:test";
-import { activityLogs, notices } from "../../src/db/schema";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as schema from "../../src/db/schema";
 
-// Mock external storage and auth only: the real notice router runs.
-type Row = {
-  id: number;
-  message: string;
-  type: "info" | "warning" | "error" | "success";
-  isActive: Date | null;
-  expiresAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-};
-let rows: Row[] = [];
-const calls: { op: string; table?: unknown; values?: unknown }[] = [];
+// The real notice router against SQLite built from the D1 migrations. Only
+// KV and the Access sign-in are stand-ins.
+const migrationsDir = join(import.meta.dir, "../../migrations");
+let sqlite: Database;
+let db: ReturnType<typeof drizzle<typeof schema.relations>>;
+let dbCalls = 0;
+// Runs inside the next batch, before its statements: another admin's request
+// that lands just before this one's D1 call.
+let beforeNextBatch: (() => void) | undefined;
 const background: Promise<unknown>[] = [];
 
-// A thenable stand-in for Drizzle's chainable query builders.
-const chain = (resolve: () => unknown) => {
-  const self: Record<string, unknown> = {};
-  for (const method of ["from", "where", "orderBy", "limit", "returning"])
-    self[method] = () => self;
-  self.then = (ok: (v: unknown) => unknown, fail: (e: unknown) => unknown) =>
-    Promise.resolve().then(resolve).then(ok, fail);
-  return self;
-};
-
-const db = {
-  select: () => chain(() => rows),
-  update: (table: unknown) => ({
-    set: (values: Partial<Row>) => {
-      calls.push({ op: "update", table, values });
-      return chain(() => [{ ...rows[0], ...values }]);
-    },
-  }),
-  delete: (table: unknown) => {
-    calls.push({ op: "delete", table });
-    return chain(() => {
-      const removed = rows.map(({ id }) => ({ id }));
-      return removed;
-    });
+mock.module("../../src/db/client", () => ({
+  getDb: () => {
+    dbCalls++;
+    return db;
   },
-  insert: (table: unknown) => ({
-    values: (values: Partial<Row>) => {
-      calls.push({ op: "insert", table, values });
-      return chain(() => [{ id: 7, createdAt: new Date(), ...values } as Row]);
-    },
-  }),
-  batch: (queries: unknown[]) => Promise.all(queries),
-};
-const getDb = mock(() => db);
+  getReadDb: () => db,
+}));
 const cacheSet = mock(
   async (_key: string, _value: unknown, _ttl: number, _metadata?: unknown) => {}
 );
-
-mock.module("../../src/db/client", () => ({ getDb, getReadDb: getDb }));
 mock.module("../../src/utils/cache", () => ({
   getCache: () => ({
     get: async () => null,
-    getWithMetadata: async () => ({ value: null, metadata: null }),
     getMany: async (keys: string[]) => keys.map(() => null),
     set: cacheSet,
     del: async () => {},
@@ -90,12 +61,45 @@ const input = {
   expiresAt: at(hour),
 };
 
+const stored = () =>
+  sqlite.query("SELECT id, message, type FROM Notice ORDER BY id").all();
+const logged = () =>
+  sqlite.query("SELECT action, details FROM ActivityLog ORDER BY id").all();
+const addNotice = (id: number, message: string, createdAt: number) =>
+  sqlite
+    .query(
+      "INSERT INTO Notice (id, message, type, createdAt, updatedAt) VALUES (?, ?, 'info', ?, ?)"
+    )
+    .run(id, message, createdAt, createdAt);
+
 beforeEach(() => {
-  rows = [];
+  sqlite = new Database(":memory:");
+  for (const file of readdirSync(migrationsDir).sort())
+    if (file.endsWith(".sql"))
+      sqlite.exec(readFileSync(join(migrationsDir, file), "utf8"));
+  db = drizzle({ client: sqlite, relations: schema.relations });
+  // Drizzle's Bun SQLite driver has no batch(). D1 runs a batch's statements
+  // in order, one batch at a time on the primary; this queue mirrors that
+  // (minus the rollback on failure).
+  let queue: Promise<unknown> = Promise.resolve();
+  Object.assign(db, {
+    batch: (queries: PromiseLike<unknown>[]) => {
+      const run = queue.then(async () => {
+        const hook = beforeNextBatch;
+        beforeNextBatch = undefined;
+        hook?.();
+        const results: unknown[] = [];
+        for (const query of queries) results.push(await query);
+        return results;
+      });
+      queue = run.catch(() => {});
+      return run;
+    },
+  });
   process.env.ACCESS_DEV_EMAIL = "admin@localhost";
-  calls.length = 0;
+  dbCalls = 0;
+  beforeNextBatch = undefined;
   background.length = 0;
-  getDb.mockClear();
   cacheSet.mockClear();
 });
 
@@ -107,7 +111,7 @@ test("notice admin procedures require a signed-in user", async () => {
     () => caller().delete(),
   ])
     await expect(run()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-  expect(getDb).not.toHaveBeenCalled();
+  expect(dbCalls).toBe(0);
 });
 
 test("invalid schedules are rejected before touching D1", async () => {
@@ -119,80 +123,93 @@ test("invalid schedules are rejected before touching D1", async () => {
     await expect(caller().upsert(bad)).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });
-  expect(calls).toEqual([]);
+  expect(dbCalls).toBe(0);
 });
 
 test("the first save creates the notice, refreshes KV and logs it", async () => {
   const saved = await caller().upsert(input);
   expect(saved).toMatchObject({
-    id: 7,
     message: "Maintenance tonight",
     type: "warning",
     isActive: null,
+    expiresAt: input.expiresAt,
   });
-  expect(calls.filter(({ table }) => table === notices)).toEqual([
-    expect.objectContaining({ op: "insert" }),
+  expect(stored()).toEqual([
+    { id: saved.id, message: "Maintenance tonight", type: "warning" },
   ]);
   await Promise.all(background);
   expect(cacheSet).toHaveBeenCalledWith(
     NOTICE_SCHEDULE_KEY,
-    expect.any(Array),
+    [expect.objectContaining({ id: saved.id })],
     expect.any(Number),
     expect.objectContaining({ refreshedAt: expect.any(Number) })
   );
-  expect(calls).toContainEqual(
-    expect.objectContaining({
-      op: "insert",
-      table: activityLogs,
-      values: expect.objectContaining({ action: "notice_update" }),
-    })
-  );
+  expect(logged()).toEqual([
+    { action: "notice_update", details: "Created warning notice" },
+  ]);
 });
 
-test("saving over an existing notice edits it and removes any others", async () => {
-  const old = new Date(0);
-  rows = [
-    {
-      id: 3,
-      message: "Old",
-      type: "info",
-      isActive: null,
-      expiresAt: null,
-      createdAt: old,
-      updatedAt: old,
-    },
-  ];
+test("saving over existing notices edits the newest and removes the others", async () => {
+  addNotice(3, "Old", 1000);
+  addNotice(2, "Newest", 2000);
+  addNotice(4, "Older", 500);
   const saved = await caller().upsert({ ...input, startsAt: at(hour / 2) });
-  expect(saved.id).toBe(3);
-  expect(saved.message).toBe("Maintenance tonight");
-  const noticeCalls = calls.filter(({ table }) => table === notices);
-  expect(noticeCalls.map(({ op }) => op)).toEqual(["update", "delete"]);
-  expect(noticeCalls[0].values).toMatchObject({
+  expect(saved).toMatchObject({
+    id: 2,
+    message: "Maintenance tonight",
     isActive: expect.any(Date),
-    expiresAt: input.expiresAt,
+    createdAt: new Date(2000),
   });
+  expect(stored()).toEqual([
+    { id: 2, message: "Maintenance tonight", type: "warning" },
+  ]);
+  await Promise.all(background);
+  expect(logged()).toEqual([
+    { action: "notice_update", details: "Updated warning notice" },
+  ]);
 });
 
-test("removing refreshes KV even when there was nothing to remove", async () => {
+test("concurrent first saves leave a single notice", async () => {
+  const [first, second] = await Promise.all([
+    caller().upsert({ ...input, message: "First" }),
+    caller().upsert({ ...input, message: "Second" }),
+  ]);
+  expect(second.id).toBe(first.id);
+  expect(stored()).toEqual([
+    { id: first.id, message: "Second", type: "warning" },
+  ]);
+});
+
+test("a save edits the notice that is current when it runs", async () => {
+  addNotice(1, "Loaded by this admin", 1000);
+  // Another admin removes it and saves a new notice in between.
+  beforeNextBatch = () => {
+    sqlite.query("DELETE FROM Notice").run();
+    addNotice(5, "Saved in between", 2000);
+  };
+  const saved = await caller().upsert(input);
+  expect(saved.id).toBe(5);
+  expect(stored()).toEqual([
+    { id: 5, message: "Maintenance tonight", type: "warning" },
+  ]);
+});
+
+test("removing refreshes KV even when there was nothing to remove, logging only a removal", async () => {
   await expect(caller().delete()).rejects.toMatchObject({ code: "NOT_FOUND" });
   await Promise.all(background);
   expect(cacheSet).toHaveBeenCalledWith(
     NOTICE_SCHEDULE_KEY,
-    expect.any(Array),
+    [],
     expect.any(Number),
     expect.anything()
   );
+  expect(logged()).toEqual([]);
 
-  rows = [
-    {
-      id: 1,
-      message: "Bye",
-      type: "info",
-      isActive: null,
-      expiresAt: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-  ];
+  addNotice(1, "Bye", 1000);
   await expect(caller().delete()).resolves.toEqual({ success: true });
+  await Promise.all(background);
+  expect(stored()).toEqual([]);
+  expect(logged()).toEqual([
+    { action: "notice_delete", details: "Removed site notice" },
+  ]);
 });
