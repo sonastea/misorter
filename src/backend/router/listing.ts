@@ -2,6 +2,7 @@ import { publicProcedure, protectedProcedure, router } from "@/backend/trpc";
 import { DbClient, getDb, getReadDb } from "@/db/client";
 import { activityLogs, items, listings, visits } from "@/db/schema";
 import { getCache } from "@/utils/cache";
+import { storeRefreshed } from "@/utils/cache-refresh";
 import { TRPCError } from "@trpc/server";
 import {
   and,
@@ -216,9 +217,11 @@ const previewText = (value: string) => {
  *
  * Lists visited in the last DAYS_AGO days come first (most visits first);
  * visits whose list no longer exists are skipped before the pool is cut. The
- * rest of the pool is filled in label order, which walks the unique label
- * index, so a run reads about 150 rows instead of scanning every list and
- * visit. Labels are random, so label order is an arbitrary but stable mix.
+ * rest of the pool is filled in label order from `fillerStart`, wrapping
+ * around past the last label, which walks the unique label index, so a run
+ * reads about 200 rows instead of scanning every list and visit. Labels are
+ * random, so a random start (the default) brings in a different arbitrary
+ * mix of unvisited lists on every run; the visited lists stay on top.
  *
  * `INDEXED BY` is required: left alone, SQLite groups through
  * Visit_listingLabel_idx and scans every visit. The index is declared in
@@ -231,7 +234,9 @@ const previewText = (value: string) => {
  */
 export const queryFeaturedCandidates = async (
   db: DbClient,
-  now = Date.now()
+  now = Date.now(),
+  /** Where the filler starts in label order (a random label by default). */
+  fillerStart: string = nanoid()
 ): Promise<FeaturedPreview[]> => {
   const since = now - DAYS_AGO * 24 * 60 * 60 * 1000;
   const rows = (await db.all(sql`
@@ -256,7 +261,18 @@ export const queryFeaturedCandidates = async (
         SELECT * FROM (
           SELECT label, title, itemCount, 0, 1
           FROM ${listings}
-          WHERE label NOT IN (SELECT listingLabel FROM recent)
+          WHERE label >= ${fillerStart}
+            AND label NOT IN (SELECT listingLabel FROM recent)
+          ORDER BY label
+          LIMIT ${CANDIDATE_POOL_SIZE}
+        )
+        UNION ALL
+        -- Wraps around to the start of the index when the pivot is near the end.
+        SELECT * FROM (
+          SELECT label, title, itemCount, 0, 2
+          FROM ${listings}
+          WHERE label < ${fillerStart}
+            AND label NOT IN (SELECT listingLabel FROM recent)
           ORDER BY label
           LIMIT ${CANDIDATE_POOL_SIZE}
         )
@@ -524,6 +540,52 @@ export const listingRouter = router({
       return [candidates[0], ...sample(candidates.slice(1), TOP_K_LISTS - 1)];
     }
   ),
+  /**
+   * Re-ranks the featured pool now instead of waiting for the cron. The
+   * filler starts at a new random label, so the unvisited part of the pool
+   * changes even when visits haven't. KV takes up to a minute to reach
+   * other locations.
+   */
+  refreshFeatured: protectedProcedure.mutation(async ({ ctx }) => {
+    const db = getDb();
+    const now = Date.now();
+    const candidates = await queryFeaturedCandidates(db, now);
+
+    try {
+      await storeRefreshed(
+        FEATURED_CANDIDATES_KEY,
+        candidates,
+        FEATURED_CANDIDATES_TTL,
+        now
+      );
+    } catch (e) {
+      console.error("Cache set error on featured refresh:", e);
+      throw new TRPCError({
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Couldn't store the refreshed trending lists.",
+      });
+    }
+
+    ctx.waitUntil(
+      db
+        .insert(activityLogs)
+        .values({
+          action: "featured_refresh",
+          targetCount: candidates.length,
+          details: `Refreshed trending lists (${candidates.length} in pool)`,
+        })
+        .then(() => {})
+        .catch((e) => {
+          console.error("Failed to log featured refresh:", e);
+        })
+    );
+
+    return {
+      poolSize: candidates.length,
+      top: candidates[0]?.title ?? null,
+      refreshedAt: now,
+    };
+  }),
   create: publicProcedure
     .input(CreateListInputSchema)
     .mutation(async ({ input }) => {

@@ -7,3 +7,4 @@ export { default as NoticeManager } from "./NoticeManager";
 export { default as Pagination } from "./Pagination";
 export { default as SignInRequired } from "./SignInRequired";
 export { default as SignOutButton } from "./SignOutButton";
+export { default as TrendingRefreshButton } from "./TrendingRefreshButton";

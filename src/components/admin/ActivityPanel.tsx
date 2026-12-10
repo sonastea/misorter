@@ -8,6 +8,7 @@ const actionLabels = {
   listing_update: "Updated listing",
   notice_update: "Saved notice",
   notice_delete: "Removed notice",
+  featured_refresh: "Refreshed trending",
 } as const;
 
 const getActionLabel = (action: string) => {

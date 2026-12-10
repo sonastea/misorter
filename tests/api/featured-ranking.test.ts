@@ -31,8 +31,11 @@ const visit = (label: string, daysAgo: number, times = 1) => {
       .query("INSERT INTO Visit (listingLabel, createdAt) VALUES (?, ?)")
       .run(label, NOW - daysAgo * DAY);
 };
-const rank = async () =>
-  (await queryFeaturedCandidates(db, NOW)).map(({ label }) => label);
+// "" sorts before every label, so the filler walks label order from the top.
+const rank = async (fillerStart = "") =>
+  (await queryFeaturedCandidates(db, NOW, fillerStart)).map(
+    ({ label }) => label
+  );
 
 beforeEach(() => {
   sqlite = new Database(":memory:");
@@ -106,7 +109,7 @@ test("each pooled list carries a bounded preview of its first items", async () =
   addList("empty");
   visit("x", 0);
 
-  expect(await queryFeaturedCandidates(db, NOW)).toEqual([
+  expect(await queryFeaturedCandidates(db, NOW, "")).toEqual([
     {
       label: "x",
       title: "Seven",
@@ -144,4 +147,45 @@ test("visits left by deleted lists never take a slot in the pool", async () => {
   expect(ranked).toHaveLength(40);
   expect(ranked.slice(0, 2)).toEqual(["L43", "L44"]);
   expect(ranked.some((label) => label.startsWith("gone"))).toBe(false);
+});
+
+test("the filler starts at the given label and wraps past the last one", async () => {
+  const labels = Array.from(
+    { length: 60 },
+    (_, i) => `L${String(i).padStart(2, "0")}`
+  );
+  labels.forEach((label) => addList(label));
+  visit("L30", 0, 2);
+
+  const ranked = await rank("L50");
+  expect(ranked).toHaveLength(40);
+  expect(new Set(ranked).size).toBe(40);
+  // Visited lists keep the top spots wherever the filler starts.
+  expect(ranked[0]).toBe("L30");
+  // L50..L59, then wrap to L00.. (skipping the visited L30).
+  expect(ranked.slice(1, 12)).toEqual([...labels.slice(50), "L00"]);
+  expect(ranked.at(-1)).toBe("L28");
+});
+
+test("a start past every label wraps to the beginning", async () => {
+  for (const label of ["a", "b", "c"]) addList(label);
+  expect(await rank("zzzz")).toEqual(["a", "b", "c"]);
+});
+
+test("by default the filler starts at a random label", async () => {
+  // Real-shaped labels, so a random pivot lands among them.
+  const alphabet =
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  for (let i = 0; i < 200; i++) {
+    let label = "";
+    for (let j = 0; j < 16; j++)
+      label += alphabet[Math.floor(Math.random() * alphabet.length)];
+    addList(label);
+  }
+  const runs = new Set<string>();
+  for (let i = 0; i < 5; i++)
+    runs.add(
+      (await queryFeaturedCandidates(db, NOW)).map(({ label }) => label).join()
+    );
+  expect(runs.size).toBeGreaterThan(1);
 });

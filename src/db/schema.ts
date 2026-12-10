@@ -11,6 +11,7 @@ export const activityLogActions = [
   "listing_update",
   "notice_update",
   "notice_delete",
+  "featured_refresh",
 ] as const;
 
 // SQLite has no native timestamp type. Dates are stored as Unix epoch

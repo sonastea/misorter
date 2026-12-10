@@ -2105,8 +2105,13 @@ html[data-theme="dark"] .adminDashboard-noticeButton {
   background: var(--color-bg-secondary);
 }
 
-.adminDashboard-noticeButton:hover {
+.adminDashboard-noticeButton:hover:not(:disabled) {
   background: var(--color-bg-tertiary);
+}
+
+.adminDashboard-noticeButton:disabled {
+  opacity: 0.6;
+  cursor: progress;
 }
 
 @media (pointer: coarse) {

@@ -23,6 +23,7 @@ import {
   Pagination,
   SignInRequired,
   SignOutButton,
+  TrendingRefreshButton,
 } from "@/components/admin";
 import ConfirmModal from "@/components/ConfirmModal";
 import {
@@ -344,6 +345,7 @@ function Dashboard() {
       subtitle="Manage, search, & administer listings"
       actions={
         <>
+          <TrendingRefreshButton />
           <NoticeManager />
           <AdminThemeToggle />
           <SignOutButton

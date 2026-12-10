@@ -17,6 +17,7 @@ let loneQueries = 0;
 let inBatch = false;
 const background: Promise<unknown>[] = [];
 const deletedKeys: string[][] = [];
+const setCalls: { key: string; value: unknown; metadata?: unknown }[] = [];
 
 mock.module("../../src/db/client", () => ({
   getDb: () => db,
@@ -26,7 +27,14 @@ mock.module("../../src/utils/cache", () => ({
   getCache: () => ({
     get: async () => null,
     getMany: async (keys: string[]) => keys.map(() => null),
-    set: async () => {},
+    set: async (
+      key: string,
+      value: unknown,
+      _ttl: number,
+      metadata?: unknown
+    ) => {
+      setCalls.push({ key, value, metadata });
+    },
     del: async (...keys: string[]) => {
       deletedKeys.push(keys);
     },
@@ -40,9 +48,9 @@ const { listingRouter, listCacheKey, FEATURED_CANDIDATES_KEY } =
   await import("../../src/backend/router/listing");
 // A fresh request per call, as in production: the session check is cached
 // per request.
-const caller = () =>
+const caller = (url = "http://localhost/admin/trpc") =>
   listingRouter.createCaller({
-    req: new Request("http://localhost/admin/trpc"),
+    req: new Request(url),
     resHeaders: new Headers(),
     waitUntil: (promise) => {
       background.push(promise);
@@ -94,6 +102,7 @@ beforeEach(() => {
   batches.length = 0;
   background.length = 0;
   deletedKeys.length = 0;
+  setCalls.length = 0;
   Object.assign(db, {
     batch: async (queries: PromiseLike<unknown>[]) => {
       batches.push(queries.length);
@@ -207,6 +216,34 @@ test("featured lists come as previews in insertion order, most visited first", a
     preview: ["a1", "a2", "a3"],
   });
   expect(featured[0].label).toBe("alpha00000000000"); // most visited first
+});
+
+test("refreshing featured re-ranks now, stamps the pool and logs it", async () => {
+  const result = await caller().refreshFeatured();
+  await Promise.all(background);
+
+  expect(result).toMatchObject({ poolSize: 4, top: "Oldest" });
+  expect(setCalls).toHaveLength(1);
+  const [stored] = setCalls;
+  expect(stored.key).toBe(FEATURED_CANDIDATES_KEY);
+  expect(stored.metadata).toEqual({ refreshedAt: result.refreshedAt });
+  const pool = stored.value as { label: string }[];
+  // Visited lists lead in visit order; the filler follows.
+  expect(pool.slice(0, 2).map(({ label }) => label)).toEqual([
+    "alpha00000000000",
+    "charlie000000000",
+  ]);
+  expect(new Set(pool.map(({ label }) => label)).size).toBe(4);
+  expect(
+    sqlite.query("SELECT action, targetCount FROM ActivityLog").all()
+  ).toEqual([{ action: "featured_refresh", targetCount: 4 }]);
+});
+
+test("refreshing featured requires an admin session", async () => {
+  await expect(
+    caller("https://misorter.com/admin/trpc").refreshFeatured()
+  ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  expect(setCalls).toEqual([]);
 });
 
 const childCounts = () =>
