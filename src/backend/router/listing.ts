@@ -16,6 +16,7 @@ import {
   type SQLWrapper,
 } from "drizzle-orm";
 import type { SQLiteSelect } from "drizzle-orm/sqlite-core";
+import type { D1Result } from "@cloudflare/workers-types/index.ts";
 import { customAlphabet } from "nanoid";
 import * as v from "valibot";
 import { CreateListSchema } from "@/utils/list-transfer/schema";
@@ -64,6 +65,29 @@ const LIST_CACHE_TTL: number = 7 * (60 * 60 * 24); // seconds
 // D1 binds at most 100 parameters per statement and each item row binds two
 // (value, listingLabel), so large lists are inserted in chunks.
 const ITEM_INSERT_CHUNK = 50;
+
+/**
+ * Replaces each unpaired UTF-16 surrogate with U+FFFD. D1 stores text as
+ * UTF-8, where a lone surrogate has no encoding: it was silently stored as
+ * three U+FFFD characters. Shared links can't hold such text either way, so
+ * creation normalizes it explicitly (one U+FFFD each) and the response, built
+ * from the input, matches what is stored. The import contract still accepts
+ * lone surrogates (they only arise from JSON escapes such as "\uD800"), so
+ * client and server validation accept exactly the same drafts.
+ */
+const toWellFormed = (text: string) =>
+  text.replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    "\uFFFD"
+  );
+
+const CreateListInputSchema = v.pipe(
+  CreateListSchema,
+  v.transform(({ title, items }) => ({
+    title: toWellFormed(title),
+    items: items.map(({ value }) => ({ value: toWellFormed(value) })),
+  }))
+);
 
 const chunk = <T>(source: T[], size: number): T[][] => {
   const chunks: T[][] = [];
@@ -473,7 +497,7 @@ export const listingRouter = router({
     });
   }),
   create: publicProcedure
-    .input(CreateListSchema)
+    .input(CreateListInputSchema)
     .mutation(async ({ input }) => {
       const newLabel = nanoid();
 
@@ -488,50 +512,44 @@ export const listingRouter = router({
 
       // D1 has no interactive transactions. A batch runs its statements in
       // order inside one implicit transaction and one round trip, so a failed
-      // item insert rolls back the listing too.
-      const [[listing], ...itemResults] = await db.batch([
-        db
-          .insert(listings)
-          .values({
-            label: newLabel,
-            title: input.title,
-            // Items are only ever inserted here, with their list.
-            itemCount: input.items.length,
-          })
-          .returning({ label: listings.label, title: listings.title }),
-        ...itemChunks.map((rows) =>
-          db
-            .insert(items)
-            .values(rows)
-            .returning({ id: items.id, value: items.value })
-        ),
+      // item insert rolls back the listing too. Nothing is RETURNING: the
+      // stored values are exactly the validated input (in input order, which
+      // is also id order), so row counts are all there is to check.
+      const [listingResult, ...itemResults]: D1Result[] = await db.batch([
+        db.insert(listings).values({
+          label: newLabel,
+          title: input.title,
+          // Items are only ever inserted here, with their list.
+          itemCount: input.items.length,
+        }),
+        ...itemChunks.map((rows) => db.insert(items).values(rows)),
       ]);
-      const insertedItems = itemResults.flat();
 
-      if (!listing || listing.label !== newLabel) {
+      if (listingResult.meta.changes !== 1) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to create listing",
         });
       }
 
-      if (insertedItems.length !== input.items.length) {
+      const insertedItems = itemResults.reduce(
+        (total, result) => total + result.meta.changes,
+        0
+      );
+      if (insertedItems !== input.items.length) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to create listing items",
         });
       }
 
-      const result = {
-        ...listing,
-        items: insertedItems
-          .sort((a, b) => a.id - b.id)
-          .map(({ value }) => ({ value })),
-      };
-
       // TODO: axiom log.info("created list", { label: newLabel, title: input.title });
 
-      return result;
+      return {
+        label: newLabel,
+        title: input.title,
+        items: input.items.map(({ value }) => ({ value })),
+      };
     }),
   createVisit: publicProcedure
     .input(

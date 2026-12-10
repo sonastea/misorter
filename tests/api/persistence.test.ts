@@ -6,7 +6,8 @@ import { serializeNativeJson } from "../../src/utils/list-transfer/serialize";
 
 // Mock external storage only. The real tRPC validation and handlers run below.
 // In particular, this batch stub makes no claim about D1 rollback.
-let returnedItems: { id: number; value: string }[];
+// Rows D1 reports written per item insert; undefined reports every row.
+let itemChanges: number | undefined;
 let insertFailure: Error | undefined;
 let storedList: List | undefined;
 // What a read replica returns; by default it has caught up with the primary.
@@ -14,19 +15,17 @@ let replicaList: () => List | undefined;
 let storedLists: List[];
 let cacheWrite: Promise<void>;
 const background: Promise<unknown>[] = [];
+// Inserts resolve to D1's run() result: no rows, only `meta.changes`.
 const insertListing = mock(
-  (row: { label: string; title: string; itemCount: number }) => ({
-    // Mirrors `.returning({ label, title })`.
-    returning: async () => [{ label: row.label, title: row.title }],
+  async (_row: { label: string; title: string; itemCount: number }) => ({
+    meta: { changes: 1 },
   })
 );
 const insertItems = mock(
-  (_rows: { listingLabel: string; value: string }[]) => ({
-    returning: async () => {
-      if (insertFailure) throw insertFailure;
-      return returnedItems;
-    },
-  })
+  async (rows: { listingLabel: string; value: string }[]) => {
+    if (insertFailure) throw insertFailure;
+    return { meta: { changes: itemChanges ?? rows.length } };
+  }
 );
 const findFirst = mock(async () => storedList);
 const findMany = mock(async () => storedLists);
@@ -86,17 +85,44 @@ beforeEach(() => {
     cacheGetMany,
   ])
     boundary.mockClear();
-  returnedItems = [
-    { id: 30, value: "Zulu" },
-    { id: 10, value: "Zulu" },
-    { id: 20, value: " Alpha\n🎵 " },
-  ];
+  itemChanges = undefined;
   insertFailure = undefined;
   storedList = undefined;
   storedLists = [];
   replicaList = () => storedList;
   cacheWrite = Promise.resolve();
   background.length = 0;
+});
+
+test("lone surrogates are stored and returned as U+FFFD, one each", async () => {
+  // Accepted by the shared draft contract (JSON escapes can produce them),
+  // but UTF-8 storage can't hold them.
+  const draft = {
+    title: "Odd \uD800 title",
+    items: [
+      { value: "pair 😀 kept" },
+      { value: "high \uD83D, low \uDE00" },
+      { value: "\uDC00\uD800" },
+    ],
+  };
+  const created = await caller.create(draft);
+  const expected = {
+    title: "Odd \uFFFD title",
+    items: [
+      { value: "pair 😀 kept" },
+      { value: "high \uFFFD, low \uFFFD" },
+      { value: "\uFFFD\uFFFD" },
+    ],
+  };
+  expect(created).toEqual({ label: created.label, ...expected });
+  expect(insertListing).toHaveBeenCalledWith({
+    label: created.label,
+    title: expected.title,
+    itemCount: 3,
+  });
+  expect(insertItems).toHaveBeenCalledWith(
+    expected.items.map(({ value }) => ({ listingLabel: created.label, value }))
+  );
 });
 
 test("direct creation enforces shared rules before persistence", async () => {
@@ -115,7 +141,7 @@ test("direct creation enforces shared rules before persistence", async () => {
   expect(getDb).not.toHaveBeenCalled();
 });
 
-test("creation preserves insertion values and orders returned rows under a fresh label", async () => {
+test("creation preserves insertion values and order under a fresh label", async () => {
   const draft = {
     title: "  Music 🎵  ",
     items: [{ value: "Zulu" }, { value: " Alpha\n🎵 " }, { value: "Zulu" }],
@@ -146,7 +172,7 @@ test("rejected or incomplete item insertion never reports successful creation", 
     cause: insertFailure,
   });
   insertFailure = undefined;
-  returnedItems = [{ id: 1, value: "A" }];
+  itemChanges = 1;
   await expect(caller.create(draft)).rejects.toMatchObject({
     code: "INTERNAL_SERVER_ERROR",
     message: "Failed to create listing items",
@@ -392,4 +418,19 @@ test("featured lists missing from KV are read whole from the primary", async () 
   expect(cacheSet.mock.calls.map(([key]) => key).sort()).toEqual(
     [listCacheKey(empty), listCacheKey(full)].sort()
   );
+});
+
+test("large lists are written in chunks and returned whole, in input order", async () => {
+  const draft = {
+    title: "Many",
+    items: Array.from({ length: 120 }, (_, i) => ({ value: `Item ${i}` })),
+  };
+  const created = await caller.create(draft);
+  expect(created).toEqual({ label: created.label, ...draft });
+  expect(insertItems.mock.calls.map(([rows]) => rows.length)).toEqual([
+    50, 50, 20,
+  ]);
+  expect(
+    insertItems.mock.calls.flatMap(([rows]) => rows.map(({ value }) => value))
+  ).toEqual(draft.items.map(({ value }) => value));
 });
