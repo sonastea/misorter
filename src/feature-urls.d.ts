@@ -5,6 +5,11 @@ declare module "virtual:feature-urls" {
   export const CreatePollButton: string;
 }
 
+declare module "virtual:feature-urls/ResultsPng" {
+  const url: string;
+  export default url;
+}
+
 declare module "virtual:feature-urls/Toaster" {
   const url: string;
   export default url;

@@ -1,38 +1,35 @@
 import { Button } from "@headlessui/react";
 import { useRef, useState } from "react";
+import resultsPngUrl from "virtual:feature-urls/ResultsPng";
 import { toast } from "@/utils/notify";
+import { retryable } from "@/utils/retry-import";
 import type { ResultRow } from "@/utils/sort-engine";
-import { renderResultPages } from "@/utils/results-png";
-import { zipStore } from "@/utils/zip";
 
-function download(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  try {
-    link.href = url;
-    link.download = filename;
-    document.body.append(link);
-    link.click();
-  } finally {
-    link.remove();
-    // Revoke once the browser has taken the download.
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-}
+// Its own URL module: the shared one changes with every feature chunk.
+const loadResultsPng = retryable(
+  () => import("@/utils/results-png"),
+  resultsPngUrl
+);
 
-const baseName = () =>
-  `misorter-results-${new Date().toLocaleString("default", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })}`;
+/** Start loading the renderer once someone heads for the button. */
+const preload = () => {
+  loadResultsPng().catch(() => {
+    // Reported when they press it; the press retries.
+  });
+};
+
+type Status =
+  | { kind: "idle" }
+  | { kind: "busy"; progress: number }
+  | { kind: "error"; message: string };
 
 /**
- * Downloads the ranking as one PNG, or, when it needs more than one
- * readable page, as a ZIP of numbered PNG pages.
+ * Downloads the ranking as PNG. The renderer loads on intent (hover, focus
+ * or press), so the results never wait on it, and a failed load (offline)
+ * stays inside this control, ready to retry.
  */
 const DownloadAsPngButton = ({ rows }: { rows: readonly ResultRow[] }) => {
-  const [progress, setProgress] = useState<number | null>(null);
+  const [status, setStatus] = useState<Status>({ kind: "idle" });
   const busyRef = useRef(false);
 
   const exportToPng = async () => {
@@ -42,37 +39,44 @@ const DownloadAsPngButton = ({ rows }: { rows: readonly ResultRow[] }) => {
       return;
     }
     busyRef.current = true;
-    setProgress(0);
+    setStatus({ kind: "busy", progress: 0 });
+    let module;
     try {
-      const pages = await renderResultPages(rows, (done, total) =>
-        setProgress(Math.floor((done * 100) / total))
+      module = await loadResultsPng();
+    } catch {
+      busyRef.current = false;
+      setStatus({
+        kind: "error",
+        message:
+          "Couldn’t load the image export. Check your connection and try again.",
+      });
+      return;
+    }
+    try {
+      const pages = await module.downloadResultsPng(rows, (done, total) =>
+        setStatus({
+          kind: "busy",
+          progress: Math.floor((done * 100) / total),
+        })
       );
-      const name = baseName();
-      if (pages.length === 1) {
-        download(pages[0].blob, `${name}.png`);
-      } else {
-        const digits = String(pages.length).length;
-        const entries = await Promise.all(
-          pages.map(async ({ blob }, index) => ({
-            name: `misorter-results-page-${String(index + 1).padStart(digits, "0")}.png`,
-            data: new Uint8Array(await blob.arrayBuffer()),
-          }))
-        );
-        download(zipStore(entries), `${name}.zip`);
+      setStatus({ kind: "idle" });
+      if (pages > 1) {
         toast.success(
-          `Saved ${pages.length} PNG pages in a ZIP file, ${rows.length.toLocaleString()} items in all.`
+          `Saved ${pages} PNG pages in a ZIP file, ${rows.length.toLocaleString()} items in all.`
         );
       }
     } catch (error) {
       console.error(error);
-      toast.error("Unable to export PNG.");
+      setStatus({
+        kind: "error",
+        message: "Couldn’t create the image. Try again.",
+      });
     } finally {
       busyRef.current = false;
-      setProgress(null);
     }
   };
 
-  const busy = progress !== null;
+  const busy = status.kind === "busy";
   return (
     <>
       <Button
@@ -80,12 +84,19 @@ const DownloadAsPngButton = ({ rows }: { rows: readonly ResultRow[] }) => {
         type="button"
         aria-disabled={busy}
         aria-busy={busy}
+        onPointerEnter={preload}
+        onFocus={preload}
         onClick={() => void exportToPng()}
       >
         Download as png
       </Button>
-      <p className="sort-exportStatus" role="status">
-        {busy && `Preparing image… ${progress}%`}
+      <p
+        className="sort-exportStatus"
+        role="status"
+        data-error={status.kind === "error" || undefined}
+      >
+        {status.kind === "busy" && `Preparing image… ${status.progress}%`}
+        {status.kind === "error" && status.message}
       </p>
     </>
   );

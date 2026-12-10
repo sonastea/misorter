@@ -24,8 +24,7 @@ export function featureUrls(): Plugin {
         return `\0${id}`;
     },
     load(id) {
-      const url = (name: string) => {
-        const source = `/src/components/${name}.tsx`;
+      const url = (name: string, source = `/src/components/${name}.tsx`) => {
         return build
           ? `import.meta.ROLLUP_FILE_URL_${this.emitFile({ type: "chunk", id: resolve(root, source.slice(1)) })}`
           : JSON.stringify(source);
@@ -41,6 +40,8 @@ export function featureUrls(): Plugin {
           .join("\n");
       const single = /^\0virtual:feature-urls\/(\w+)$/.exec(id)?.[1];
       if (single === "Toaster") return `export default ${url(single)};`;
+      if (single === "ResultsPng")
+        return `export default ${url(single, "/src/utils/results-png.ts")};`;
     },
   };
 }

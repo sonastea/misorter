@@ -1053,6 +1053,14 @@ html[data-theme="light"] .sort-export:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.sort-exportStatus[data-error] {
+  color: var(--color-red-700);
+}
+
+html[data-theme="dark"] .sort-exportStatus[data-error] {
+  color: var(--color-red-400);
+}
+
 /* PNG pages are drawn off-screen from the ranking data (results-png.ts). */
 .sort-exportStage {
   position: fixed;

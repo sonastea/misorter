@@ -1,6 +1,4 @@
 import {
-  Suspense,
-  lazy,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -13,7 +11,7 @@ import { ListItem } from "src/routes/index";
 import { deleteCookie, getCookie, setCookie } from "@utils/cookies";
 import { trpc } from "@/utils/trpc";
 import { useMutation } from "@tanstack/react-query";
-import DownloadAsPngSkeleton from "./DownloadAsPngSkeleton";
+import DownloadAsPng from "@/components/DownloadAsPngButton";
 import ConfirmModal from "./ConfirmModal";
 import TwitchPollButton from "@/components/CreatePollButtonContainer";
 import ShareLinkButton from "@/components/ShareLinkButton";
@@ -51,8 +49,6 @@ import {
   viewOf,
 } from "@/utils/sort-engine";
 import "@/styles/sort.css";
-
-const DownloadAsPng = lazy(() => import("../components/DownloadAsPngButton"));
 
 /** Result rows mounted at once; the whole ranking stays in memory. */
 const RESULTS_PAGE = 100;
@@ -879,9 +875,7 @@ const Results = ({
               onPage={setPage}
             />
           </div>
-          <Suspense fallback={<DownloadAsPngSkeleton />}>
-            <DownloadAsPng rows={rows} />
-          </Suspense>
+          <DownloadAsPng rows={rows} />
         </>
       )}
     </div>

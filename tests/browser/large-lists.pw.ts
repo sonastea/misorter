@@ -149,7 +149,6 @@ test("long rankings export bounded PNG pages in one ZIP, one job at a time", asy
   page.on("download", () => downloads++);
   const download = page.waitForEvent("download");
   const png = button(page, "Download as png");
-  // Past the lazy button's skeleton.
   await page.locator(".sort-exportStatus").waitFor({ state: "attached" });
   // Progress can be brief; record every status it announces.
   await page.evaluate(() => {

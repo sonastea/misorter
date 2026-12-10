@@ -3,8 +3,14 @@
  * (which shows one page). Each image is one bounded, readable page, built
  * off-screen with the results table's own classes, so fonts, wrapping, ties
  * and the current theme match what's on screen.
+ *
+ * Loaded only when someone heads for the download button, as one chunk
+ * with its dependencies, so retrying its URL after a failed load (offline)
+ * is enough to recover.
  */
+import { getFontEmbedCSS, toBlob } from "html-to-image";
 import type { ResultRow } from "@/utils/sort-engine";
+import { zipStore } from "@/utils/zip";
 
 /** At most this many rows per image. */
 export const PNG_PAGE_ROWS = 100;
@@ -64,7 +70,6 @@ export async function renderResultPages(
   rows: readonly ResultRow[],
   onProgress: (done: number, total: number) => void
 ): Promise<PngPage[]> {
-  const { toBlob, getFontEmbedCSS } = await import("html-to-image");
   const stage = document.createElement("div");
   stage.className = "sort-exportStage";
   stage.setAttribute("aria-hidden", "true");
@@ -113,4 +118,52 @@ export async function renderResultPages(
     stage.remove();
   }
   return pages;
+}
+
+function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  try {
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    // Revoke once the browser has taken the download.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+const baseName = () =>
+  `misorter-results-${new Date().toLocaleString("default", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })}`;
+
+/**
+ * Downloads the ranking as one PNG, or, when it needs more than one
+ * readable page, as a ZIP of numbered PNG pages. Resolves to the number of
+ * pages saved.
+ */
+export async function downloadResultsPng(
+  rows: readonly ResultRow[],
+  onProgress: (done: number, total: number) => void
+) {
+  const pages = await renderResultPages(rows, onProgress);
+  const name = baseName();
+  if (pages.length === 1) {
+    download(pages[0].blob, `${name}.png`);
+  } else {
+    const digits = String(pages.length).length;
+    const entries = await Promise.all(
+      pages.map(async ({ blob }, index) => ({
+        name: `misorter-results-page-${String(index + 1).padStart(digits, "0")}.png`,
+        data: new Uint8Array(await blob.arrayBuffer()),
+      }))
+    );
+    download(zipStore(entries), `${name}.zip`);
+  }
+  return pages.length;
 }
