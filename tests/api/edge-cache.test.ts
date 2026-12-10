@@ -12,6 +12,8 @@ type Row = {
 };
 let scheduleRows: Row[] = [];
 let candidateRows: unknown[] = [];
+// Labels the primary still has, for the check that follows a pool write.
+let liveLabels: string[] = [];
 const background: Promise<unknown>[] = [];
 
 // Drizzle query builders are thenables; resolve to the canned rows.
@@ -33,7 +35,13 @@ const builder = (rows: () => unknown[]) => {
   ) => Promise.resolve(rows()).then(resolve, reject);
   return chain;
 };
-const select = mock(() => builder(() => scheduleRows));
+const select = mock((fields?: Record<string, unknown>) =>
+  builder(() =>
+    fields && "label" in fields
+      ? liveLabels.map((label) => ({ label }))
+      : scheduleRows
+  )
+);
 // The ranking query is raw SQL through `db.all` (see featured-ranking.test.ts
 // for its behavior against real SQLite).
 const all = mock(async () => candidateRows);
@@ -43,6 +51,9 @@ const store = new Map<
   string,
   { value: unknown; metadata: { refreshedAt: number; source?: string } | null }
 >();
+const cacheDel = mock(async (...keys: string[]) => {
+  for (const key of keys) store.delete(key);
+});
 const cacheSet = mock(
   async (
     key: string,
@@ -62,9 +73,10 @@ mock.module("../../src/utils/cache", () => ({
     get: async (key: string) => store.get(key)?.value ?? null,
     getMany: async (keys: string[]) => keys.map(() => null),
     set: cacheSet,
-    del: async () => {},
+    del: cacheDel,
   }),
 }));
+mock.module("../../src/utils/delay", () => ({ delay: async () => {} }));
 
 const { noticeRouter, NOTICE_SCHEDULE_KEY } =
   await import("../../src/backend/router/notice");
@@ -97,9 +109,11 @@ beforeEach(() => {
   all.mockClear();
   getDb.mockClear();
   cacheSet.mockClear();
+  cacheDel.mockClear();
   background.length = 0;
   scheduleRows = [];
   candidateRows = [];
+  liveLabels = [];
 });
 
 test("a notice cache miss reads D1 once and caches the schedule", async () => {
@@ -142,10 +156,13 @@ test("the cron re-ranks featured lists into KV and leaves notices alone", async 
   candidateRows = [
     { label: "top", title: "Top", itemCount: 2, preview: '["A","B"]' },
   ];
+  liveLabels = ["top"];
 
   await refreshEdgeCaches(at);
   expect(all).toHaveBeenCalledTimes(1);
-  expect(select).not.toHaveBeenCalled();
+  // Only the check that the pooled lists still exist; no notice query.
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(cacheDel).not.toHaveBeenCalled();
   expect(cacheSet).toHaveBeenCalledTimes(1);
   expect(cacheSet).toHaveBeenCalledWith(
     FEATURED_CANDIDATES_KEY,
@@ -156,6 +173,20 @@ test("the cron re-ranks featured lists into KV and leaves notices alone", async 
   // The entry outlives the 6-hour schedule, so one missed run is harmless.
   expect(cacheSet.mock.calls[0][2]).toBeGreaterThan(6 * 60 * 60);
   expect(store.has(NOTICE_SCHEDULE_KEY)).toBe(false);
+});
+
+test("a cron pool naming a list deleted mid-run is dropped again", async () => {
+  candidateRows = [
+    { label: "kept", title: "Kept", itemCount: 1, preview: '["A"]' },
+    { label: "gone", title: "Gone", itemCount: 1, preview: '["B"]' },
+  ];
+  // "gone" was deleted after the ranking query read it.
+  liveLabels = ["kept"];
+
+  await refreshEdgeCaches(Date.now());
+  expect(cacheSet).toHaveBeenCalledTimes(1);
+  expect(cacheDel).toHaveBeenCalledWith(FEATURED_CANDIDATES_KEY);
+  expect(store.has(FEATURED_CANDIDATES_KEY)).toBe(false);
 });
 
 test("a failed re-rank is logged and leaves the cache untouched", async () => {

@@ -46,6 +46,8 @@ mock.module("../../src/utils/cache", () => ({
     },
   }),
 }));
+// Waits (the second invalidation pass) are instant here.
+mock.module("../../src/utils/delay", () => ({ delay: async () => {} }));
 // Signed in through the localhost dev sign-in (see src/backend/auth.ts), so
 // the real session check runs without mocking any module.
 process.env.ACCESS_DEV_EMAIL = "admin@localhost";
@@ -364,21 +366,27 @@ test("deletes drop both list key formats and the featured pool, found or not", a
   const alpha = "alpha00000000000";
   const gone = "gone000000000000";
   await caller().delete({ label: alpha });
+  await Promise.all(background.splice(0));
   await expect(caller().delete({ label: gone })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
+  await Promise.all(background.splice(0));
   await expect(caller().deleteMany({ labels: [gone] })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
+  await Promise.all(background.splice(0));
   const expected = (label: string) => [
     listCacheKey(label),
     label, // the pre-namespace key, which older Worker versions read
     FEATURED_CANDIDATES_KEY,
     "featured:candidates", // the v1 pool, which older Worker versions read
   ];
-  // The second drop of each follows REPLICA_LAG_GRACE_MS later.
+  // Each delete drops them twice: again after REPLICA_LAG_GRACE_MS.
   expect(deletedKeys).toEqual([
     expected(alpha),
+    expected(alpha),
+    expected(gone),
+    expected(gone),
     expected(gone),
     expected(gone),
   ]);

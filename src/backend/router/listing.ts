@@ -3,6 +3,7 @@ import { DbClient, getDb, getReadDb } from "@/db/client";
 import { activityLogs, items, listings, visits } from "@/db/schema";
 import { getCache } from "@/utils/cache";
 import { storeRefreshed } from "@/utils/cache-refresh";
+import { delay } from "@/utils/delay";
 import { refreshSources, type RefreshSource } from "@/utils/refresh-source";
 import { TRPCError } from "@trpc/server";
 import {
@@ -317,6 +318,82 @@ export const queryFeaturedCandidates = async (
   }));
 };
 
+// KV accepts one write per second to a key: a delete right after a put to
+// the same key can be rejected (429), so a correcting delete waits this long
+// first, and retries once.
+const KV_SAME_KEY_WRITE_GAP_MS = 1_100;
+
+/** The labels of `labels` that exist on the primary. */
+const existingListLabels = async (db: DbClient, labels: string[]) => {
+  const rows = await db
+    .select({ label: listings.label })
+    .from(listings)
+    .where(inArray(listings.label, labels));
+  return new Set(rows.map(({ label }) => label));
+};
+
+/**
+ * Completes a KV fill: once `key` holds a value naming `labels` (as read from
+ * the primary), confirms on the primary that every one of those lists still
+ * exists, and drops the entry if one is gone. Never throws; failures are
+ * logged.
+ *
+ * A fill can read a list just before an admin deletes it, then land its put
+ * after the delete has invalidated KV (both passes). This check runs after
+ * the put has finished. If it runs after the delete committed, it sees the
+ * list gone and drops the entry. If it runs before, the put finished before
+ * the delete committed, so the delete's own drops (which start after the
+ * commit) remove it. Either way no entry written by this Worker outlives a
+ * successful delete in KV's central store; edge locations may still serve a
+ * copy they read in the last 60 seconds (KV's read cache), and a Worker
+ * version without this check (during a rollout) can still write one.
+ */
+const confirmFill = async (key: string, labels: string[], context: string) => {
+  if (labels.length === 0) return;
+  try {
+    const found = await existingListLabels(getDb(), labels);
+    if (labels.every((label) => found.has(label))) return;
+    for (let attempt = 1; ; attempt++) {
+      await delay(KV_SAME_KEY_WRITE_GAP_MS);
+      try {
+        await getCache().del(key);
+        return;
+      } catch (e) {
+        if (attempt === 2) throw e;
+      }
+    }
+  } catch (e) {
+    console.error(`Cache fill check error on ${context}:`, e);
+  }
+};
+
+/**
+ * Stores a featured pool ranked on the primary (by the cron, an admin or a
+ * request miss), then drops it again if a pooled list was deleted meanwhile
+ * (see confirmFill). A failed put still throws, after the check.
+ */
+export const storeFeaturedCandidates = async (
+  candidates: FeaturedPreview[],
+  now: number,
+  source: RefreshSource
+) => {
+  try {
+    await storeRefreshed(
+      FEATURED_CANDIDATES_KEY,
+      candidates,
+      FEATURED_CANDIDATES_TTL,
+      now,
+      source
+    );
+  } finally {
+    await confirmFill(
+      FEATURED_CANDIDATES_KEY,
+      candidates.map(({ label }) => label),
+      "featured candidates"
+    );
+  }
+};
+
 const loadFeaturedCandidates = async (
   db: DbClient,
   ctx: { waitUntil: (promise: Promise<unknown>) => void }
@@ -325,13 +402,7 @@ const loadFeaturedCandidates = async (
   const candidates = await queryFeaturedCandidates(db, now);
 
   ctx.waitUntil(
-    storeRefreshed(
-      FEATURED_CANDIDATES_KEY,
-      candidates,
-      FEATURED_CANDIDATES_TTL,
-      now,
-      "request"
-    ).catch((e) => {
+    storeFeaturedCandidates(candidates, now, "request").catch((e) => {
       console.error("Cache set error on featured candidates:", e);
     })
   );
@@ -356,7 +427,7 @@ const invalidateListCaches = async (labels: string[], context: string) => {
         console.error(`Cache del error on ${context}:`, e);
       });
   await drop();
-  await new Promise((resolve) => setTimeout(resolve, REPLICA_LAG_GRACE_MS));
+  await delay(REPLICA_LAG_GRACE_MS);
   await drop();
 };
 
@@ -428,14 +499,18 @@ const findList = async (db: DbClient, label: string): Promise<FoundList> => {
 
 /**
  * KV fills read the primary: list entries live for days, so they must not
- * capture a replica that has not yet applied a delete.
+ * capture a replica that has not yet applied a delete. The put is confirmed
+ * against the primary afterwards (confirmFill), so a fill racing a delete
+ * can't bring the list back.
  */
-const cacheList = (key: string, list: List) =>
-  getCache()
+const cacheList = async (key: string, list: List) => {
+  await getCache()
     .set(key, list, LIST_CACHE_TTL)
     .catch((e) => {
       console.error("Cache set error:", e);
     });
+  await confirmFill(key, [list.label], "list fill");
+};
 
 const refillListCache = async (key: string, label: string) => {
   const { list } = await findList(getDb(), label);
@@ -602,13 +677,7 @@ export const listingRouter = router({
     const candidates = await queryFeaturedCandidates(db, now);
 
     try {
-      await storeRefreshed(
-        FEATURED_CANDIDATES_KEY,
-        candidates,
-        FEATURED_CANDIDATES_TTL,
-        now,
-        "admin"
-      );
+      await storeFeaturedCandidates(candidates, now, "admin");
     } catch (e) {
       console.error("Cache set error on featured refresh:", e);
       throw new TRPCError({

@@ -50,6 +50,13 @@ const replicaRun = mock(async () =>
   d1Result(replicaList(), replicaServedByPrimary)
 );
 const getReadDb = mock(() => ({ run: replicaRun }));
+// The check after a KV fill: which of the filled lists the primary still has.
+const existenceCheck = mock(async () =>
+  storedList ? [{ label: storedList.label }] : []
+);
+const select = () => ({
+  from: () => ({ where: existenceCheck }),
+});
 const getDb = mock(() => ({
   // Statements are built eagerly by the mocks, so a batch just awaits them.
   batch: async (queries: Promise<unknown>[]) => Promise.all(queries),
@@ -60,6 +67,7 @@ const getDb = mock(() => ({
   },
   run: primaryRun,
   all: rankAll,
+  select,
 }));
 const cacheGet = mock(async (_label: string): Promise<unknown> => null);
 const cacheSet = mock(
@@ -97,6 +105,7 @@ beforeEach(() => {
     replicaRun,
     getReadDb,
     getDb,
+    existenceCheck,
     cacheGet,
     cacheSet,
     cacheDelete,
@@ -446,7 +455,10 @@ test("a list the primary served through the replica session is cached as read", 
   replicaServedByPrimary = true;
   await expect(caller.get({ label })).resolves.toEqual(storedList);
   await Promise.all(background);
-  expect(getDb).not.toHaveBeenCalled();
+  // The primary is only asked whether the list still exists after the put.
+  expect(primaryRun).not.toHaveBeenCalled();
+  expect(existenceCheck).toHaveBeenCalledTimes(1);
+  expect(cacheDelete).not.toHaveBeenCalled();
   expect(cacheSet).toHaveBeenCalledWith(
     listCacheKey(label),
     storedList,
