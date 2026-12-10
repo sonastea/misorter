@@ -1995,10 +1995,14 @@ html[data-theme="light"] .home-listInput {
   outline-offset: -3px;
 }
 
+/* The 44px remove button sets a one-line row's height (50px with the
+   border and padding); the editor's padding centres its single line on
+   the button, and longer items grow below it. */
 .home-item {
   display: flex;
+  align-items: flex-start;
   margin: 0.2rem;
-  padding: 0.75rem;
+  padding: 0.125rem 0.75rem;
   list-style: none;
   text-align: left;
   text-decoration: none;
@@ -2043,6 +2047,10 @@ html[data-theme="dark"] .home-item:has(.transfer-item-editor:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+}
+
+.home-item .transfer-item-editor {
+  padding: 0.625rem 0.4rem;
 }
 
 .home-item p {
