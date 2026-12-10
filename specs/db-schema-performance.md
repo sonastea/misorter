@@ -233,8 +233,8 @@ search_fts`, paste the SQL in, then run
 
 **Now automated:** Workers Builds runs `bun run build:ci` (unit tests,
 including `tests/api/migrations.test.ts`, then the build) and
-`bun run deploy:ci` (log the Time Travel bookmark, apply pending migrations,
-deploy). Steps 3–5 happen on every push to `master`; see "Automated
+`bun run deploy:ci` (apply pending migrations, deploy; the build log's
+timestamp of the migration step is the restore point). Steps 3–5 happen on every push to `master`; see "Automated
 migrations on deploy" in `DEPLOYMENT.md`. Steps 1–2 and 6 stay manual. 6. **Roll back if needed:** for code, roll back the Worker version in the
 dashboard (old code ignores the new columns). For data,
 `wrangler d1 time-travel restore misorter --bookmark=<saved>` (this

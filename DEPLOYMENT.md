@@ -287,13 +287,11 @@ A push to `master` runs, in order, stopping at the first failure:
    and checks the results. A failing test stops the build before anything
    touches D1.
 2. `bun run build`
-3. `wrangler d1 time-travel info DB`: prints the current Time Travel
-   bookmark into the build log. That is the restore point from just before
-   the migration.
-4. `wrangler d1 migrations apply DB --remote --force`: applies pending
+3. `wrangler d1 migrations apply DB --remote --force`: applies pending
    migrations (a no-op when there are none). A failing migration stops the
-   deploy, so the previous Worker version keeps serving.
-5. `wrangler deploy`
+   deploy, so the previous Worker version keeps serving. The build log
+   timestamps this step, which is the restore point (see below).
+4. `wrangler deploy`
 
 Migrations run before the new code goes live, so write them to be
 backward-compatible with the version still serving: add columns with
@@ -321,18 +319,19 @@ any rollout that overlapped list deletes. The remote check lists every KV key
 and reads D1 once per 90 cached lists; it needs a Wrangler login with D1 and
 KV access.
 
-The build token needs D1 permissions (time travel, migrations) in addition to
+The build token needs D1 permissions (migrations) in addition to
 Workers deploy. Pushes that only change `migrations/` trigger a build (it is
 not in the build watch exclusions).
 
-**Restoring after a bad migration:** copy the bookmark from the build log,
-then
+**Restoring after a bad migration:** in the build log, take the time of the
+`migrations apply` line (just before the migration ran), then
 
 ```bash
-wrangler d1 time-travel restore misorter --bookmark=<bookmark from the log>
+wrangler d1 time-travel restore misorter --timestamp=<RFC3339 or Unix time>
 ```
 
-This overwrites the database in place (in-flight queries are cancelled), and
+Time Travel keeps 7 days on Workers Free and 30 days on Workers Paid. This
+overwrites the database in place (in-flight queries are cancelled), and
 prints a bookmark to undo the restore. Roll back the Worker version in the
 dashboard (Workers & Pages → `misorter` → Deployments) if the code also needs
 to go back.
