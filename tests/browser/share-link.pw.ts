@@ -341,4 +341,23 @@ test("ties have dense ranks, and the finished ranking leads with its download", 
   ]);
   expect(download!.y).toBeLessThan(first!.y);
   await expect(png).toBeEnabled();
+
+  // The ranking can be tucked away and back; the header, steps and
+  // download stay, and focus stays on the toggle.
+  const hide = page.getByRole("button", { name: "Hide ranking" });
+  const show = page.getByRole("button", { name: "Show ranking" });
+  await expect(hide).toHaveAttribute("aria-expanded", "true");
+  await hide.click();
+  await expect(show).toBeFocused();
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await expect(table).toHaveCount(0);
+  await expect(page.getByText("Items with the same number tied.")).toBeHidden();
+  await expect(header).toContainText("Ranking complete");
+  await expect(png).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Undo last choice" })
+  ).toBeVisible();
+  await show.click();
+  await expect(hide).toBeFocused();
+  await expect(table.getByRole("cell")).toHaveText(cells);
 });

@@ -112,7 +112,9 @@ test("the editor pages long lists and keeps focus, edits and actions in reach", 
   );
 });
 
-test("results page through the full ranking", async ({ page }) => {
+test("results page through the full ranking and keep the page when reopened", async ({
+  page,
+}) => {
   await api(page);
   await page.goto("/");
   const items = values(250);
@@ -125,6 +127,26 @@ test("results page through the full ranking", async ({ page }) => {
   await expect(pager.getByRole("status")).toHaveText("1–100 of 250");
   await pager.getByRole("button", { name: "Next results" }).click();
   await expect(table.getByRole("row").nth(1)).toHaveText("101Item 101");
+
+  // Collapsing and reopening from the keyboard keeps the page.
+  const toggle = page.getByRole("button", { name: /^(Hide|Show) ranking$/ });
+  const controls = await toggle.getAttribute("aria-controls");
+  expect(controls).toBeTruthy();
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveText("Show ranking");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await expect(table).toHaveCount(0);
+  await expect(pager).toHaveCount(0);
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveText("Hide ranking");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveAttribute("aria-controls", controls!);
+  await expect(toggle).toBeFocused();
+  await expect(pager.getByRole("status")).toHaveText("101–200 of 250");
+  await expect(table.getByRole("row").nth(1)).toHaveText("101Item 101");
+
   // A long ranking says up front that it saves a ZIP.
   await expect(button(page, "Download ranking")).toHaveAccessibleDescription(
     "Saves a ZIP file of PNG images, up to 100 items each."

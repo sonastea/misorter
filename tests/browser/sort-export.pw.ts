@@ -241,6 +241,39 @@ for (const width of [390, 1280]) {
   });
 }
 
+test("hiding and reopening the ranking doesn't let a second export start", async ({
+  page,
+}) => {
+  const values = Array.from({ length: 300 }, (_, i) => `Item ${i + 1}`);
+  await finishedResults(page, values);
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  // Hold the export's font fetch, so the job is still running while the
+  // ranking is hidden and reopened.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/fonts/**", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const png = page.getByRole("button", { name: "Download ranking" });
+  await png.click();
+  await expect(png).toHaveAttribute("aria-busy", "true");
+  await page.getByRole("button", { name: "Hide ranking" }).click();
+  // Download stays in reach, still the same busy job.
+  await expect(png).toHaveAttribute("aria-busy", "true");
+  await page.getByRole("button", { name: "Show ranking" }).click();
+  await expect(png).toHaveAttribute("aria-busy", "true");
+  // A press while it runs (aria-disabled, so forced) doesn't start another.
+  await png.click({ force: true });
+  const download = page.waitForEvent("download");
+  release();
+  await download;
+  await expect(png).not.toHaveAttribute("aria-busy", "true");
+  await page.waitForLoadState("networkidle");
+  expect(downloads).toBe(1);
+});
+
 test("taking back the final choice cancels a running export", async ({
   page,
 }) => {
