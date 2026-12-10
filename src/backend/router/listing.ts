@@ -142,9 +142,10 @@ const decodeCached = (cached: unknown): unknown => {
   }
 };
 
-const parseCachedList = (cached: unknown): List | null => {
+/** A cached list, if it is well formed and is the list `label` names. */
+const parseCachedList = (cached: unknown, label: string): List | null => {
   const result = v.safeParse(CachedListSchema, decodeCached(cached));
-  return result.success ? result.output : null;
+  return result.success && result.output.label === label ? result.output : null;
 };
 
 const parseCandidates = (cached: unknown): FeaturedCandidate[] | null => {
@@ -287,17 +288,43 @@ const deleteListings = async (
   return deleted;
 };
 
-const findList = (db: DbClient, label: string) =>
-  db.query.listings.findFirst({
-    where: { label },
-    columns: { label: true, title: true },
-    with: {
-      items: {
-        columns: { value: true },
-        orderBy: { id: "asc" },
-      },
+// One query for the lists and their items (a JSON subquery per list, walking
+// Item_listingLabel_idx in id order), so a list either comes back whole or
+// not at all: an empty list is never confused with a missing one.
+const listColumns = {
+  columns: { label: true, title: true },
+  with: {
+    items: {
+      columns: { value: true },
+      orderBy: { id: "asc" },
     },
+  },
+} as const;
+
+const findList = (db: DbClient, label: string): Promise<List | undefined> =>
+  db.query.listings.findFirst({ where: { label }, ...listColumns });
+
+const findLists = (db: DbClient, labels: string[]): Promise<List[]> =>
+  db.query.listings.findMany({
+    where: { label: { in: labels } },
+    ...listColumns,
   });
+
+/**
+ * KV fills read the primary: list entries live for days, so they must not
+ * capture a replica that has not yet applied a delete.
+ */
+const cacheList = (key: string, list: List) =>
+  getCache()
+    .set(key, list, LIST_CACHE_TTL)
+    .catch((e) => {
+      console.error("Cache set error:", e);
+    });
+
+const refillListCache = async (key: string, label: string) => {
+  const list = await findList(getDb(), label);
+  if (list) await cacheList(key, list);
+};
 
 const VisitSourceSchema = v.picklist(["URL", "FEATURED", "NEW"]);
 type VisitSource = v.InferInput<typeof VisitSourceSchema>;
@@ -355,7 +382,7 @@ export const listingRouter = router({
       let list: List | null = null;
       let invalidCached = false;
       if (cachedResult != null) {
-        list = parseCachedList(cachedResult);
+        list = parseCachedList(cachedResult, input.label);
         if (!list) {
           console.error("Invalid cached list", key, cachedResult);
           invalidCached = true;
@@ -363,21 +390,25 @@ export const listingRouter = router({
       }
 
       if (!list) {
-        // A replica may briefly lag the primary. Misses are rare (bad links or
-        // a list created moments ago), so confirm one on the primary before
+        // Answer from the nearest replica, but fill KV from the primary (in
+        // the background, so the response doesn't wait on it). A replica may
+        // also briefly lag the primary. Misses are rare (bad links or a list
+        // created moments ago), so confirm one on the primary before
         // reporting the list as missing.
-        const listing =
-          (await findList(getReadDb(), input.label)) ??
-          (await findList(getDb(), input.label));
+        const fromReplica = await findList(getReadDb(), input.label);
+        const fromPrimary = fromReplica
+          ? undefined
+          : await findList(getDb(), input.label);
+        list = fromReplica ?? fromPrimary ?? null;
 
-        list = listing || null;
-
-        if (listing) {
-          // Overwrites an invalid entry. Deleting it separately could land
-          // after, and wipe, this or another request's replacement.
+        // Either write overwrites an invalid entry. Deleting it separately
+        // could land after, and wipe, this or another request's replacement.
+        if (fromPrimary) {
+          ctx.waitUntil(cacheList(key, fromPrimary));
+        } else if (fromReplica) {
           ctx.waitUntil(
-            cache.set(key, list, LIST_CACHE_TTL).catch((e) => {
-              console.error("Cache set error:", e);
+            refillListCache(key, input.label).catch((e) => {
+              console.error("Cache refill error:", e);
             })
           );
         } else if (invalidCached) {
@@ -420,47 +451,29 @@ export const listingRouter = router({
         console.error("Cache bulk get error on featured lists:", e);
         return labels.map(() => null);
       });
-    const listsByLabel = new Map<string, Pick<List, "title" | "items">>();
+    const listsByLabel = new Map<string, List>();
     cachedLists.forEach((cached, index) => {
-      const list = parseCachedList(cached);
+      const list = parseCachedList(cached, labels[index]);
       if (list) listsByLabel.set(labels[index], list);
     });
 
     const missing = labels.filter((label) => !listsByLabel.has(label));
     if (missing.length > 0) {
-      // Rows are grouped per list below, so (listingLabel, id) order is all
-      // that matters. It is also the index order of Item_listingLabel_idx, so
-      // SQLite skips sorting every fetched item by id (about half the rows
-      // read).
-      const rows = await getReadDb()
-        .select({ value: items.value, listingLabel: items.listingLabel })
-        .from(items)
-        .where(inArray(items.listingLabel, missing))
-        .orderBy(items.listingLabel, items.id);
-      for (const label of missing) {
-        const candidate = selected.find((list) => list.label === label)!;
-        const list = {
-          label,
-          title: candidate.title,
-          items: rows
-            .filter((row) => row.listingLabel === label)
-            .map(({ value }) => ({ value })),
-        };
-        listsByLabel.set(label, list);
-        ctx.waitUntil(
-          cache.set(listCacheKey(label), list, LIST_CACHE_TTL).catch((e) => {
-            console.error("Cache set error on featured lists:", e);
-          })
-        );
+      // From the primary, since these fill KV (see cacheList). A list the
+      // pool names but D1 no longer has (deleted since the pool was ranked)
+      // is left out rather than cached or shown as empty.
+      for (const list of await findLists(getDb(), missing)) {
+        listsByLabel.set(list.label, list);
+        ctx.waitUntil(cacheList(listCacheKey(list.label), list));
       }
     }
 
-    return selected.map((candidate): FeaturedList => ({
-      ...candidate,
-      title: listsByLabel.get(candidate.label)!.title,
-      items: listsByLabel.get(candidate.label)!.items,
-      visits: [],
-    }));
+    return selected.flatMap((candidate): FeaturedList[] => {
+      const list = listsByLabel.get(candidate.label);
+      return list
+        ? [{ ...candidate, title: list.title, items: list.items, visits: [] }]
+        : [];
+    });
   }),
   create: publicProcedure
     .input(CreateListSchema)

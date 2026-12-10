@@ -9,6 +9,9 @@ import { serializeNativeJson } from "../../src/utils/list-transfer/serialize";
 let returnedItems: { id: number; value: string }[];
 let insertFailure: Error | undefined;
 let storedList: List | undefined;
+// What a read replica returns; by default it has caught up with the primary.
+let replicaList: () => List | undefined;
+let storedLists: List[];
 let cacheWrite: Promise<void>;
 const background: Promise<unknown>[] = [];
 const insertListing = mock(
@@ -26,6 +29,11 @@ const insertItems = mock(
   })
 );
 const findFirst = mock(async () => storedList);
+const findMany = mock(async () => storedLists);
+const replicaFindFirst = mock(async () => replicaList());
+const getReadDb = mock(() => ({
+  query: { listings: { findFirst: replicaFindFirst } },
+}));
 const getDb = mock(() => ({
   // Statements are built eagerly by the mocks, so a batch just awaits them.
   batch: async (queries: Promise<unknown>[]) => Promise.all(queries),
@@ -34,7 +42,7 @@ const getDb = mock(() => ({
     if (table === items) return { values: insertItems };
     throw new Error("Unexpected insertion table");
   },
-  query: { listings: { findFirst } },
+  query: { listings: { findFirst, findMany } },
 }));
 const cacheGet = mock(async (_label: string): Promise<unknown> => null);
 const cacheSet = mock(
@@ -44,8 +52,7 @@ const cacheDelete = mock(async (..._labels: string[]) => {});
 const cacheGetMany = mock(async (labels: string[]): Promise<unknown[]> =>
   labels.map(() => null)
 );
-// Replica reads share the primary mock, so "never touched D1" covers both.
-mock.module("../../src/db/client", () => ({ getDb, getReadDb: getDb }));
+mock.module("../../src/db/client", () => ({ getDb, getReadDb }));
 mock.module("../../src/utils/cache", () => ({
   getCache: () => ({
     get: cacheGet,
@@ -69,6 +76,9 @@ beforeEach(() => {
     insertListing,
     insertItems,
     findFirst,
+    findMany,
+    replicaFindFirst,
+    getReadDb,
     getDb,
     cacheGet,
     cacheSet,
@@ -83,6 +93,8 @@ beforeEach(() => {
   ];
   insertFailure = undefined;
   storedList = undefined;
+  storedLists = [];
+  replicaList = () => storedList;
   cacheWrite = Promise.resolve();
   background.length = 0;
 });
@@ -156,6 +168,7 @@ test.each([
     cached
   );
   expect(getDb).not.toHaveBeenCalled();
+  expect(getReadDb).not.toHaveBeenCalled();
   expect(cacheDelete).not.toHaveBeenCalled();
 });
 
@@ -179,7 +192,6 @@ test("a malformed cached list is overwritten from D1, never deleted", async () =
       storedList,
       expect.any(Number)
     );
-    expect(findFirst).toHaveBeenCalledTimes(1);
   } finally {
     log.mockRestore();
   }
@@ -191,12 +203,11 @@ test("a list missing on a lagging replica is confirmed on the primary", async ()
     title: "Just created",
     items: [{ value: "A" }],
   };
-  findFirst.mockImplementationOnce(async () => undefined);
+  replicaList = () => undefined;
   storedList = fresh;
   await expect(caller.get({ label: "new0000000000000" })).resolves.toEqual(
     fresh
   );
-  expect(findFirst).toHaveBeenCalledTimes(2);
   await Promise.all(background);
   expect(cacheSet).toHaveBeenCalledWith(
     listCacheKey("new0000000000000"),
@@ -293,5 +304,92 @@ test("labels that no list can have never reach KV or D1", async () => {
   }
   expect(cacheGet).not.toHaveBeenCalled();
   expect(getDb).not.toHaveBeenCalled();
+  expect(getReadDb).not.toHaveBeenCalled();
   expect(background).toEqual([]);
+});
+
+test("a list served by a lagging replica is cached only as the primary has it", async () => {
+  const label = "stale00000000000";
+  const fromReplica = { label, title: "Old", items: [{ value: "A" }] };
+  // Deleted on the primary; the replica has not caught up yet.
+  replicaList = () => fromReplica;
+  await expect(caller.get({ label })).resolves.toEqual(fromReplica);
+  await Promise.all(background);
+  expect(cacheSet).not.toHaveBeenCalled();
+
+  // Edited since: KV gets the primary's version, not the replica's.
+  storedList = { label, title: "New", items: [] };
+  await caller.get({ label });
+  await Promise.all(background);
+  expect(cacheSet.mock.calls).toEqual([
+    [listCacheKey(label), storedList, expect.any(Number)],
+  ]);
+});
+
+test("a cached list under another label is not served", async () => {
+  const label = "mine000000000000";
+  storedList = { label, title: "Mine", items: [{ value: "M" }] };
+  cacheGet.mockImplementationOnce(async () => ({
+    label: "theirs0000000000",
+    title: "Theirs",
+    items: [{ value: "T" }],
+  }));
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(caller.get({ label })).resolves.toEqual(storedList);
+    await Promise.all(background);
+    expect(cacheSet).toHaveBeenCalledWith(
+      listCacheKey(label),
+      storedList,
+      expect.any(Number)
+    );
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("featured lists missing from KV are read whole from the primary", async () => {
+  const candidate = (label: string) => ({
+    id: 1,
+    label,
+    title: `Ranked ${label}`,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+  });
+  const [full, empty, deleted, cached] = [
+    "full000000000000",
+    "empty00000000000",
+    "deleted000000000",
+    "cached0000000000",
+  ];
+  cacheGet.mockImplementationOnce(async () =>
+    [full, empty, deleted, cached].map(candidate)
+  );
+  const cachedList = { label: cached, title: "From KV", items: [] };
+  cacheGetMany.mockImplementationOnce(async (keys: string[]) =>
+    keys.map((key) => (key === listCacheKey(cached) ? cachedList : null))
+  );
+  storedLists = [
+    { label: full, title: "Full", items: [{ value: "1" }, { value: "2" }] },
+    { label: empty, title: "Empty", items: [] },
+  ];
+
+  const featured = await caller.getFeatured();
+  await Promise.all(background);
+
+  // Only the primary is asked, once, and only for the lists KV lacked.
+  expect(getReadDb).not.toHaveBeenCalled();
+  expect(findMany).toHaveBeenCalledTimes(1);
+  expect(featured[0]).toMatchObject({ label: full, title: "Full" });
+  expect(
+    Object.fromEntries(featured.map((list) => [list.label, list.items]))
+  ).toEqual({
+    [full]: [{ value: "1" }, { value: "2" }],
+    [empty]: [],
+    [cached]: [],
+  });
+  // A list the pool names but D1 lacks is neither shown nor cached as empty.
+  expect(cacheSet.mock.calls.map(([key]) => key).sort()).toEqual(
+    [listCacheKey(empty), listCacheKey(full)].sort()
+  );
 });
