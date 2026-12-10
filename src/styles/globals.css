@@ -2009,15 +2009,15 @@ html[data-theme="dark"] .notice-banner {
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+/* Help sits in the page header beside the theme toggle: it scrolls away
+   with the page and never floats over list controls. */
 .supportForm-container {
-  position: fixed;
-  right: 1.25rem;
-  bottom: 1.25rem;
-  z-index: 998;
+  position: absolute;
+  right: 4.75rem;
+  z-index: 40; /* Below modal backdrops (50). */
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.75rem;
+  align-items: center;
+  min-height: 3.75rem;
 }
 
 .supportForm-trigger {
@@ -2028,13 +2028,9 @@ html[data-theme="dark"] .notice-banner {
   padding: 0.6rem 1rem;
   font-size: 0.875rem;
   font-weight: 600;
+  min-height: 2.75rem;
   cursor: pointer;
-  box-shadow: var(--md-shadow-dp1);
-  transition:
-    border-color 0.15s ease,
-    transform 0.15s ease,
-    opacity 0.3s ease,
-    visibility 0.3s;
+  transition: border-color 0.15s ease;
 }
 
 html[data-theme="light"] .supportForm-trigger {
@@ -2044,12 +2040,16 @@ html[data-theme="light"] .supportForm-trigger {
 
 .supportForm-trigger:hover {
   border-color: var(--color-text-secondary);
-  transform: translateY(-1px);
+}
+
+.supportForm-trigger:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
 }
 
 .supportForm-panel {
   width: min(22rem, calc(100vw - 2.5rem));
-  max-height: calc(100dvh - 8rem);
+  max-height: calc(100dvh - 5rem);
   overflow-y: auto;
   background: var(--color-bg-primary);
   border: 1px solid var(--color-bg-tertiary);
@@ -2249,11 +2249,10 @@ html[data-theme="light"] .supportForm-trigger {
 
 .supportForm-panelContainer {
   position: fixed;
+  top: 3.25rem;
   right: 1.25rem;
-  bottom: 5rem;
   display: flex;
-  min-height: 100%;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: flex-end;
   padding: 1rem;
   pointer-events: none;
@@ -2288,7 +2287,7 @@ html[data-theme="light"] .supportForm-trigger {
 .supportForm-panel-enterFrom,
 .supportForm-panel-leaveTo {
   opacity: 0;
-  transform: translateY(1rem) scale(0.95);
+  transform: translateY(-0.5rem) scale(0.95);
 }
 
 .supportForm-panel-enterTo,
@@ -2328,9 +2327,18 @@ html[data-theme="light"] .supportForm-trigger {
     height: 1rem;
   }
 
+  .supportForm-container {
+    right: 3.75rem;
+    min-height: 3.25rem;
+  }
+
+  .supportForm-trigger {
+    padding: 0.5rem 0.875rem;
+  }
+
   .supportForm-panelContainer {
+    top: 2.75rem;
     right: 0;
-    bottom: 4rem;
     left: 0;
     justify-content: center;
   }
@@ -2338,13 +2346,6 @@ html[data-theme="light"] .supportForm-trigger {
   .supportForm-panel {
     width: 100%;
     max-width: 24rem;
-  }
-
-  .supportForm-trigger-hidden {
-    visibility: hidden;
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(100%);
   }
 }
 

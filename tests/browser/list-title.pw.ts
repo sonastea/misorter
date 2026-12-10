@@ -376,26 +376,21 @@ const coveredControls = (page: Page, region: string) =>
   page.evaluate((selector) => {
     const tip = document.querySelector(selector)?.getBoundingClientRect();
     if (!tip) return ["(no tip)"];
-    return (
-      [...document.querySelectorAll("button, input, textarea, a")]
-        .filter((control) => !control.closest(selector))
-        // The floating Help button overlays the page; its own placement is
-        // checked separately.
-        .filter((control) => !control.closest(".supportForm-container"))
-        .filter((control) => {
-          const box = control.getBoundingClientRect();
-          return (
-            box.width > 0 &&
-            box.left < tip.right &&
-            box.right > tip.left &&
-            box.top < tip.bottom &&
-            box.bottom > tip.top
-          );
-        })
-        .map(
-          (control) => control.getAttribute("aria-label") ?? control.textContent
-        )
-    );
+    return [...document.querySelectorAll("button, input, textarea, a")]
+      .filter((control) => !control.closest(selector))
+      .filter((control) => {
+        const box = control.getBoundingClientRect();
+        return (
+          box.width > 0 &&
+          box.left < tip.right &&
+          box.right > tip.left &&
+          box.top < tip.bottom &&
+          box.bottom > tip.top
+        );
+      })
+      .map(
+        (control) => control.getAttribute("aria-label") ?? control.textContent
+      );
   }, region);
 
 for (const viewport of [

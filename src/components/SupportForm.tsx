@@ -6,7 +6,7 @@ import {
   Transition,
   TransitionChild,
 } from "@headlessui/react";
-import { Fragment, lazy, Suspense, useState, useEffect, useRef } from "react";
+import { Fragment, lazy, Suspense, useState, useRef } from "react";
 
 const SupportFormContent = lazy(
   () => import("@/components/SupportFormContent")
@@ -40,27 +40,14 @@ const SupportForm = () => {
   const [isOpen, setIsOpen] = useState(false);
   // Only mount the lazy contents after first use, then retain unfinished drafts.
   const [hasOpened, setHasOpened] = useState(false);
-  const [isVisible, setIsVisible] = useState(true);
   const triggerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      const scrollThreshold = 300;
-      setIsVisible(window.scrollY < scrollThreshold);
-    };
-
-    handleScroll();
-    window.addEventListener("scroll", handleScroll, { passive: true });
-
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
 
   return (
     <div className="supportForm-container">
       <Button
         ref={triggerRef}
         type="button"
-        className={`supportForm-trigger ${!isVisible ? "supportForm-trigger-hidden" : ""}`}
+        className="supportForm-trigger"
         aria-haspopup="dialog"
         onClick={() => {
           setHasOpened(true);

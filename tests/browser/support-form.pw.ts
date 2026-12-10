@@ -165,3 +165,52 @@ test("lazy support form submits trimmed values and resets after success", async 
     "General"
   );
 });
+
+test("Help stays in the page header and never covers list controls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() =>
+    localStorage.setItem("misorter:usage-tips-dismissed:v1", "true")
+  );
+  await page.goto("/");
+  const field = page.getByLabel("Add an item to the list", { exact: true });
+  for (let index = 1; index <= 14; index++) {
+    await field.fill(`Item ${index}`);
+    await field.press("Enter");
+  }
+  const trigger = page.getByRole("button", {
+    name: "Help & Feedback",
+    exact: true,
+  });
+  const overlaps = () =>
+    page.evaluate(() => {
+      const help = document
+        .querySelector(".supportForm-trigger")!
+        .getBoundingClientRect();
+      return [
+        ...document.querySelectorAll("main button, main input, main textarea"),
+      ]
+        .map((control) => control.getBoundingClientRect())
+        .filter(
+          (box) =>
+            box.width > 0 &&
+            box.left < help.right &&
+            box.right > help.left &&
+            box.top < help.bottom &&
+            box.bottom > help.top
+        ).length;
+    });
+  expect(await overlaps()).toBe(0);
+  await page
+    .getByRole("button", { name: "Remove item 1", exact: true })
+    .scrollIntoViewIfNeeded();
+  await page
+    .getByRole("button", { name: "Remove item 14", exact: true })
+    .scrollIntoViewIfNeeded();
+  expect(await overlaps()).toBe(0);
+  // It scrolls away with the header instead of floating over the list.
+  await expect(trigger).not.toBeInViewport();
+  await page.evaluate(() => window.scrollTo({ top: 0 }));
+  await expect(trigger).toBeInViewport();
+});
