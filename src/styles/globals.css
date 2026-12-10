@@ -1594,6 +1594,47 @@ html[data-theme="dark"] .home-listUtility:hover:not(:disabled) {
   font-variant-numeric: tabular-nums;
 }
 
+/* Arrow steps and a page picker, for the editor's action bar. */
+.listPager[data-compact] .listPager-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  padding: 0.5rem;
+}
+
+.listPager-step svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.listPager-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.listPager-select {
+  min-height: 2.75rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--color-control-border);
+  border-radius: 0.5rem;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.listPager-select:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
+}
+
+html[data-theme="dark"] .listPager-select {
+  background: var(--color-bg-secondary);
+}
+
 .listPager .home-listUtility[aria-disabled="true"],
 html[data-theme="dark"] .listPager .home-listUtility[aria-disabled="true"] {
   opacity: 0.5;
@@ -1777,6 +1818,60 @@ html[data-theme="light"] .home-removeItem {
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+
+/* Count or paging, messages and Start. With more than a few items it
+   sticks to the bottom edge, so Start and paging stay in reach. */
+.home-actionBar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: 50vw;
+  padding: 0.5rem 0;
+}
+
+.home-actionBar[data-sticky] {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  flex-flow: row wrap;
+  justify-content: space-between;
+  column-gap: 1rem;
+  /* A little wider than the rows, whose margins reach past the list. */
+  width: calc(50vw + 0.75rem);
+  padding: 0.5rem 0.625rem max(0.5rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-bg-tertiary);
+  background: var(--color-page, var(--color-bg-primary));
+}
+
+/* Messages span the top row; the count or paging shares a row with Start. */
+.home-actionBar[data-sticky] > p:not(.home-count) {
+  flex-basis: 100%;
+  order: -1;
+  margin: 0;
+  text-align: center;
+}
+
+.home-actionBar[data-sticky] .home-listButtons {
+  width: auto;
+  margin: 0 0 0 auto;
+}
+
+/* Keyboard focus scrolls rows clear of the sticky bar. */
+html:has(.home-actionBar[data-sticky]) {
+  scroll-padding-bottom: 9rem;
+}
+
+.home-count {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-actionBar > .home-count {
+  align-self: center;
 }
 
 .home-listButtons {
@@ -2310,8 +2405,13 @@ html[data-theme="light"] .supportForm-trigger {
   }
 
   .home-listTable,
-  .home-inputContainer {
+  .home-inputContainer,
+  .home-actionBar {
     width: 90vw;
+  }
+
+  .home-actionBar[data-sticky] {
+    width: calc(90vw + 0.75rem);
   }
 
   .notice-banner {

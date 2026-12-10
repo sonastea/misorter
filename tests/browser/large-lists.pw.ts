@@ -213,3 +213,45 @@ test("a short ranking still downloads as a single PNG", async ({ page }) => {
   const image = await readFile(await file.path());
   expect(image.subarray(1, 4).toString()).toBe("PNG");
 });
+
+test("on a phone, paging and Start stay on screen and Next shows the new page's first row", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await api(page);
+  await page.goto("/");
+  await importList(page, values(320));
+
+  const pager = page.getByRole("navigation", { name: "Pages of items" });
+  const start = button(page, "Start");
+  // Deep in the first page, the action bar is still in reach.
+  await page.getByLabel("Edit item 30", { exact: true }).focus();
+  await expect(start).toBeInViewport();
+  await expect(pager).toBeInViewport();
+  // A focused row is scrolled clear of the bar, never under it.
+  const covered = await page.evaluate(() => {
+    const row = document.activeElement!.getBoundingClientRect();
+    const bar = document
+      .querySelector(".home-actionBar")!
+      .getBoundingClientRect();
+    return row.bottom > bar.top;
+  });
+  expect(covered).toBe(false);
+
+  const next = pager.getByRole("button", { name: "Next items" });
+  await next.focus();
+  await next.press("Enter");
+  await expect(pager.getByRole("status")).toHaveText("51–100 of 320");
+  await expect(next).toBeFocused();
+  await expect(
+    page.getByLabel("Edit item 51", { exact: true })
+  ).toBeInViewport();
+
+  // More than five pages adds a page picker.
+  await pager.getByLabel("Go to items").selectOption({ label: "301–320" });
+  await expect(pager.getByRole("status")).toHaveText("301–320 of 320");
+  await expect(page.getByLabel("Edit item 301", { exact: true })).toHaveValue(
+    "Item 301"
+  );
+  await expect(start).toBeInViewport();
+});

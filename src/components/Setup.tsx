@@ -28,6 +28,8 @@ import { toast } from "@/utils/notify";
 
 /** Editable rows mounted at once; an imported 1,000-item list pages. */
 const EDITOR_PAGE = 50;
+/** Longer lists keep their action bar on screen while scrolling. */
+const STICKY_MIN_ITEMS = 5;
 
 interface SetupProps {
   onStartSort: (
@@ -198,6 +200,23 @@ const Setup = ({
   const shownPage = Math.min(page, lastPage);
   const pageStart = shownPage * EDITOR_PAGE;
   const listRef = useRef<HTMLUListElement>(null);
+  // After paging, the first new row is scrolled into view (above the
+  // sticky bar); focus stays on the pager.
+  const scrollAfterPageRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!scrollAfterPageRef.current) return;
+    scrollAfterPageRef.current = false;
+    const row = listRef.current?.firstElementChild;
+    if (!row) return;
+    const top = row.getBoundingClientRect().top;
+    // Below the editor's own controls, unless those are already in view.
+    if (top < 0 || top > window.innerHeight / 2)
+      window.scrollBy({ top: top - 16 });
+  });
+  const showPage = (next: number) => {
+    scrollAfterPageRef.current = true;
+    setPage(next);
+  };
   const ownAddItemRef = useRef<HTMLInputElement>(null);
   const setupRef = addItemRef ?? ownAddItemRef;
   // Removing the only row on a page moves to the page before it; focus
@@ -349,11 +368,7 @@ const Setup = ({
         onItemDraftChange={onItemDraftChange}
         onAdd={addItemToList}
       />
-      <div
-        className="home-listUtilities"
-        role="group"
-        aria-label="List import and export"
-      >
+      <div className="home-listUtilities" role="group" aria-label="List tools">
         <Button
           className="home-listUtility"
           aria-disabled={importer.loading}
@@ -378,7 +393,32 @@ const Setup = ({
         >
           Export list
         </Button>
+        {list.length > 0 && (
+          <Button
+            ref={clearRef}
+            className="home-listUtility"
+            onClick={clearList}
+          >
+            Clear list
+          </Button>
+        )}
       </div>
+      {undoable && (
+        <div className="home-cleared">
+          <p id={clearedId} role="status">
+            Cleared {undoable.length.toLocaleString()}{" "}
+            {undoable.length === 1 ? "item" : "items"}.
+          </p>
+          <Button
+            ref={undoRef}
+            className="home-listUtility home-undo"
+            aria-describedby={clearedId}
+            onClick={undoClear}
+          >
+            Undo
+          </Button>
+        </div>
+      )}
       <FeatureLoadStatus
         name="import"
         {...importer}
@@ -408,72 +448,69 @@ const Setup = ({
           />
         ))}
       </ul>
-      <ListPager
-        label="items"
-        page={shownPage}
-        pageSize={EDITOR_PAGE}
-        count={list.length}
-        onPage={setPage}
-      />
-      {list.length < 2 && !validationError && (
-        <p className="home-hint">Add at least two items to start ranking.</p>
-      )}
-      {validationError && (
-        <p className="home-inputErrorMessage" role="alert">
-          {validationError}
-        </p>
-      )}
-      {savedProgress && (
-        <p className="home-progress" id={progressId}>
-          {savedProgress.finished
-            ? "You finished ranking this list."
-            : `In progress: Battle #${savedProgress.battle} · ${savedProgress.percent}% sorted.`}
-        </p>
-      )}
-      {undoable && (
-        <div className="home-cleared">
-          <p id={clearedId} role="status">
-            Cleared {undoable.length.toLocaleString()}{" "}
-            {undoable.length === 1 ? "item" : "items"}.
+      {/* Paging and Start stay in reach: once the rows outgrow the screen,
+          this bar sticks to the bottom edge. */}
+      <div
+        className="home-actionBar"
+        data-sticky={list.length > STICKY_MIN_ITEMS || undefined}
+      >
+        {list.length > EDITOR_PAGE ? (
+          <ListPager
+            label="items"
+            page={shownPage}
+            pageSize={EDITOR_PAGE}
+            count={list.length}
+            onPage={showPage}
+            compact
+            jump
+          />
+        ) : (
+          list.length > 0 && (
+            <p className="home-count">
+              {list.length.toLocaleString()}{" "}
+              {list.length === 1 ? "item" : "items"}
+            </p>
+          )
+        )}
+        {list.length < 2 && !validationError && (
+          <p className="home-hint">Add at least two items to start ranking.</p>
+        )}
+        {validationError && (
+          <p className="home-inputErrorMessage" role="alert">
+            {validationError}
           </p>
-          <Button
-            ref={undoRef}
-            className="home-listUtility home-undo"
-            aria-describedby={clearedId}
-            onClick={undoClear}
-          >
-            Undo
-          </Button>
-        </div>
-      )}
-      <div className="home-listButtons">
-        {list.length > 0 && (
-          <Button ref={clearRef} className="home-reset" onClick={clearList}>
-            Clear list
-          </Button>
         )}
         {savedProgress && (
-          <button
-            className="home-reset"
-            onClick={() => start(false)}
-            aria-disabled={sorter.loading}
-          >
-            Start over
-          </button>
+          <p className="home-progress" id={progressId}>
+            {savedProgress.finished
+              ? "You finished ranking this list."
+              : `In progress: Battle #${savedProgress.battle} · ${savedProgress.percent}% sorted.`}
+          </p>
         )}
-        <button
-          className="home-start"
-          onClick={() => start(!!savedProgress)}
-          aria-disabled={sorter.loading}
-          aria-busy={sorter.loading}
-          aria-describedby={savedProgress ? progressId : undefined}
-        >
-          {!savedProgress
-            ? "Start"
-            : savedProgress.finished
-              ? "View results"
-              : "Resume"}
-        </button>
+        <div className="home-listButtons">
+          {savedProgress && (
+            <button
+              className="home-reset"
+              onClick={() => start(false)}
+              aria-disabled={sorter.loading}
+            >
+              Start over
+            </button>
+          )}
+          <button
+            className="home-start"
+            onClick={() => start(!!savedProgress)}
+            aria-disabled={sorter.loading}
+            aria-busy={sorter.loading}
+            aria-describedby={savedProgress ? progressId : undefined}
+          >
+            {!savedProgress
+              ? "Start"
+              : savedProgress.finished
+                ? "View results"
+                : "Resume"}
+          </button>
+        </div>
       </div>
       {importOpen && ListImportDialog && (
         <ListImportDialog
