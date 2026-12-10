@@ -54,7 +54,8 @@ mock.module("../../src/utils/cache", () => ({
     getMany: cacheGetMany,
   }),
 }));
-const { listingRouter } = await import("../../src/backend/router/listing");
+const { listingRouter, listCacheKey } =
+  await import("../../src/backend/router/listing");
 const caller = listingRouter.createCaller({
   req: new Request("http://localhost/trpc"),
   resHeaders: new Headers(),
@@ -145,21 +146,39 @@ test.each([
   ["parsed object (KV json default)", (list: List) => list],
   ["double-encoded JSON string", (list: List) => JSON.stringify(list)],
 ])("a cached list stored as a %s is served without D1", async (_, encode) => {
-  const cached = { label: "warm", title: "Warm", items: [{ value: "A" }] };
+  const cached = {
+    label: "warm000000000000",
+    title: "Warm",
+    items: [{ value: "A" }],
+  };
   cacheGet.mockImplementationOnce(async () => encode(cached));
-  await expect(caller.get({ label: "warm" })).resolves.toEqual(cached);
+  await expect(caller.get({ label: "warm000000000000" })).resolves.toEqual(
+    cached
+  );
   expect(getDb).not.toHaveBeenCalled();
   expect(cacheDelete).not.toHaveBeenCalled();
 });
 
-test("a malformed cached list is evicted and reloaded from D1", async () => {
-  storedList = { label: "bad", title: "Fresh", items: [{ value: "B" }] };
+test("a malformed cached list is overwritten from D1, never deleted", async () => {
+  storedList = {
+    label: "bad0000000000000",
+    title: "Fresh",
+    items: [{ value: "B" }],
+  };
   cacheGet.mockImplementationOnce(async () => "{not json");
   const log = spyOn(console, "error").mockImplementation(() => {});
   try {
-    await expect(caller.get({ label: "bad" })).resolves.toEqual(storedList);
+    await expect(caller.get({ label: "bad0000000000000" })).resolves.toEqual(
+      storedList
+    );
     await Promise.all(background);
-    expect(cacheDelete).toHaveBeenCalledWith("bad");
+    // A delete could land after (and wipe) the replacement write.
+    expect(cacheDelete).not.toHaveBeenCalled();
+    expect(cacheSet).toHaveBeenCalledWith(
+      listCacheKey("bad0000000000000"),
+      storedList,
+      expect.any(Number)
+    );
     expect(findFirst).toHaveBeenCalledTimes(1);
   } finally {
     log.mockRestore();
@@ -168,38 +187,46 @@ test("a malformed cached list is evicted and reloaded from D1", async () => {
 
 test("a list missing on a lagging replica is confirmed on the primary", async () => {
   const fresh = {
-    label: "new",
+    label: "new0000000000000",
     title: "Just created",
     items: [{ value: "A" }],
   };
   findFirst.mockImplementationOnce(async () => undefined);
   storedList = fresh;
-  await expect(caller.get({ label: "new" })).resolves.toEqual(fresh);
+  await expect(caller.get({ label: "new0000000000000" })).resolves.toEqual(
+    fresh
+  );
   expect(findFirst).toHaveBeenCalledTimes(2);
   await Promise.all(background);
-  expect(cacheSet).toHaveBeenCalledWith("new", fresh, expect.any(Number));
+  expect(cacheSet).toHaveBeenCalledWith(
+    listCacheKey("new0000000000000"),
+    fresh,
+    expect.any(Number)
+  );
 });
 
 test("warm featured caches answer without D1, keeping the top list first", async () => {
   const candidates = Array.from({ length: 8 }, (_, i) => ({
     id: i + 1,
-    label: `list${i}`,
+    label: `list${i}`.padEnd(16, "0"),
     title: `Stale ${i}`,
     createdAt: new Date(0).toISOString(),
     updatedAt: new Date(0).toISOString(),
   }));
   cacheGet.mockImplementationOnce(async () => candidates);
-  cacheGetMany.mockImplementationOnce(async (labels: string[]) =>
-    labels.map((label) => ({
-      label,
-      title: `Fresh ${label}`,
-      items: [{ value: label }],
-    }))
+  cacheGetMany.mockImplementationOnce(async (keys: string[]) =>
+    keys
+      .map((key) => key.slice(listCacheKey("").length))
+      .map((label) => ({
+        label,
+        title: `Fresh ${label}`,
+        items: [{ value: label }],
+      }))
   );
   const featured = await caller.getFeatured();
   expect(getDb).not.toHaveBeenCalled();
   expect(featured).toHaveLength(5);
-  expect(featured[0].label).toBe("list0");
+  expect(featured[0].label).toBe("list000000000000");
   expect(new Set(featured.map(({ label }) => label)).size).toBe(5);
   for (const list of featured) {
     expect(list.title).toBe(`Fresh ${list.label}`);
@@ -210,11 +237,11 @@ test("warm featured caches answer without D1, keeping the top list first", async
 
 test("legacy values remain readable and export identifies incompatibility without truncating", async () => {
   storedList = {
-    label: "legacy",
+    label: "legacy0000000000",
     title: "Legacy",
     items: [{ value: "x".repeat(2001) }, { value: "Short" }],
   };
-  const result = await caller.get({ label: "legacy" });
+  const result = await caller.get({ label: "legacy0000000000" });
   expect(result).toEqual(storedList);
   const exported = serializeNativeJson({
     title: result?.title,
@@ -234,4 +261,37 @@ test("legacy values remain readable and export identifies incompatibility withou
   ]);
   expect(insertListing).not.toHaveBeenCalled();
   await Promise.all(background);
+});
+
+test("a malformed cached list of a missing list is deleted once confirmed", async () => {
+  cacheGet.mockImplementationOnce(async () => ({ label: 1 }));
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(caller.get({ label: "gone000000000000" })).resolves.toBe(null);
+    await Promise.all(background);
+    expect(cacheDelete).toHaveBeenCalledWith(listCacheKey("gone000000000000"));
+    expect(cacheSet).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("labels that no list can have never reach KV or D1", async () => {
+  for (const label of [
+    "featured:candidates",
+    "notice:schedule",
+    "short",
+    listCacheKey("aaaaaaaaaaaaaaaa"),
+    "aaaaaaaaaaaaaaa_",
+    "aaaaaaaaaaaaaaaaa",
+    "",
+  ]) {
+    await expect(caller.get({ label })).resolves.toBeNull();
+    await expect(caller.createVisit({ label })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+  }
+  expect(cacheGet).not.toHaveBeenCalled();
+  expect(getDb).not.toHaveBeenCalled();
+  expect(background).toEqual([]);
 });
