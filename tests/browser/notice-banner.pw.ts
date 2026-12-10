@@ -192,3 +192,20 @@ test("a notice on screen goes when it expires", async ({ page }) => {
   await page.clock.runFor(15_000);
   await expect(banner(page)).toHaveCount(0);
 });
+
+test("an unbroken notice wraps at 320px and keeps Dismiss on screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await api(page, { notice: { ...maintenance, message: "x".repeat(495) } });
+  await page.goto("/");
+  await expect(banner(page)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
+  ).toBe(true);
+  await expect(
+    page.getByRole("button", { name: "Dismiss notice" })
+  ).toBeInViewport({ ratio: 1 });
+});

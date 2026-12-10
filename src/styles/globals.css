@@ -2055,6 +2055,9 @@ html[data-theme="dark"] .home-start:hover {
   font-size: 0.9rem;
   line-height: 1.5;
   flex: 1;
+  /* An unbroken URL or word wraps instead of widening the page. */
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   font-weight: 500;
 }
 
@@ -2217,6 +2220,11 @@ html[data-theme="light"] .supportForm-trigger {
 .supportForm-typeButton-active::before,
 .featuredLists-option[data-checked]::after {
   content: "✓ " / "";
+}
+
+.featuredLists-option {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .featuredLists-option[data-checked] {

@@ -240,3 +240,42 @@ test("an unchanged trending list is replaced without asking", async ({
   await tryIt(page).click();
   await expect(page).toHaveURL(/list=other/);
 });
+
+test("an unbroken trending title wraps instead of scrolling the dialog sideways", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const long = "W".repeat(255);
+  await page.route("**/trpc/**", async (route) => {
+    const url = new URL(route.request().url());
+    const names = url.pathname.split("/trpc/")[1].split(",");
+    const results = names.map((name) => ({
+      result: {
+        data: {
+          json:
+            name === "listing.getFeatured"
+              ? [{ label: "long", title: long, itemCount: 2, preview: ["A"] }]
+              : null,
+        },
+      },
+    }));
+    await route.fulfill({
+      json: url.searchParams.has("batch") ? results : results[0],
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: /trending lists/i }).click();
+  const option = page.getByRole("radio", { name: new RegExp(long) });
+  await option.click();
+  const panel = page.locator(".featuredLists-panel");
+  expect(
+    await panel.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth
+    )
+  ).toBe(true);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
+  ).toBe(true);
+});
