@@ -17,7 +17,9 @@ export function shouldShowSortShortcutTips() {
   }
 }
 
+/** Idempotent: every keyboard choice calls it, but storage is written once. */
 export function rememberSortShortcutTipsDismissal() {
+  if (dismissedThisVisit) return;
   dismissedThisVisit = true;
   try {
     localStorage.setItem(dismissedKey, "true");
