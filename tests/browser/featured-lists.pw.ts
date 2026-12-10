@@ -326,3 +326,87 @@ test("the dialog's header and open action stay on screen while the lists scroll"
   await expect(tryIt(page)).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
 });
+
+const trendingButton = (page: Page) =>
+  page.getByRole("button", { name: "Trending lists", exact: true });
+
+for (const width of [320, 390, 1440]) {
+  test(`the Trending lists button says what it opens at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await featuredApi(page, { chosen });
+    await page.goto("/");
+    const button = trendingButton(page);
+    // The visible label is the accessible name (WCAG 2.5.3).
+    await expect(button).toHaveText(/^Trending( lists)?$/);
+    await expect(button.locator("svg")).toHaveAttribute("aria-hidden", "true");
+    await expect(button).toHaveAttribute("aria-haspopup", "dialog");
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    const box = (await button.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    // One line, clear of the other header controls.
+    expect(box.height).toBeLessThan(50);
+    for (const other of [
+      page.getByRole("button", { name: "Help & Feedback", exact: true }),
+      page.getByRole("button", { name: /^Switch to (dark|light) mode$/ }),
+    ]) {
+      const otherBox = (await other.boundingBox())!;
+      const apart =
+        box.x + box.width <= otherBox.x ||
+        otherBox.x + otherBox.width <= box.x ||
+        box.y + box.height <= otherBox.y ||
+        otherBox.y + otherBox.height <= box.y;
+      expect(apart).toBe(true);
+    }
+    await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("radio", { name: /Chosen/ })).toBeVisible();
+  });
+}
+
+const flameAnimations = (page: Page) =>
+  page.evaluate(
+    () =>
+      document.querySelector(".featuredLists")!.getAnimations({ subtree: true })
+        .length
+  );
+
+test("the flame flickers on the first few arrivals until trending lists are opened", async ({
+  page,
+}) => {
+  await featuredApi(page, { chosen });
+  await page.addInitScript(() =>
+    localStorage.setItem("misorter:usage-tips-dismissed:v1", "true")
+  );
+  for (let visit = 1; visit <= 4; visit++) {
+    await page.goto("/");
+    await expect(trendingButton(page)).toBeVisible();
+    if (visit <= 3) {
+      await expect(trendingButton(page)).toHaveAttribute("data-invite", "true");
+      expect(await flameAnimations(page)).toBeGreaterThan(0);
+    } else {
+      await expect(trendingButton(page)).not.toHaveAttribute("data-invite");
+      expect(await flameAnimations(page)).toBe(0);
+    }
+  }
+
+  // Opening trending lists ends the invitation for good.
+  await page.evaluate(() =>
+    localStorage.removeItem("misorter:trending-invites:v1")
+  );
+  await page.goto("/");
+  await trendingButton(page).click();
+  await expect(page.getByRole("radio", { name: /Chosen/ })).toBeVisible();
+  await page.goto("/");
+  await expect(trendingButton(page)).not.toHaveAttribute("data-invite");
+});
+
+test("the flame stays still with reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await featuredApi(page, { chosen });
+  await page.goto("/");
+  await expect(trendingButton(page)).toHaveAttribute("data-invite", "true");
+  await trendingButton(page).hover();
+  expect(await flameAnimations(page)).toBe(0);
+});

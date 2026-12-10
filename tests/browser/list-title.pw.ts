@@ -454,7 +454,7 @@ for (const viewport of [
     await expect(page.getByRole("radio", { name: /Popular/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(
-      page.getByRole("button", { name: "Explore trending lists" })
+      page.getByRole("button", { name: "Trending lists", exact: true })
     ).toBeFocused();
     await expect(discovery).toHaveCount(0);
   });
