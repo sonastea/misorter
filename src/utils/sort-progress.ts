@@ -39,9 +39,16 @@ type StoredEntry = {
   t: number;
 };
 
-type Store = { v: 1; entries: Record<string, StoredEntry> };
+/**
+ * Each list's progress has its own key, so a battle rewrites only its own
+ * list (a few KB), never every saved list, and tabs sorting different
+ * lists never overwrite each other.
+ */
+const entryPrefix = "misorter:sort-progress:v2:";
+/** The first format: every list in one value. Migrated on first use. */
+const legacyKey = "misorter:sort-progress:v1";
+type LegacyStore = { v: 1; entries: Record<string, StoredEntry> };
 
-const storageKey = "misorter:sort-progress:v1";
 /** Lists kept; at most ~9 KB each (1,000 items is ~9,000 battles). */
 export const MAX_SAVED_SORTS = 10;
 
@@ -82,37 +89,6 @@ export function sortProgressKey(values: readonly string[]) {
   return `${values.length}:${hash(JSON.stringify(values))}`;
 }
 
-function readStore(): Store {
-  try {
-    const parsed: unknown = JSON.parse(
-      localStorage.getItem(storageKey) ?? "null"
-    );
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      "v" in parsed &&
-      parsed.v === 1 &&
-      "entries" in parsed &&
-      parsed.entries &&
-      typeof parsed.entries === "object"
-    ) {
-      return parsed as Store;
-    }
-  } catch {
-    // Unavailable or corrupt storage reads as empty.
-  }
-  return { v: 1, entries: {} };
-}
-
-function writeStore(store: Store) {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(store));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * One letter per decision (l, b, n, r): the compact form saved on this
  * device and written into exported Misorter JSON. Null on any other letter.
@@ -144,20 +120,100 @@ function decode(entry: StoredEntry): SortProgress | null {
   };
 }
 
+function parse(text: string | null): unknown {
+  try {
+    return JSON.parse(text ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object";
+
+function readEntry(key: string): StoredEntry | null {
+  try {
+    const entry = parse(localStorage.getItem(entryPrefix + key));
+    return isObject(entry) ? (entry as StoredEntry) : null;
+  } catch {
+    // Unavailable storage reads as nothing saved.
+    return null;
+  }
+}
+
+/** Saved list keys, read from key names alone (no values parsed). */
+function savedKeys() {
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i);
+      if (name?.startsWith(entryPrefix))
+        keys.push(name.slice(entryPrefix.length));
+    }
+  } catch {
+    // Unavailable storage has nothing saved.
+  }
+  return keys;
+}
+
+/** The legacy single-value store, if one is still present and readable. */
+function readLegacy(): LegacyStore | null {
+  try {
+    const raw = localStorage.getItem(legacyKey);
+    if (raw === null) return null;
+    const parsed = parse(raw);
+    if (isObject(parsed) && parsed.v === 1 && isObject(parsed.entries)) {
+      return parsed as LegacyStore;
+    }
+    // Corrupt or foreign: it never could be read, so let it go.
+    localStorage.removeItem(legacyKey);
+  } catch {
+    // Unavailable storage has no legacy store.
+  }
+  return null;
+}
+
+/**
+ * Moves the legacy store into per-list keys, keeping whichever copy of a
+ * list was saved last. The legacy value is removed only once every list
+ * is copied; until then it is still read as a fallback.
+ */
+function migrateLegacy(): LegacyStore | null {
+  const legacy = readLegacy();
+  if (!legacy) return null;
+  try {
+    for (const [key, entry] of Object.entries(legacy.entries)) {
+      if (!isObject(entry)) continue;
+      const current = readEntry(key);
+      if (current && (current.t ?? 0) >= (entry.t ?? 0)) continue;
+      localStorage.setItem(entryPrefix + key, JSON.stringify(entry));
+    }
+    localStorage.removeItem(legacyKey);
+    return null;
+  } catch {
+    return legacy;
+  }
+}
+
 /** Cheap check so editors can skip hashing when nothing is saved. */
 export function hasSortProgress() {
-  return Object.keys(readStore().entries).length > 0;
+  const legacy = migrateLegacy();
+  return (
+    savedKeys().length > 0 ||
+    (!!legacy && Object.keys(legacy.entries).length > 0)
+  );
 }
 
 export function loadSortProgress(key: string): SortProgress | null {
-  const entry = readStore().entries[key];
+  const legacy = migrateLegacy();
+  const entry = readEntry(key) ?? legacy?.entries[key];
   return entry ? decode(entry) : null;
 }
 
 /** Returns false when storage is unavailable or full. */
 export function saveSortProgress(key: string, progress: SortProgress) {
-  const store = readStore();
-  store.entries[key] = {
+  migrateLegacy();
+  const entry: StoredEntry = {
     d: encodeDecisions(progress.decisions),
     ...(progress.redo.length > 0 && { r: encodeDecisions(progress.redo) }),
     n: progress.battle,
@@ -165,12 +221,22 @@ export function saveSortProgress(key: string, progress: SortProgress) {
     f: progress.finished,
     t: Date.now(),
   };
-  // Keep this list plus the most recently saved others.
-  const others = Object.keys(store.entries)
-    .filter((other) => other !== key)
-    .sort((a, b) => (store.entries[b].t ?? 0) - (store.entries[a].t ?? 0));
-  for (const stale of others.slice(MAX_SAVED_SORTS - 1)) {
-    delete store.entries[stale];
+  try {
+    // A list already saved only replaces itself. A new one first makes
+    // room: keep it plus the most recently saved others.
+    const others = savedKeys().filter((other) => other !== key);
+    if (others.length >= MAX_SAVED_SORTS && readEntry(key) === null) {
+      const stale = others
+        .map((other) => ({ other, t: readEntry(other)?.t ?? 0 }))
+        .sort((a, b) => b.t - a.t)
+        .slice(MAX_SAVED_SORTS - 1);
+      for (const { other } of stale) {
+        localStorage.removeItem(entryPrefix + other);
+      }
+    }
+    localStorage.setItem(entryPrefix + key, JSON.stringify(entry));
+    return true;
+  } catch {
+    return false;
   }
-  return writeStore(store);
 }

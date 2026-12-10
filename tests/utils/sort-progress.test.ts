@@ -8,17 +8,32 @@ import {
   type SortProgress,
 } from "../../src/utils/sort-progress";
 
-const storageKey = "misorter:sort-progress:v1";
+const legacyKey = "misorter:sort-progress:v1";
+const prefix = "misorter:sort-progress:v2:";
+const entryKey = (key: string) => prefix + key;
+const savedKeys = () =>
+  [...storage.data.keys()].filter((name) => name.startsWith(prefix));
 
 class MemoryStorage {
   data = new Map<string, string>();
+  writes: string[] = [];
   failWrites = false;
+  get length() {
+    return this.data.size;
+  }
+  key(index: number) {
+    return [...this.data.keys()][index] ?? null;
+  }
   getItem(key: string) {
     return this.data.get(key) ?? null;
   }
   setItem(key: string, value: string) {
     if (this.failWrites) throw new Error("QuotaExceededError");
+    this.writes.push(key);
     this.data.set(key, value);
+  }
+  removeItem(key: string) {
+    this.data.delete(key);
   }
 }
 
@@ -56,7 +71,7 @@ test("progress round-trips, keeping both and no opinion apart", () => {
   expect(hasSortProgress()).toBe(true);
   expect(loadSortProgress(key)).toEqual(progress());
   // One character per decision.
-  expect(JSON.parse(storage.getItem(storageKey)!).entries[key].d).toBe("lbnr");
+  expect(JSON.parse(storage.getItem(entryKey(key))!).d).toBe("lbnr");
 });
 
 test("redo steps are kept, even when every step was taken back", () => {
@@ -72,10 +87,7 @@ test("redo steps are kept, even when every step was taken back", () => {
     redo: ["left", "both"],
   });
   // No decisions and nothing to redo is not progress.
-  storage.setItem(
-    storageKey,
-    JSON.stringify({ v: 1, entries: { [key]: { d: "", n: 1, p: 0 } } })
-  );
+  storage.setItem(entryKey(key), JSON.stringify({ d: "", n: 1, p: 0 }));
   expect(loadSortProgress(key)).toBeNull();
 });
 
@@ -102,8 +114,7 @@ test("only the most recently saved lists are kept", () => {
   expect(loadSortProgress(keys[3])).toBeNull();
   expect(loadSortProgress(keys[2])?.battle).toBe(9);
   expect(loadSortProgress(keys[keys.length - 1])).not.toBeNull();
-  const saved = JSON.parse(storage.getItem(storageKey)!).entries;
-  expect(Object.keys(saved)).toHaveLength(MAX_SAVED_SORTS);
+  expect(savedKeys()).toHaveLength(MAX_SAVED_SORTS);
 });
 
 test("a save made in the same millisecond is never the one evicted", () => {
@@ -122,23 +133,83 @@ test("a save made in the same millisecond is never the one evicted", () => {
 
 test("corrupt or foreign data reads as nothing saved", () => {
   const key = sortProgressKey(["a", "b"]);
-  storage.setItem(storageKey, "{not json");
+  storage.setItem(legacyKey, "{not json");
   expect(hasSortProgress()).toBe(false);
   expect(loadSortProgress(key)).toBeNull();
+  // An unreadable legacy store is dropped rather than read every time.
+  expect(storage.getItem(legacyKey)).toBeNull();
 
-  storage.setItem(storageKey, JSON.stringify({ v: 2, entries: {} }));
+  storage.setItem(legacyKey, JSON.stringify({ v: 2, entries: {} }));
   expect(loadSortProgress(key)).toBeNull();
 
-  storage.setItem(
-    storageKey,
-    JSON.stringify({ v: 1, entries: { [key]: { d: "lxr", n: 2 } } })
-  );
+  storage.setItem(entryKey(key), "{not json");
+  expect(loadSortProgress(key)).toBeNull();
+  storage.setItem(entryKey(key), JSON.stringify({ d: "lxr", n: 2 }));
   expect(loadSortProgress(key)).toBeNull();
 
   // Saving over corrupt data recovers.
-  storage.setItem(storageKey, "{not json");
+  storage.setItem(entryKey(key), "{not json");
   expect(saveSortProgress(key, progress())).toBe(true);
   expect(loadSortProgress(key)).toEqual(progress());
+});
+
+test("a battle writes only its own list", () => {
+  const keys = Array.from({ length: MAX_SAVED_SORTS }, (_, i) =>
+    sortProgressKey([`list ${i}`, "x"])
+  );
+  keys.forEach((key) => saveSortProgress(key, progress()));
+  const before = new Map(storage.data);
+  storage.writes = [];
+  saveSortProgress(keys[3], progress({ battle: 6 }));
+  expect(storage.writes).toEqual([entryKey(keys[3])]);
+  for (const [name, value] of before) {
+    if (name !== entryKey(keys[3])) expect(storage.data.get(name)).toBe(value);
+  }
+});
+
+test("the single-value store migrates to per-list entries", () => {
+  const older = sortProgressKey(["old", "x"]);
+  const both = sortProgressKey(["both", "x"]);
+  storage.setItem(
+    legacyKey,
+    JSON.stringify({
+      v: 1,
+      entries: {
+        [older]: { d: "lr", n: 3, p: 50, f: false, t: 10 },
+        [both]: { d: "l", n: 2, p: 20, f: false, t: 10 },
+      },
+    })
+  );
+  // Another tab, already on the new format, saved this list later.
+  storage.setItem(
+    entryKey(both),
+    JSON.stringify({ d: "lbn", n: 4, p: 60, f: false, t: 20 })
+  );
+  expect(hasSortProgress()).toBe(true);
+  expect(storage.getItem(legacyKey)).toBeNull();
+  expect(loadSortProgress(older)).toMatchObject({
+    decisions: ["left", "right"],
+    battle: 3,
+  });
+  expect(loadSortProgress(both)).toMatchObject({ battle: 4 });
+});
+
+test("a migration that can't write keeps the old store readable", () => {
+  const key = sortProgressKey(["kept", "x"]);
+  storage.setItem(
+    legacyKey,
+    JSON.stringify({
+      v: 1,
+      entries: { [key]: { d: "lr", n: 3, p: 50, f: false, t: 10 } },
+    })
+  );
+  storage.failWrites = true;
+  expect(hasSortProgress()).toBe(true);
+  expect(loadSortProgress(key)).toMatchObject({ battle: 3 });
+  expect(storage.getItem(legacyKey)).not.toBeNull();
+  storage.failWrites = false;
+  expect(loadSortProgress(key)).toMatchObject({ battle: 3 });
+  expect(storage.getItem(legacyKey)).toBeNull();
 });
 
 test("saving reports failure when storage refuses writes", () => {

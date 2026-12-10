@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { sortProgressKey } from "../../src/utils/sort-progress";
 
 const source = {
   label: "source",
@@ -296,4 +297,35 @@ test("importing over this device's progress asks which to keep", async ({
   await expect(page.getByRole("dialog")).toContainText(
     "Includes sort progress (Battle #3 · 50% sorted)."
   );
+});
+
+test("progress saved in the previous single-value format still resumes", async ({
+  page,
+}) => {
+  const key = sortProgressKey(source.items.map(({ value }) => value));
+  await page.addInitScript((key) => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    localStorage.setItem(
+      "misorter:sort-progress:v1",
+      JSON.stringify({
+        v: 1,
+        entries: { [key]: { d: "rb", n: 3, p: 50, f: false, t: 1 } },
+      })
+    );
+  }, key);
+  await openSharedList(page);
+  await expect(button(page, "Resume")).toHaveAccessibleDescription(
+    "In progress: Battle #3 · 50% sorted."
+  );
+  expect(
+    await page.evaluate(() => localStorage.getItem("misorter:sort-progress:v1"))
+  ).toBeNull();
+  await begin(page, "Resume");
+  await expect(header(page)).toContainText("Battle #3");
+  // The last choice is saved in the new format and survives a reload.
+  await page.keyboard.press("w");
+  await expect(header(page)).toContainText("100% sorted.");
+  await page.reload();
+  await expect(page.getByText("You finished ranking this list.")).toBeVisible();
 });
