@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/trpc/**", async (route) => {
@@ -166,54 +166,127 @@ test("lazy support form submits trimmed values and resets after success", async 
   );
 });
 
-test("Help stays in the page header and never covers list controls", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+const addItems = async (page: Page, count: number) => {
   await page.addInitScript(() =>
     localStorage.setItem("misorter:usage-tips-dismissed:v1", "true")
   );
   await page.goto("/");
   const field = page.getByLabel("Add an item to the list", { exact: true });
-  for (let index = 1; index <= 14; index++) {
+  for (let index = 1; index <= count; index++) {
     await field.fill(`Item ${index}`);
     await field.press("Enter");
   }
+};
+
+/** Home controls (and the sticky action bar) under the Help button. */
+const coveredByHelp = (page: Page) =>
+  page.evaluate(() => {
+    const help = document
+      .querySelector(".supportForm-trigger")!
+      .getBoundingClientRect();
+    return [
+      ...document.querySelectorAll(
+        "main button, main input, main textarea, .home-actionBar"
+      ),
+    ]
+      .filter((control) => {
+        const box = control.getBoundingClientRect();
+        return (
+          box.width > 0 &&
+          box.left < help.right &&
+          box.right > help.left &&
+          box.top < help.bottom &&
+          box.bottom > help.top
+        );
+      })
+      .map(
+        (control) =>
+          control.getAttribute("aria-label") ??
+          (control.textContent || control.className)
+      );
+  });
+
+test("on phones Help stays in the page header and never covers list controls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await addItems(page, 14);
   const trigger = page.getByRole("button", {
     name: "Help & Feedback",
     exact: true,
   });
-  const overlaps = () =>
-    page.evaluate(() => {
-      const help = document
-        .querySelector(".supportForm-trigger")!
-        .getBoundingClientRect();
-      return [
-        ...document.querySelectorAll("main button, main input, main textarea"),
-      ]
-        .map((control) => control.getBoundingClientRect())
-        .filter(
-          (box) =>
-            box.width > 0 &&
-            box.left < help.right &&
-            box.right > help.left &&
-            box.top < help.bottom &&
-            box.bottom > help.top
-        ).length;
-    });
-  expect(await overlaps()).toBe(0);
-  await page
-    .getByRole("button", { name: "Remove item 1", exact: true })
-    .scrollIntoViewIfNeeded();
+  await expect(trigger).toHaveCount(1);
+  expect(await coveredByHelp(page)).toEqual([]);
+  expect((await trigger.boundingBox())!.y).toBeLessThan(60);
   await page
     .getByRole("button", { name: "Remove item 14", exact: true })
     .scrollIntoViewIfNeeded();
-  expect(await overlaps()).toBe(0);
+  expect(await coveredByHelp(page)).toEqual([]);
   // It scrolls away with the header instead of floating over the list.
   await expect(trigger).not.toBeInViewport();
   await page.evaluate(() => window.scrollTo({ top: 0 }));
   await expect(trigger).toBeInViewport();
+
+  // The panel opens from the top, below the header.
+  await trigger.click();
+  const panel = page.locator(".supportForm-panel");
+  await expect(panel).toBeVisible();
+  await page.waitForTimeout(300);
+  const panelBox = (await panel.boundingBox())!;
+  expect(panelBox.y).toBeLessThan(100);
 });
+
+for (const width of [1024, 1440]) {
+  test(`at ${width}px Help ${width >= 1120 ? "floats at the bottom-right beside" : "stays in the header above"} the list`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await addItems(page, 14);
+    const trigger = page.getByRole("button", {
+      name: "Help & Feedback",
+      exact: true,
+    });
+    // One Help control in the accessibility tree, whichever the placement.
+    await expect(trigger).toHaveCount(1);
+    const bar = page.locator(".home-actionBar[data-sticky]");
+    await expect(bar).toBeVisible();
+    expect(await coveredByHelp(page)).toEqual([]);
+
+    if (width < 1120) {
+      expect((await trigger.boundingBox())!.y).toBeLessThan(60);
+      return;
+    }
+
+    const box = (await trigger.boundingBox())!;
+    expect(width - (box.x + box.width)).toBeCloseTo(20, 0);
+    expect(800 - (box.y + box.height)).toBeCloseTo(20, 0);
+    // Beside the sticky action bar, never on it.
+    const barBox = (await bar.boundingBox())!;
+    expect(box.x).toBeGreaterThan(barBox.x + barBox.width + 16);
+
+    // It stays put while the page scrolls.
+    await page
+      .getByRole("button", { name: "Remove item 14", exact: true })
+      .scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollTo({ top: 400 }));
+    await expect(trigger).toBeInViewport();
+    expect(await trigger.boundingBox()).toEqual(box);
+    expect(await coveredByHelp(page)).toEqual([]);
+
+    // The panel opens above the button, right edges aligned.
+    await trigger.click();
+    const panel = page.locator(".supportForm-panel");
+    await expect(panel).toBeVisible();
+    await page.waitForTimeout(300);
+    const panelBox = (await panel.boundingBox())!;
+    expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(box.y);
+    expect(box.y - (panelBox.y + panelBox.height)).toBeLessThan(16);
+    expect(panelBox.x + panelBox.width).toBeCloseTo(box.x + box.width, 0);
+    expect(panelBox.y).toBeGreaterThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  });
+}
 
 test("the form's Close and the notice's Dismiss are 44px targets", async ({
   page,
