@@ -23,33 +23,44 @@ if (typeof document !== "undefined") {
   );
 }
 
-function reloadFailedStylesheets(attempt: number) {
-  const failed = [...failedStylesheets];
-  failedStylesheets.clear();
+const linkedStylesheets = () =>
+  new Set(
+    typeof document === "undefined"
+      ? []
+      : document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')
+  );
+
+/**
+ * Requests this feature's failed stylesheets again, each as a copy of the
+ * original link (keeping its attributes) at a fresh URL. `links` is
+ * updated in place with the copies that load.
+ */
+function reloadFailedStylesheets(links: HTMLLinkElement[], attempt: number) {
   return Promise.all(
-    failed
-      .filter((link) => link.isConnected)
-      .map(
-        (link) =>
-          new Promise<void>((resolve, reject) => {
-            const fresh = document.createElement("link");
-            fresh.rel = "stylesheet";
-            fresh.crossOrigin = link.crossOrigin;
-            fresh.href = `${link.href.split("?")[0]}?retry=${attempt}`;
-            fresh.addEventListener("load", () => {
-              link.remove();
-              resolve();
-            });
-            fresh.addEventListener("error", () => {
-              // Keep the original; the next attempt tries again.
-              fresh.remove();
-              failedStylesheets.delete(fresh);
-              failedStylesheets.add(link);
-              reject(new Error(`Unable to load ${fresh.href}`));
-            });
-            link.after(fresh);
-          })
-      )
+    links.map(
+      (link, index) =>
+        new Promise<void>((resolve, reject) => {
+          if (!failedStylesheets.has(link) || !link.isConnected) {
+            resolve();
+            return;
+          }
+          const fresh = link.cloneNode() as HTMLLinkElement;
+          fresh.href = `${link.href.split("?")[0]}?retry=${attempt}`;
+          fresh.addEventListener("load", () => {
+            failedStylesheets.delete(link);
+            link.remove();
+            links[index] = fresh;
+            resolve();
+          });
+          fresh.addEventListener("error", () => {
+            // Keep the original; the next attempt tries again.
+            fresh.remove();
+            failedStylesheets.delete(fresh);
+            reject(new Error(`Unable to load ${fresh.href}`));
+          });
+          link.after(fresh);
+        })
+    )
   );
 }
 
@@ -57,11 +68,22 @@ function reloadFailedStylesheets(attempt: number) {
 export function retryable<T>(load: () => Promise<T>, url: string) {
   let pending: Promise<T> | undefined;
   let attempt = 0;
+  // The stylesheets Vite linked for this feature: a retry requests only
+  // these, so another feature's failed stylesheet never blocks this one.
+  const ownStylesheets: HTMLLinkElement[] = [];
+  const firstLoad = () => {
+    // The preload wrapper links a feature's CSS synchronously on import().
+    const before = linkedStylesheets();
+    const loading = load();
+    for (const link of linkedStylesheets())
+      if (!before.has(link)) ownStylesheets.push(link);
+    return loading;
+  };
   return () => {
     pending ??= (
       attempt === 0
-        ? load()
-        : reloadFailedStylesheets(attempt).then(
+        ? firstLoad()
+        : reloadFailedStylesheets(ownStylesheets, attempt).then(
             () =>
               import(/* @vite-ignore */ `${url}?retry=${attempt}`) as Promise<T>
           )
