@@ -767,7 +767,9 @@ test("large mobile previews are paginated and remain usable in both themes", asy
     "Large",
     Array.from({ length: 1000 }, (_, index) => `Item ${index}`)
   );
-  await expect(page.getByText("Page 1 of 20", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Pages of items" }).getByRole("status")
+  ).toHaveText("1–50 of 1,000");
   await expect(page.getByRole("textbox", { name: /^Item / })).toHaveCount(50);
   await page.getByRole("button", { name: "Next items" }).click();
   await expect(page.getByRole("textbox", { name: /^Item 51 / })).toHaveValue(
@@ -1196,4 +1198,45 @@ test("a preview replaced by a newer source can't be edited or imported until it 
   await expect(
     page.getByRole("button", { name: "Import 3 items" })
   ).toBeEnabled();
+});
+
+test("the preview pager keeps focus and announces pages; removing a page's only row keeps focus", async ({
+  page,
+}) => {
+  await sourceRoutes(page);
+  await page.goto("/");
+  await preview(
+    page,
+    "Pager",
+    Array.from({ length: 51 }, (_, index) => `Item ${index + 1}`)
+  );
+  const pager = page
+    .getByRole("dialog")
+    .getByRole("navigation", { name: "Pages of items" });
+  await expect(pager.getByRole("status")).toHaveText("1–50 of 51");
+  const next = pager.getByRole("button", { name: "Next items" });
+  await next.focus();
+  await next.press("Enter");
+  await expect(pager.getByRole("status")).toHaveText("51–51 of 51");
+  await expect(next).toBeFocused();
+  // The first row of the new page is brought into view.
+  await expect(
+    page.getByRole("textbox", { name: /^Item 51 / })
+  ).toBeInViewport();
+
+  await page
+    .getByRole("button", { name: "Remove item 51", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Remove item 50", exact: true })
+  ).toBeFocused();
+  await expect(pager).toHaveCount(0);
+
+  await page
+    .getByRole("button", { name: "Remove item 50", exact: true })
+    .press("Enter");
+  // The row after it is gone too, so focus moves to the one before.
+  await expect(
+    page.getByRole("button", { name: "Remove item 49", exact: true })
+  ).toBeFocused();
 });

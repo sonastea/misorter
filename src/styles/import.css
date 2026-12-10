@@ -582,16 +582,6 @@ html[data-theme="dark"] .import-itemError {
   font-size: 0.8125rem;
   line-height: 1.4;
 }
-.import-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  color: var(--color-text-secondary);
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-}
-
 .import-footer {
   display: flex;
   flex-wrap: wrap;

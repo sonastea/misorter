@@ -12,7 +12,8 @@ import {
   Select,
   Textarea,
 } from "@headlessui/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import ListPager from "@/components/ListPager";
 import { withContentKeys } from "@/utils/react-keys";
 import {
   type AdapterOptions,
@@ -186,6 +187,24 @@ export default function ListImportDialog({
   const timerRef = useRef<number>(undefined);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
+  const itemsRef = useRef<HTMLOListElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  // After paging, the first new row comes into view; after removing the
+  // only row on a page, focus moves to the page before it.
+  const afterRenderRef = useRef<"paged" | "removed" | null>(null);
+  useLayoutEffect(() => {
+    const action = afterRenderRef.current;
+    if (!action) return;
+    afterRenderRef.current = null;
+    const rows = itemsRef.current?.children;
+    if (action === "paged") {
+      rows?.[0]?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const buttons =
+      itemsRef.current?.querySelectorAll<HTMLElement>(".import-itemRemove");
+    (buttons?.[buttons.length - 1] ?? titleRef.current)?.focus();
+  });
   useEffect(
     () => () => {
       revisionRef.current++;
@@ -410,8 +429,15 @@ export default function ListImportDialog({
     invalidate();
     setPreview(next);
   };
-  const removeRow = (index: number) => {
+  const removeRow = (index: number, button: HTMLElement) => {
     if (!preview) return;
+    // A neighbouring row on this page takes focus before this one goes.
+    const row = button.closest("li");
+    const neighbour = (
+      row?.nextElementSibling ?? row?.previousElementSibling
+    )?.querySelector<HTMLElement>(".import-itemRemove");
+    if (neighbour) neighbour.focus();
+    else afterRenderRef.current = "removed";
     editPreview({
       ...preview,
       items: preview.items.filter((_, i) => i !== index),
@@ -787,6 +813,7 @@ export default function ListImportDialog({
                   >
                     <Label>List title</Label>
                     <Input
+                      ref={titleRef}
                       className="import-title"
                       value={preview.title}
                       aria-invalid={!!titleIssue}
@@ -865,7 +892,7 @@ export default function ListImportDialog({
                   </ul>
                 )}
 
-                <ol className="import-items" start={start + 1}>
+                <ol ref={itemsRef} className="import-items" start={start + 1}>
                   {preview.items
                     .slice(start, start + PAGE)
                     .map((item, offset) => {
@@ -914,7 +941,9 @@ export default function ListImportDialog({
                             className="import-iconButton import-itemRemove"
                             aria-label={`Remove item ${index + 1}`}
                             disabled={!previewCurrent}
-                            onClick={() => removeRow(index)}
+                            onClick={(event) =>
+                              removeRow(index, event.currentTarget)
+                            }
                           >
                             {icons.close}
                           </Button>
@@ -929,27 +958,16 @@ export default function ListImportDialog({
                       );
                     })}
                 </ol>
-                {count > PAGE && (
-                  <div className="import-pager">
-                    <Button
-                      className="import-quiet"
-                      disabled={page === 0}
-                      onClick={() => setPage(page - 1)}
-                    >
-                      Previous items
-                    </Button>
-                    <span>
-                      Page {page + 1} of {Math.ceil(count / PAGE)}
-                    </span>
-                    <Button
-                      className="import-quiet"
-                      disabled={start + PAGE >= count}
-                      onClick={() => setPage(page + 1)}
-                    >
-                      Next items
-                    </Button>
-                  </div>
-                )}
+                <ListPager
+                  label="items"
+                  page={page}
+                  pageSize={PAGE}
+                  count={count}
+                  onPage={(next) => {
+                    afterRenderRef.current = "paged";
+                    setPage(next);
+                  }}
+                />
               </section>
             )}
           </div>
