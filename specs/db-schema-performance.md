@@ -390,3 +390,43 @@ Decisions:
   with `changes() = 1`, so a denied request saves nothing in the same batch.
   Verified on the local D1: a batch's statements share one connection, so
   `changes()` reports the upsert.
+
+## 9. Featured lists as previews (2026-12-09)
+
+Branch `perf/featured-previews`. The homepage dialog shows a 2-line preview
+per list, but `getFeatured` read the pool key plus up to five full-list KV
+keys and returned five complete lists. The pool (written by the cron and by
+the request-time fallback) now holds each list's preview: title, item count
+(the `Listing.itemCount` counter) and the first 6 items cut to 60 code points.
+
+Measured on the local data set of section 8 (warm cache, 25 requests,
+superjson-encoded response):
+
+| Warm `getFeatured`   | Before                  | After                   |
+| -------------------- | ----------------------- | ----------------------- |
+| KV calls / keys read | 2 / 6                   | 1 / 1                   |
+| D1 calls             | 0                       | 0                       |
+| Response p50 (max)   | 4,474 B (7,232 B)       | 756 B (876 B)           |
+| Response bound       | 5 full lists (≤ ~5 MiB) | 5 × (title + 6 × 60 ch) |
+| Pool value in KV     | 5,603 B                 | 5,164 B                 |
+| Local handler p50    | 8.6 ms                  | 2.2 ms                  |
+
+The synthetic items are short (about 20 characters), so the response saving
+grows with real list sizes. The ranking query reads the previews after the
+pool is cut: at most 40 × 6 item rows more per cron run or cold request, in
+exchange for no per-list reads on any request.
+
+Decisions:
+
+- **Versioned pool key** `featured:v2:candidates`. A value in any other shape
+  is treated as a miss and re-ranked. Deletes (found or not) also drop the v1
+  key `featured:candidates`, which an older Worker version may read and refill
+  during a rollout.
+- **The full list loads on demand** through the page's own `listing.get`
+  query: prefetched on hover, focus or selection, awaited by "Try it now", and
+  reused when the URL changes. The FEATURED visit is recorded only after the
+  list loads. A failed load offers a retry; a list deleted since the pool was
+  ranked (KV can lag a delete by about 60 s) is removed from the dialog with a
+  notice; closing the dialog drops a late result.
+- `getFeatured` no longer fills per-list KV entries; `listing.get` fills them
+  when a list is opened.
