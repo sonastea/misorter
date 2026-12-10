@@ -29,6 +29,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import {
   DASHBOARD_PAGE_SIZE,
   dashboardListingsQuery,
+  featuredStatusQuery,
   recentActivityQuery,
   type QuickFilter,
 } from "@/utils/admin-queries";
@@ -65,13 +66,16 @@ export const Route = createFileRoute("/_authenticated/_admin/admin/dashboard")({
   beforeLoad: async ({ context, search }) => {
     const { queryClient } = context;
     // Started in the same tick as the login check, so tRPC's batch link sends
-    // all three in one request and the server verifies the session once.
-    // Both are admin-only procedures: without a valid session they fail with
-    // 401 and the page shows SignInRequired instead.
+    // all four in one request and the server verifies the session once.
+    // All are admin-only procedures: without a valid session they fail with
+    // 401 and the page shows SignInRequired instead. The trending status is
+    // one KV read, usually far quicker than the D1 queries beside it; a
+    // failure only leaves its "Status unavailable".
     void queryClient.prefetchQuery(
       dashboardListingsQuery(0, undefined, search.filter)
     );
     void queryClient.prefetchQuery(recentActivityQuery());
+    void queryClient.prefetchQuery(featuredStatusQuery());
 
     // Cloudflare Access shows its login before this page loads; a missing
     // user here means the session ended or Access is misconfigured.

@@ -22,3 +22,7 @@ export const dashboardListingsQuery = (
 
 export const recentActivityQuery = () =>
   trpc.activity.getRecent.queryOptions({ limit: 10 });
+
+/** When the trending pool was last rebuilt (TrendingRefreshButton). */
+export const featuredStatusQuery = () =>
+  trpc.listing.featuredStatus.queryOptions();

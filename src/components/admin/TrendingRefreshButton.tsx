@@ -1,6 +1,7 @@
 import { Button } from "@headlessui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FeaturedStatus } from "@router/listing";
+import { featuredStatusQuery } from "@/utils/admin-queries";
 import type { RefreshSource } from "@/utils/refresh-source";
 import { toast } from "@/utils/notify";
 import { formatTimeAgo } from "@/utils/time-ago";
@@ -63,8 +64,9 @@ const Status = ({
  */
 const TrendingRefreshButton = () => {
   const queryClient = useQueryClient();
+  // Prefetched with the dashboard's first request (see its route).
   const status = useQuery({
-    ...trpc.listing.featuredStatus.queryOptions(),
+    ...featuredStatusQuery(),
     refetchInterval: STATUS_REFETCH_MS,
   });
   const refresh = useMutation(

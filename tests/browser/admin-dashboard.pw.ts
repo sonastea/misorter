@@ -26,7 +26,9 @@ async function api(page: Page, signedIn: boolean) {
             ? { listings: [], totalCount: 0 }
             : path === "activity.getRecent"
               ? { logs: [] }
-              : null;
+              : path === "listing.featuredStatus"
+                ? { cached: false }
+                : null;
       return { result: { data: { json } } };
     });
     await route.fulfill({
@@ -44,14 +46,20 @@ test("the dashboard loads its login check and data in one request", async ({
   await page.goto("/admin/dashboard");
   await expect(page.getByText("No listings yet")).toBeVisible();
   await expect(page.getByText("> no activity yet")).toBeVisible();
+  // The trending refresh status came with the rest; mounting doesn't ask again.
+  await expect(page.locator("#adminDashboard-trendingStatus")).toHaveText(
+    "Not cached"
+  );
+  await page.waitForLoadState("networkidle");
 
-  expect(requests[0]).toEqual([
-    "listing.getAllPaginated",
-    "activity.getRecent",
-    "auth.getCurrentUser",
+  expect(requests).toEqual([
+    [
+      "listing.getAllPaginated",
+      "activity.getRecent",
+      "listing.featuredStatus",
+      "auth.getCurrentUser",
+    ],
   ]);
-  // The trending refresh status loads on its own once the panel mounts.
-  expect(requests.slice(1)).toEqual([["listing.featuredStatus"]]);
 });
 
 test("without a session the dashboard offers sign-in and never loops", async ({
