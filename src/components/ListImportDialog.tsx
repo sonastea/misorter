@@ -19,8 +19,12 @@ import {
   type ImportFormat,
   type TransferFormat,
   type AdapterResult,
+  ParserUnavailableError,
 } from "@/utils/list-transfer/adapters";
-import { parseListOffMainThread } from "@/utils/list-transfer/parse-client";
+import {
+  parseListOffMainThread,
+  preloadCsvParser,
+} from "@/utils/list-transfer/parse-client";
 import { combineDrafts, type ImportMode } from "@/utils/list-transfer/draft";
 import {
   loadSortProgress,
@@ -149,6 +153,8 @@ export default function ListImportDialog({
   // The last good preview stays on screen when a re-read fails, but it no
   // longer matches the source, so it can't be imported.
   const [stale, setStale] = useState(false);
+  // The CSV reader itself didn't load: the connection, not the file.
+  const [readerFailed, setReaderFailed] = useState(false);
   const [records, setRecords] = useState<number[]>([]);
   const [issues, setIssues] = useState<ImportIssue[]>([]);
   const [mode, setMode] = useState<ImportMode>("replace");
@@ -181,6 +187,7 @@ export default function ListImportDialog({
     },
     []
   );
+  useEffect(preloadCsvParser, []);
 
   /** Drops any parse still waiting or running, e.g. after a preview edit. */
   const invalidate = () => {
@@ -251,8 +258,14 @@ export default function ListImportDialog({
       setParsed(validation && { draft: result.draft, validation });
       setRecords(result.records || items.map((_, index) => index));
       setPage(0);
-    } catch {
+    } catch (cause) {
       if (request !== revisionRef.current) return;
+      if (cause instanceof ParserUnavailableError) {
+        setIssues([]);
+        setReaderFailed(true);
+        setStale(true);
+        return;
+      }
       setIssues([
         {
           severity: "error",
@@ -270,6 +283,7 @@ export default function ListImportDialog({
   /** Re-previews `from`; any earlier parse, waiting or running, is dropped. */
   const run = (from: Source | null, next: ParseOptions, delay = 0) => {
     invalidate();
+    setReaderFailed(false);
     const request = revisionRef.current;
     if (!from || ("text" in from && from.text === "")) {
       setPreview(undefined);
@@ -698,6 +712,21 @@ export default function ListImportDialog({
                 </div>
               )}
             </section>
+
+            {readerFailed && (
+              <div className="import-alert" role="alert">
+                <p>
+                  Couldn&rsquo;t load the CSV reader. Check your connection and
+                  try again.
+                </p>
+                <Button
+                  className="transfer-button import-retry"
+                  onClick={() => run(currentSource, options)}
+                >
+                  Try again
+                </Button>
+              </div>
+            )}
 
             {errors.length > 0 && (
               <div className="import-alert" role="alert">

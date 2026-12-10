@@ -26,6 +26,28 @@ export type AdapterResult = DraftResult & {
   titles?: string[];
 };
 
+/** The CSV reader's own chunk could not be fetched (for example offline). */
+export class ParserUnavailableError extends Error {
+  constructor() {
+    super("The CSV reader could not be loaded.");
+    this.name = "ParserUnavailableError";
+  }
+}
+
+let csvParser: Promise<typeof import("csv-parse/browser/esm/sync")> | undefined;
+/**
+ * csv-parse, loaded once. The import dialog calls this as it opens, so CSV
+ * still reads if the connection drops afterwards; a failed load is
+ * forgotten, so the next call fetches it again.
+ */
+export function loadCsvParser() {
+  csvParser ??= import("csv-parse/browser/esm/sync").catch(() => {
+    csvParser = undefined;
+    throw new ParserUnavailableError();
+  });
+  return csvParser;
+}
+
 export function detectFormat(
   text: string,
   options: AdapterOptions
@@ -142,8 +164,7 @@ export async function parseList(
     };
   }
 
-  const { parse: parseCsvRecords, CsvError } =
-    await import("csv-parse/browser/esm/sync");
+  const { parse: parseCsvRecords, CsvError } = await loadCsvParser();
   const rows: string[][] = [];
   let record = 0;
   let blank = 0;

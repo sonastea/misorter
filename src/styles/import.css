@@ -391,6 +391,9 @@ html[data-theme="dark"] .import-alert {
 .import-alert p {
   font-weight: 600;
 }
+.import-alert .import-retry {
+  margin-top: 0.5rem;
+}
 .import-alert ul {
   max-height: 9rem;
   margin-top: 0.25rem;

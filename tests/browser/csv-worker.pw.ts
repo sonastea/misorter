@@ -111,3 +111,54 @@ test("without the worker, large CSV still parses on the main thread", async ({
     page.getByRole("button", { name: "Import 1,000 items" })
   ).toBeEnabled();
 });
+
+const smallCsv = Buffer.from("value\nAlpha\nBravo\n");
+
+test("a CSV chosen after going offline still reads once Import has opened", async ({
+  page,
+  context,
+}) => {
+  await api(page);
+  const reader = page.waitForResponse((response) =>
+    response.url().includes("csv-parse")
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Import list", exact: true }).click();
+  // The dialog loads the CSV reader before any CSV is chosen.
+  await reader;
+  await context.setOffline(true);
+  await page.getByLabel("List file").setInputFiles({
+    name: "Small.csv",
+    mimeType: "text/csv",
+    buffer: smallCsv,
+  });
+  await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
+    "Alpha"
+  );
+  await expect(
+    page.getByRole("button", { name: "Import 2 items" })
+  ).toBeEnabled();
+  await context.setOffline(false);
+});
+
+test("a CSV reader that can't load says so, and Try again reads the file", async ({
+  page,
+}) => {
+  await api(page);
+  await page.route("**/*csv-parse*", (route) => route.abort());
+  await page.route("**/*parse.worker*", (route) => route.abort());
+  await page.goto("/");
+  await chooseFile(page, smallCsv, "Small.csv");
+  await expect(page.getByRole("alert")).toContainText(
+    "Couldn’t load the CSV reader. Check your connection and try again."
+  );
+  await expect(page.getByText("This couldn't be read as a list:")).toHaveCount(
+    0
+  );
+  await page.unroute("**/*csv-parse*");
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
+    "Alpha"
+  );
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});

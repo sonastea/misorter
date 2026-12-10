@@ -2,6 +2,7 @@ import {
   type AdapterOptions,
   type AdapterResult,
   detectFormat,
+  loadCsvParser,
   parseList,
 } from "@/utils/list-transfer/adapters";
 import { type DraftResult, validateDraft } from "@/utils/list-transfer/schema";
@@ -73,9 +74,22 @@ function parseInWorker(
 }
 
 /**
+ * Loads the CSV reader ahead of need, when the browser is idle: once the
+ * import dialog is open, a CSV chosen offline still reads.
+ */
+export function preloadCsvParser() {
+  const load = () => void loadCsvParser().catch(() => {});
+  if (typeof requestIdleCallback === "function")
+    requestIdleCallback(load, { timeout: 1000 });
+  else setTimeout(load, 0);
+}
+
+/**
  * `parseList` plus validation of its draft. Large CSV runs in a worker;
  * if the worker can't load or fails, the main thread parses instead, so
- * import keeps working offline once the dialog has loaded.
+ * import keeps working offline once the dialog has loaded (see
+ * `preloadCsvParser`). A CSV reader that can't load rejects with
+ * `ParserUnavailableError`, never a parse result blaming the file.
  */
 export async function parseListOffMainThread(
   input: string | Uint8Array,
