@@ -226,6 +226,16 @@ export function loadSortProgress(key: string): SortProgress | null {
   return newest(readEntry(key), legacy?.entries[key]);
 }
 
+/**
+ * The decisions and redo steps of a save, as one string: two saves with the
+ * same log hold the same progress, whenever they were written.
+ */
+export const sortProgressLog = (progress: {
+  decisions: readonly Decision[];
+  redo: readonly Decision[];
+}) =>
+  `${encodeDecisions(progress.decisions)}|${encodeDecisions(progress.redo)}`;
+
 function toEntry(progress: SortProgress): StoredEntry {
   return {
     d: encodeDecisions(progress.decisions),
@@ -311,4 +321,79 @@ function writeEntry(key: string, value: string) {
 export function saveSortProgress(key: string, progress: SortProgress) {
   migrateLegacy();
   return writeEntry(key, JSON.stringify(toEntry(progress)));
+}
+
+/**
+ * What a sorting session last read or wrote for its list: the stored text
+ * (null when nothing was saved) and its log (`sortProgressLog`).
+ */
+export type SortProgressBase = { revision: string | null; log: string };
+
+/** The save on this device for a list, with its exact stored text. */
+export function readSortProgressRevision(key: string): {
+  revision: string | null;
+  progress: SortProgress | null;
+} {
+  migrateLegacy();
+  const revision = readRaw(key);
+  const entry = parseEntry(revision);
+  return { revision, progress: entry && decode(entry) };
+}
+
+export type GuardedSave =
+  | { status: "saved"; base: SortProgressBase }
+  /** Another tab saved different progress since `base`; nothing written. */
+  | { status: "conflict"; stored: SortProgress; revision: string }
+  | { status: "failed" };
+
+/**
+ * Saves a session's progress unless another tab has saved different
+ * progress for the same list since `base`, which would otherwise be
+ * silently replaced. A save that was removed (evicted) or unreadable since
+ * is simply written again.
+ */
+export function saveSortProgressGuarded(
+  key: string,
+  progress: SortProgress,
+  base: SortProgressBase
+): GuardedSave {
+  const current = readSortProgressRevision(key);
+  const log = sortProgressLog(progress);
+  if (
+    current.revision !== null &&
+    current.revision !== base.revision &&
+    current.progress
+  ) {
+    const storedLog = sortProgressLog(current.progress);
+    if (storedLog !== base.log && storedLog !== log) {
+      return {
+        status: "conflict",
+        stored: current.progress,
+        revision: current.revision,
+      };
+    }
+  }
+  const value = JSON.stringify(toEntry(progress));
+  return writeEntry(key, value)
+    ? { status: "saved", base: { revision: value, log } }
+    : { status: "failed" };
+}
+
+/**
+ * Calls `listener` when another tab changes saved progress: with the list's
+ * key, or null when any list may have changed (storage cleared, or the
+ * legacy store rewritten). Returns the unsubscribe function. Saves made in
+ * this tab are not reported; the screen that made them already knows.
+ */
+export function subscribeSortProgress(
+  listener: (key: string | null) => void
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === legacyKey) listener(null);
+    else if (event.key.startsWith(entryPrefix))
+      listener(event.key.slice(entryPrefix.length));
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
 }

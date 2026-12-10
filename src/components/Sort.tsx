@@ -25,8 +25,13 @@ import ListPager from "@/components/ListPager";
 import {
   type Decision,
   loadSortProgress,
-  saveSortProgress,
+  readSortProgressRevision,
+  saveSortProgressGuarded,
   sortProgressKey,
+  sortProgressLog,
+  type SortProgress,
+  type SortProgressBase,
+  subscribeSortProgress,
 } from "@/utils/sort-progress";
 import SortHistory from "@/components/SortHistory";
 import SortShortcutTips, {
@@ -52,8 +57,17 @@ const DownloadAsPng = lazy(() => import("../components/DownloadAsPngButton"));
 /** Result rows mounted at once; the whole ranking stays in memory. */
 const RESULTS_PAGE = 100;
 
-/** The engine and log a session starts from: saved progress, or none. */
+/**
+ * The engine and log a session starts from (saved progress, or none), and
+ * the save it was read from, so another tab's later save isn't overwritten
+ * unseen.
+ */
 function startingPoint(size: number, progressKey: string, resume: boolean) {
+  const { revision, progress: stored } = readSortProgressRevision(progressKey);
+  const base: SortProgressBase = {
+    revision,
+    log: stored ? sortProgressLog(stored) : "",
+  };
   const saved = resume ? loadSortProgress(progressKey) : null;
   const eng = saved && replay(size, saved.decisions);
   if (saved && eng) {
@@ -66,10 +80,16 @@ function startingPoint(size: number, progressKey: string, resume: boolean) {
       eng,
       decisions: saved.decisions,
       redo: redoFits ? saved.redo : [],
+      base,
     };
   }
-  return { eng: createSortEngine(size), decisions: [], redo: [] };
+  return { eng: createSortEngine(size), decisions: [], redo: [], base };
 }
+
+const describeProgress = (progress: SortProgress) =>
+  progress.finished
+    ? "finished"
+    : `at Battle #${progress.battle} · ${progress.percent}% sorted`;
 
 /**
  * The choice cards and their keys (arrows and WASD). DOM order is also tab
@@ -124,10 +144,21 @@ const Sort = ({
 }) => {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   // Reset sort state on list replacement without remounting authentication.
-  const [session, setSession] = useState({ list: ogList, version: 0 });
+  // `reloaded`: restarted from the save on this device (another tab's).
+  const [session, setSession] = useState({
+    list: ogList,
+    version: 0,
+    reloaded: false,
+  });
   if (session.list !== ogList) {
-    setSession({ list: ogList, version: session.version + 1 });
+    setSession({ list: ogList, version: session.version + 1, reloaded: false });
   }
+  const reloadSaved = () =>
+    setSession((prev) => ({
+      ...prev,
+      version: prev.version + 1,
+      reloaded: true,
+    }));
 
   let code: string | null = "";
 
@@ -213,7 +244,8 @@ const Sort = ({
       isLoggedIn={isLoggedIn}
       shareLabel={shareLabel}
       sharePending={sharePending}
-      resume={resume}
+      resume={resume || session.reloaded}
+      onReloadSaved={reloadSaved}
     />
   );
 };
@@ -226,6 +258,7 @@ const SortSession = ({
   shareLabel,
   sharePending,
   resume,
+  onReloadSaved,
 }: {
   title: string;
   ogList: ListItem[];
@@ -234,6 +267,8 @@ const SortSession = ({
   shareLabel?: string;
   sharePending: boolean;
   resume: boolean;
+  /** Restart from the progress saved on this device. */
+  onReloadSaved: () => void;
 }) => {
   const [exportOpen, setExportOpen] = useState(false);
   const exporter = useFeatureRequest(loadExport);
@@ -272,16 +307,72 @@ const SortSession = ({
   // Save after every step. Undo keeps steps to redo, so a save is only ever
   // replaced; starting over leaves the old one until the first new choice.
   const progressSavedRef = useRef(false);
+  // The save this session last read or wrote. Another tab sorting the same
+  // list writes the same key; its progress is never replaced unasked.
+  const baseRef = useRef(start.base);
+  const [conflict, setConflict] = useState<{
+    stored: SortProgress;
+    revision: string;
+  } | null>(null);
+  const currentProgress = (): SortProgress => ({
+    decisions: [...decisions],
+    redo: [...redo],
+    battle: view.num,
+    percent: view.percent,
+    finished: view.finished,
+  });
+  const save = (base: SortProgressBase) => {
+    const result = saveSortProgressGuarded(
+      progressKey,
+      currentProgress(),
+      base
+    );
+    progressSavedRef.current = result.status === "saved";
+    if (result.status === "saved") {
+      baseRef.current = result.base;
+      setConflict(null);
+    } else if (result.status === "conflict") {
+      setConflict({ stored: result.stored, revision: result.revision });
+    }
+  };
+  const saveStep = useEffectEvent(() => save(baseRef.current));
   useEffect(() => {
     if (decisions.length === 0 && redo.length === 0) return;
-    progressSavedRef.current = saveSortProgress(progressKey, {
-      decisions: [...decisions],
-      redo: [...redo],
-      battle: view.num,
-      percent: view.percent,
-      finished: view.finished,
+    // Nothing is written while the person chooses which progress to keep.
+    if (conflict) {
+      progressSavedRef.current = false;
+      return;
+    }
+    saveStep();
+  }, [decisions, redo, conflict]);
+  // Another tab saved this list: ask before either side's progress is lost.
+  const onStoredChange = useEffectEvent((key: string | null) => {
+    if (key !== null && key !== progressKey) return;
+    const { revision, progress } = readSortProgressRevision(progressKey);
+    // Removed or unreadable: the next save here writes it again.
+    if (revision === baseRef.current.revision || !progress) return;
+    const log = sortProgressLog(progress);
+    if (
+      log === baseRef.current.log ||
+      log === sortProgressLog({ decisions, redo })
+    ) {
+      baseRef.current = { revision, log };
+      return;
+    }
+    // Nothing here to lose yet; the first choice asks instead.
+    if (decisions.length === 0 && redo.length === 0) return;
+    progressSavedRef.current = false;
+    setConflict({ stored: progress, revision: revision! });
+  });
+  useEffect(() => subscribeSortProgress(onStoredChange), []);
+  const keepThisTab = () => {
+    if (!conflict) return;
+    // Replaces exactly the save that was shown; a newer one asks again.
+    save({
+      revision: conflict.revision,
+      log: sortProgressLog(conflict.stored),
     });
-  }, [decisions, redo, progressKey, view.num, view.percent, view.finished]);
+  };
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = useId();
   // The pair shown and the choice made at every step of the log (applied
@@ -502,6 +593,18 @@ const SortSession = ({
             onCancel={() => setGoBack(false)}
             onConfirm={() => setStartSort(false)}
             open={goBack}
+          />
+        )}
+        {conflict && (
+          <ConfirmModal
+            title="This list was ranked in another tab too"
+            message={`The other tab is ${describeProgress(conflict.stored)}; this one is ${describeProgress(currentProgress())}. Only the one you choose stays saved on this device.`}
+            cancelLabel="Keep this tab’s"
+            confirmLabel="Use the other tab’s"
+            onCancel={keepThisTab}
+            onConfirm={onReloadSaved}
+            open
+            required
           />
         )}
         <button

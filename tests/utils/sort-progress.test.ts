@@ -3,9 +3,13 @@ import {
   hasSortProgress,
   loadSortProgress,
   MAX_SAVED_SORTS,
+  readSortProgressRevision,
   saveSortProgress,
+  saveSortProgressGuarded,
   sortProgressKey,
+  sortProgressLog,
   type SortProgress,
+  subscribeSortProgress,
 } from "../../src/utils/sort-progress";
 
 const legacyKey = "misorter:sort-progress:v1";
@@ -282,4 +286,82 @@ test("a migration that can't write still reads the newest checkpoint", () => {
   storage.failWrites = false;
   expect(loadSortProgress(key)).toMatchObject({ battle: 4 });
   expect(storage.getItem(legacyKey)).toBeNull();
+});
+
+test("a guarded save never replaces progress another tab saved", () => {
+  const key = sortProgressKey(["tabs", "x"]);
+  const start = readSortProgressRevision(key);
+  expect(start).toEqual({ revision: null, progress: null });
+  const mine = progress({ decisions: ["left"] });
+  const first = saveSortProgressGuarded(key, mine, {
+    revision: null,
+    log: "",
+  });
+  if (first.status !== "saved") throw new Error(first.status);
+
+  // Another tab moves ahead from the same save.
+  const theirs = progress({ decisions: ["left", "right", "both"] });
+  saveSortProgress(key, theirs);
+  const next = progress({ decisions: ["left", "left"] });
+  const second = saveSortProgressGuarded(key, next, first.base);
+  expect(second).toMatchObject({ status: "conflict", stored: theirs });
+  expect(loadSortProgress(key)).toEqual(theirs);
+
+  // Choosing this tab's replaces exactly the save that was shown.
+  if (second.status !== "conflict") return;
+  const kept = saveSortProgressGuarded(key, next, {
+    revision: second.revision,
+    log: sortProgressLog(theirs),
+  });
+  expect(kept.status).toBe("saved");
+  expect(loadSortProgress(key)).toEqual(next);
+});
+
+test("a guarded save goes ahead when nothing really diverged", () => {
+  const key = sortProgressKey(["same", "x"]);
+  const base = saveSortProgressGuarded(key, progress(), {
+    revision: null,
+    log: "",
+  });
+  if (base.status !== "saved") throw new Error(base.status);
+  // Rewritten elsewhere with the same log (another tab adopted this one).
+  saveSortProgress(key, progress({ battle: 5 }));
+  expect(
+    saveSortProgressGuarded(
+      key,
+      progress({ decisions: [...progress().decisions, "left"] }),
+      base.base
+    ).status
+  ).toBe("saved");
+  // Evicted elsewhere: simply written again.
+  storage.removeItem(entryKey(key));
+  expect(saveSortProgressGuarded(key, progress(), base.base).status).toBe(
+    "saved"
+  );
+});
+
+test("other tabs' saves are reported by list", () => {
+  const target = new EventTarget();
+  Object.defineProperty(globalThis, "window", {
+    value: target,
+    configurable: true,
+  });
+  try {
+    const heard: (string | null)[] = [];
+    const stop = subscribeSortProgress((key) => heard.push(key));
+    const fire = (key: string | null) => {
+      const event = new Event("storage") as Event & { key: string | null };
+      event.key = key;
+      target.dispatchEvent(event);
+    };
+    fire(entryKey("4:abc"));
+    fire("misorter:theme");
+    fire(legacyKey);
+    fire(null);
+    stop();
+    fire(entryKey("4:abc"));
+    expect(heard).toEqual(["4:abc", null, null]);
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
 });

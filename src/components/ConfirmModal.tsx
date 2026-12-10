@@ -12,12 +12,22 @@ const ConfirmModal = ({
   onCancel,
   onConfirm,
   open,
+  cancelLabel,
+  confirmLabel,
+  required = false,
 }: {
   title: string;
   message: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
   open: boolean;
+  cancelLabel?: string;
+  confirmLabel?: string;
+  /**
+   * Both buttons are real choices: Escape and clicks outside don't close
+   * it, and it is announced as an alert dialog.
+   */
+  required?: boolean;
 }) => {
   const handleCancel = () => {
     onCancel();
@@ -28,7 +38,12 @@ const ConfirmModal = ({
   };
 
   return (
-    <Dialog className="confirmModal-dialog" open={open} onClose={handleCancel}>
+    <Dialog
+      className="confirmModal-dialog"
+      open={open}
+      role={required ? "alertdialog" : "dialog"}
+      onClose={required ? () => {} : handleCancel}
+    >
       {/* The backdrop, rendered as a fixed sibling to the panel container */}
       <div className="confirmModal-backdrop" aria-hidden="true" />
 
@@ -44,18 +59,18 @@ const ConfirmModal = ({
 
           <div className="confirmModal-buttonContainer">
             <button
-              aria-label="Cancel Button"
+              aria-label={cancelLabel ? undefined : "Cancel Button"}
               className="confirmModal-cancel"
               onClick={handleCancel}
             >
-              Cancel
+              {cancelLabel ?? "Cancel"}
             </button>
             <button
-              aria-label="Confirm Button"
+              aria-label={confirmLabel ? undefined : "Confirm Button"}
               className="confirmModal-confirm"
               onClick={handleConfirm}
             >
-              Yes
+              {confirmLabel ?? "Yes"}
             </button>
           </div>
         </DialogPanel>

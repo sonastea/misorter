@@ -329,3 +329,50 @@ test("progress saved in the previous single-value format still resumes", async (
   await page.reload();
   await expect(page.getByText("You finished ranking this list.")).toBeVisible();
 });
+
+test("two tabs sorting the same list ask before either overwrites the other", async ({
+  page,
+  context,
+}) => {
+  await openSharedList(page);
+  const other = await context.newPage();
+  await openSharedList(other);
+  await begin(page);
+  await begin(other);
+
+  for (const key of ["d", "a", "a"]) await page.keyboard.press(key);
+  await expect(header(page)).toContainText("Battle #4");
+  const saved = () =>
+    page.evaluate(
+      (name) => JSON.parse(localStorage.getItem(name) ?? "null")?.d,
+      `misorter:sort-progress:v2:${sortProgressKey(source.items.map(({ value }) => value))}`
+    );
+  expect(await saved()).toBe("rll");
+
+  // The other tab hears about it and asks instead of saving over it.
+  const prompt = other.getByRole("alertdialog");
+  await other.keyboard.press("a");
+  await expect(prompt).toContainText(
+    /The other tab is at Battle #4 · \d+% sorted; this one is at Battle #2 /
+  );
+  expect(await saved()).toBe("rll");
+  // Escape doesn't decide for them.
+  await other.keyboard.press("Escape");
+  await expect(
+    prompt.getByRole("button", { name: "Keep this tab’s" })
+  ).toBeVisible();
+  await prompt.getByRole("button", { name: "Use the other tab’s" }).click();
+  await expect(prompt).toHaveCount(0);
+  await expect(header(other)).toContainText("Battle #4");
+  await other.keyboard.press("z");
+  await expect(header(other)).toContainText("Battle #3");
+  expect(await saved()).toBe("rl");
+
+  // The first tab now sees a different log than its own and asks too.
+  const first = page.getByRole("alertdialog");
+  await expect(first).toContainText("this one is at Battle #4");
+  await first.getByRole("button", { name: "Keep this tab’s" }).click();
+  await expect(first).toHaveCount(0);
+  expect(await saved()).toBe("rll");
+  await expect(header(page)).toContainText("Battle #4");
+});
