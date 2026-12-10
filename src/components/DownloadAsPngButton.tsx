@@ -1,5 +1,5 @@
 import { Button } from "@headlessui/react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import resultsPngUrl from "virtual:feature-urls/ResultsPng";
 import { toast } from "@/utils/notify";
 import { retryable } from "@/utils/retry-import";
@@ -27,9 +27,9 @@ type Status =
 export type ResultsPngExport = { status: Status; start: () => void };
 
 /**
- * One PNG export job for a ranking. Held by the results as a whole, not by
- * the collapsible part with the button, so collapsing and reopening can't
- * start a second job while one runs. Unmounting the results cancels it.
+ * One PNG export job for a ranking. Held by the results as a whole, outside
+ * the collapsible table, so collapsing and reopening can't start a second
+ * job while one runs. Unmounting the results cancels it.
  */
 export function useResultsPngExport(
   rows: readonly ResultRow[],
@@ -100,27 +100,33 @@ export function useResultsPngExport(
 const DownloadAsPngButton = ({
   job: { status, start },
   count,
+  children,
 }: {
   job: ResultsPngExport;
   /** Items in the ranking. */
   count: number;
+  /** A secondary control on the button's row, such as the results toggle. */
+  children?: ReactNode;
 }) => {
   const noteId = useId();
   const busy = status.kind === "busy";
   return (
     <div className="sort-exportBar">
-      <Button
-        className="sort-export"
-        type="button"
-        aria-disabled={busy}
-        aria-busy={busy}
-        aria-describedby={noteId}
-        onPointerEnter={preload}
-        onFocus={preload}
-        onClick={start}
-      >
-        Download ranking
-      </Button>
+      <div className="sort-exportActions">
+        <Button
+          className="sort-export"
+          type="button"
+          aria-disabled={busy}
+          aria-busy={busy}
+          aria-describedby={noteId}
+          onPointerEnter={preload}
+          onFocus={preload}
+          onClick={start}
+        >
+          Download ranking
+        </Button>
+        {children}
+      </div>
       <p className="sort-exportNote" id={noteId}>
         {count > PNG_PAGE_ROWS
           ? `Saves a ZIP file of PNG images, up to ${PNG_PAGE_ROWS} items each.`

@@ -963,8 +963,18 @@ const SortSession = ({
   );
 };
 
+/**
+ * The finished ranking. It opens expanded every time (the ranking is what
+ * the screen is for); "Hide ranking" tucks the table away for now. A plain
+ * button rather than Headless UI's Disclosure, which would split into a
+ * chunk outside the homepage graph that the Sort retry can't cache-bust. The page
+ * and the PNG export job live here, outside the collapsible table, so
+ * reopening returns to the same page and can't start a second export.
+ */
 const Results = ({ title, rows }: { title: string; rows: ResultRow[] }) => {
   const [page, setPage] = useState(0);
+  const [open, setOpen] = useState(true);
+  const panelId = useId();
   const pngExport = useResultsPngExport(rows, title);
   const start = page * RESULTS_PAGE;
   const ties = useMemo(
@@ -974,36 +984,64 @@ const Results = ({ title, rows }: { title: string; rows: ResultRow[] }) => {
   );
   return (
     <section className="sort-resultsContainer" aria-label="Ranking">
-      <DownloadAsPng job={pngExport} count={rows.length} />
-      {ties && (
-        <p className="sort-resultsNote">Items with the same number tied.</p>
-      )}
-      <table className="sort-resultsTable">
-        <caption className="sr-only">Ranking results</caption>
-        <thead className="sort-resultsHeaderContainer">
-          <tr>
-            <th className="sort-resultsHeader">rank</th>
-            <th className="sort-resultsHeader">options</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows
-            .slice(start, start + RESULTS_PAGE)
-            .map(({ id, rank, value }) => (
-              <tr key={id} className="sort-itemRow">
-                <td className="sort-leftItemRow">{rank}</td>
-                <td className="sort-rightItemRow">{value}</td>
-              </tr>
-            ))}
-        </tbody>
-      </table>
-      <ListPager
-        label="results"
-        page={page}
-        pageSize={RESULTS_PAGE}
-        count={rows.length}
-        onPage={setPage}
-      />
+      <DownloadAsPng job={pngExport} count={rows.length}>
+        <Button
+          className="sort-resultsToggle"
+          data-sort-keys
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <svg
+            className="sort-resultsToggleIcon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="m6 9 6 6 6-6"
+            />
+          </svg>
+          {open ? "Hide ranking" : "Show ranking"}
+        </Button>
+      </DownloadAsPng>
+      {/* Kept mounted while hidden, so the button always names its panel. */}
+      <div id={panelId} className="sort-resultsBody" hidden={!open}>
+        {ties && (
+          <p className="sort-resultsNote">Items with the same number tied.</p>
+        )}
+        <table className="sort-resultsTable">
+          <caption className="sr-only">Ranking results</caption>
+          <thead className="sort-resultsHeaderContainer">
+            <tr>
+              <th className="sort-resultsHeader">rank</th>
+              <th className="sort-resultsHeader">options</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows
+              .slice(start, start + RESULTS_PAGE)
+              .map(({ id, rank, value }) => (
+                <tr key={id} className="sort-itemRow">
+                  <td className="sort-leftItemRow">{rank}</td>
+                  <td className="sort-rightItemRow">{value}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+        <ListPager
+          label="results"
+          page={page}
+          pageSize={RESULTS_PAGE}
+          count={rows.length}
+          onPage={setPage}
+        />
+      </div>
     </section>
   );
 };

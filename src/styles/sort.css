@@ -1152,6 +1152,68 @@ html[data-theme="light"] .sort-noOpinion:hover:enabled {
   border: none;
 }
 
+/* The table, its tie note and pager: what "Hide ranking" tucks away. */
+.sort-resultsBody {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
+}
+
+.sort-resultsBody[hidden] {
+  display: none;
+}
+
+/* Secondary to Download: a quiet text button, like Undo and History. */
+.sort-resultsToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  border: none;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.15s ease-out,
+    background 0.15s ease-out;
+}
+
+.sort-resultsToggle:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+}
+
+.sort-resultsToggle:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
+}
+
+.sort-resultsToggleIcon {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+  transition: transform 0.15s ease-out;
+}
+
+/* Points up while open (it hides), down while closed (it shows). */
+.sort-resultsToggle[aria-expanded="true"] .sort-resultsToggleIcon {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-resultsToggle,
+  .sort-resultsToggleIcon {
+    transition: none;
+  }
+}
+
 .sort-resultsNote {
   margin: 0;
   color: var(--color-text-secondary);
@@ -1243,6 +1305,15 @@ html[data-theme="light"] .sort-export:hover {
   display: grid;
   justify-items: center;
   gap: 0.375rem;
+}
+
+/* Download, then the results toggle beside it; they wrap on narrow screens. */
+.sort-exportActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
 }
 
 .sort-exportNote {
