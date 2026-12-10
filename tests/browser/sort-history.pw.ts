@@ -259,3 +259,63 @@ test("expanding a long history keeps at most 300 battles mounted", async ({
   await expect(step(page, 330)).toBeVisible();
   await expect(panel(page).locator("[aria-current=step]")).toHaveText("Now");
 });
+
+for (const theme of ["light", "dark"]) {
+  test(`every history row's text keeps 4.5:1 contrast (${theme})`, async ({
+    page,
+  }) => {
+    await page.addInitScript((theme) => {
+      localStorage.setItem("theme", theme);
+    }, theme);
+    await startSharedList(page);
+    for (const key of ["d", "w", "a"]) await page.keyboard.press(key);
+    await page.keyboard.press("z");
+    await page.keyboard.press("z");
+    await historyToggle(page).click();
+    await expect(panel(page)).toContainText("2 to redo");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+
+    const ratios = await panel(page)
+      .locator(".sort-historyStep span")
+      .evaluateAll((spans) => {
+        const parse = (color: string) =>
+          (color.match(/[\d.]+/g) ?? []).map(Number);
+        const luminance = ([r, g, b]: number[]) => {
+          const [R, G, B] = [r, g, b].map((v) => {
+            const c = v / 255;
+            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+        };
+        const background = (element: Element) => {
+          for (let e: Element | null = element; e; e = e.parentElement) {
+            const [r, g, b, a = 1] = parse(getComputedStyle(e).backgroundColor);
+            if (a > 0) return [r, g, b];
+          }
+          return [255, 255, 255];
+        };
+        return spans
+          .filter((span) => span.textContent?.trim())
+          .map((span) => {
+            let opacity = 1;
+            for (let e: Element | null = span; e; e = e.parentElement)
+              opacity *= Number(getComputedStyle(e).opacity);
+            const bg = background(span);
+            const [r, g, b, a = 1] = parse(getComputedStyle(span).color);
+            const alpha = a * opacity;
+            const fg = [r, g, b].map((v, i) => v * alpha + bg[i] * (1 - alpha));
+            const [l1, l2] = [luminance(fg), luminance(bg)].sort(
+              (x, y) => y - x
+            );
+            return {
+              text: span.textContent,
+              ratio: (l1 + 0.05) / (l2 + 0.05),
+            };
+          });
+      });
+    expect(ratios.length).toBeGreaterThan(6);
+    for (const { text, ratio } of ratios) {
+      expect(ratio, `${text}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}
