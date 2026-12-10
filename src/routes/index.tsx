@@ -13,10 +13,11 @@ import { toast } from "@/utils/notify";
 import ListItemsSkeletonLoader from "@/components/ListItemsSkeletonLoader";
 import ListTitle from "@/components/ListTitle";
 import ListTitleEdit from "@/components/ListTitleEdit";
-import {
+import UsageTips, {
   rememberUsageTipsDismissal,
   usageTipsWereDismissed,
 } from "@/components/UsageTips";
+import TrendingTip from "@/components/TrendingTip";
 import Setup from "@/components/Setup";
 import type { loadSort } from "@/utils/feature-loaders";
 import FeaturedLists from "@/components/FeaturedLists";
@@ -107,6 +108,9 @@ function Home() {
 
   const focusTitleRef = useRef(false);
   const titleRegionRef = useRef<HTMLDivElement>(null);
+  const tipsRef = useRef<HTMLElement>(null);
+  const addItemRef = useRef<HTMLInputElement>(null);
+  const trendingButtonRef = useRef<HTMLButtonElement>(null);
   const [tipsDismissed, setTipsDismissed] = useState(usageTipsWereDismissed);
   const [tipsReady, setTipsReady] = useState(false);
   // Only one automatic introduction per visit. Trending discovery can wait
@@ -237,21 +241,22 @@ function Home() {
 
   useEffect(() => {
     if (!canShowUsageTips) return;
+    // Tips sit below the editor, so keyboard users can Tab past the
+    // controls to reach them; only a pointer elsewhere dismisses them.
     const handleOutsideInteraction = (event: Event) => {
       if (
         event.target instanceof Node &&
-        !titleRegionRef.current?.contains(event.target)
+        !titleRegionRef.current?.contains(event.target) &&
+        !tipsRef.current?.contains(event.target)
       ) {
         dismissUsageTips();
       }
     };
     const timer = window.setTimeout(() => setTipsReady(true), 1000);
     document.addEventListener("pointerdown", handleOutsideInteraction);
-    document.addEventListener("focusin", handleOutsideInteraction);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("pointerdown", handleOutsideInteraction);
-      document.removeEventListener("focusin", handleOutsideInteraction);
     };
   }, [canShowUsageTips, dismissUsageTips]);
 
@@ -439,9 +444,35 @@ function Home() {
                 onItemDraftChange,
                 setEditTitle,
                 validatedDraft,
+                addItemRef,
               }}
             />
           )}
+          {!isFetching &&
+            !startSort &&
+            (canShowUsageTips && tipsReady ? (
+              <UsageTips
+                onDismiss={dismissUsageTips}
+                returnFocusRef={addItemRef}
+                panelRef={tipsRef}
+              />
+            ) : (
+              <TrendingTip
+                show={
+                  allowFeaturedDiscovery &&
+                  !!featured.data?.length &&
+                  !open &&
+                  !listLabel &&
+                  !code &&
+                  !editTitle &&
+                  list.length === 0 &&
+                  !hasItemDraft
+                }
+                onExplore={toggleFeaturedLists}
+                toggleRef={trendingButtonRef}
+                returnFocusRef={addItemRef}
+              />
+            ))}
 
           {startSort && Sort && (
             <Sort
@@ -460,17 +491,7 @@ function Home() {
           open={open}
           loading={featuredRequested && featured.isFetching && !featuredReady}
           failed={featuredRequested && featured.isError && !featuredReady}
-          showDiscovery={
-            allowFeaturedDiscovery &&
-            !!featured.data?.length &&
-            !listLabel &&
-            !code &&
-            !startSort &&
-            !isFetching &&
-            !editTitle &&
-            list.length === 0 &&
-            !hasItemDraft
-          }
+          buttonRef={trendingButtonRef}
         />
 
         <FeaturedLists

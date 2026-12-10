@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/trpc/**", async (route) => {
@@ -125,27 +125,20 @@ test("general tips appear automatically, remain readable and are dismissed once"
     await page.getByLabel("Add an item to the list").boundingBox()
   ).toEqual(inputBox);
 
-  await pencil.hover();
-  await page.clock.runFor(300);
-  await expect(hint).toBeVisible();
+  // The tips sit below the editor's actions instead of over them.
   const hintBox = await hint.boundingBox();
-  if (!hintBox) throw new Error("Quick tips are not visible");
-  // Pause in the physical gap to verify the invisible hover bridge.
-  await page.mouse.move(hintBox.x + hintBox.width / 2, hintBox.y + 3, {
-    steps: 8,
-  });
-  await page.clock.runFor(500);
-  await expect(hint).toBeVisible();
-  await page.getByRole("button", { name: "Dismiss quick tips" }).hover();
-  await page.clock.runFor(500);
-  await expect(pencil).toHaveCSS("opacity", "1");
+  const startBox = await page
+    .getByRole("button", { name: /^Start/ })
+    .boundingBox();
+  if (!hintBox || !startBox) throw new Error("Quick tips are not visible");
+  expect(hintBox.y).toBeGreaterThanOrEqual(startBox.y + startBox.height);
 
   await page.mouse.move(0, 400);
   await page.clock.runFor(1000);
   await expect(hint).toBeVisible();
   await page.getByRole("button", { name: "Got it", exact: true }).click();
   await expect(hint).toHaveCount(0);
-  await expect(pencil).toBeFocused();
+  await expect(page.getByLabel("Add an item to the list")).toBeFocused();
   await page.reload();
   await expect(pencil).toHaveCSS("opacity", "0");
   await title.hover();
@@ -174,14 +167,16 @@ test("keyboard focus reveals editing and Escape dismisses the one-time tip", asy
   await page.keyboard.press("Tab");
   await expect(pencil).toBeFocused();
   await expect(pencil).toHaveCSS("opacity", "1");
-  await page.keyboard.press("Tab");
-  await expect(
-    page.getByRole("button", { name: "Dismiss quick tips" })
-  ).toBeFocused();
+  // Moving through the editor's controls doesn't dismiss the tips after them.
+  const close = page.getByRole("button", { name: "Dismiss quick tips" });
+  for (let step = 0; step < 10; step++) {
+    if (await close.evaluate((element) => element === document.activeElement))
+      break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(close).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(hint).toHaveCount(0);
-  await expect(pencil).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(page.getByLabel("Add an item to the list")).toBeFocused();
   await expect(pencil).toHaveCSS("opacity", "0");
   await page.reload();
@@ -190,7 +185,7 @@ test("keyboard focus reveals editing and Escape dismisses the one-time tip", asy
   await expect(hint).toHaveCount(0);
 });
 
-test("Escape after clicking inside a hint returns focus to its control", async ({
+test("Escape after clicking inside a hint moves focus to the add field", async ({
   page,
 }) => {
   await page.clock.install();
@@ -202,9 +197,7 @@ test("Escape after clicking inside a hint returns focus to its control", async (
   await expect(hint).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(hint).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Edit title", exact: true })
-  ).toBeFocused();
+  await expect(page.getByLabel("Add an item to the list")).toBeFocused();
 });
 
 test("the discovery tip stays out of loaded lists and active drafts", async ({
@@ -377,3 +370,95 @@ test("Twitch sign-in warns before leaving an active ranking", async ({
   await expect(page).toHaveURL(/list=source/);
   await expect(page.locator(".sort-gridHeader")).toContainText("Battle #1");
 });
+
+/** Every visible control on the page that `region` overlaps. */
+const coveredControls = (page: Page, region: string) =>
+  page.evaluate((selector) => {
+    const tip = document.querySelector(selector)?.getBoundingClientRect();
+    if (!tip) return ["(no tip)"];
+    return (
+      [...document.querySelectorAll("button, input, textarea, a")]
+        .filter((control) => !control.closest(selector))
+        // The floating Help button overlays the page; its own placement is
+        // checked separately.
+        .filter((control) => !control.closest(".supportForm-container"))
+        .filter((control) => {
+          const box = control.getBoundingClientRect();
+          return (
+            box.width > 0 &&
+            box.left < tip.right &&
+            box.right > tip.left &&
+            box.top < tip.bottom &&
+            box.bottom > tip.top
+          );
+        })
+        .map(
+          (control) => control.getAttribute("aria-label") ?? control.textContent
+        )
+    );
+  }, region);
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  // 200% zoom of a 1280×800 window.
+  { width: 640, height: 400 },
+]) {
+  test(`tips never cover a control at ${viewport.width}×${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.clock.install();
+    await page.route("**/trpc/**", async (route) => {
+      const url = new URL(route.request().url());
+      const names = url.pathname.split("/trpc/")[1].split(",");
+      const results = names.map((name) => ({
+        result: {
+          data: {
+            json:
+              name === "listing.getFeatured"
+                ? [
+                    {
+                      label: "popular",
+                      title: "Popular",
+                      itemCount: 2,
+                      preview: ["One", "Two"],
+                    },
+                  ]
+                : null,
+          },
+        },
+      }));
+      await route.fulfill({
+        json: url.searchParams.has("batch") ? results : results[0],
+      });
+    });
+    await page.goto("/");
+    await page.clock.runFor(1000);
+    const tips = page.getByRole("complementary", { name: "Quick tips" });
+    await expect(tips).toBeVisible();
+    expect(await coveredControls(page, ".usageTips-region")).toEqual([]);
+    await page
+      .getByRole("button", { name: "Import list", exact: true })
+      .click();
+    await expect(
+      page.getByRole("dialog", { name: "Import list" })
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // The next visit introduces trending lists the same way.
+    await page.reload();
+    await page.clock.runFor(1200);
+    const discovery = page.getByRole("complementary", {
+      name: "Discover trending lists",
+    });
+    await expect(discovery).toBeVisible();
+    expect(await coveredControls(page, ".usageTips-region")).toEqual([]);
+    await discovery.getByRole("button", { name: "Explore lists" }).click();
+    await expect(page.getByRole("radio", { name: /Popular/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("button", { name: "Explore trending lists" })
+    ).toBeFocused();
+    await expect(discovery).toHaveCount(0);
+  });
+}

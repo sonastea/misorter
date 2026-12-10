@@ -48,6 +48,8 @@ interface SetupProps {
   setEditTitle: (x: boolean) => void;
   /** A draft already checked on import; Start reuses it while unchanged. */
   validatedDraft?: { title: string; list: ListItem[] };
+  /** The add-item field, for focus from outside the editor. */
+  addItemRef?: RefObject<HTMLInputElement | null>;
 }
 
 const AddItemInput = memo(function AddItemInput({
@@ -176,6 +178,7 @@ const Setup = ({
   onItemDraftChange,
   setEditTitle,
   validatedDraft,
+  addItemRef,
 }: SetupProps) => {
   const [importOpen, setImportOpen] = useState(false);
   const [exportDraft, setExportDraft] = useState<ListDraft>();
@@ -195,6 +198,8 @@ const Setup = ({
   const shownPage = Math.min(page, lastPage);
   const pageStart = shownPage * EDITOR_PAGE;
   const listRef = useRef<HTMLUListElement>(null);
+  const ownAddItemRef = useRef<HTMLInputElement>(null);
+  const setupRef = addItemRef ?? ownAddItemRef;
   // Removing the only row on a page moves to the page before it; focus
   // follows to its last row (or the add field once the list is empty).
   const focusAfterRemoveRef = useRef(false);
@@ -205,7 +210,6 @@ const Setup = ({
       listRef.current?.querySelectorAll<HTMLElement>(".home-removeItem");
     (buttons?.[buttons.length - 1] ?? setupRef.current)?.focus();
   });
-  const setupRef = useRef<HTMLInputElement>(null);
   const importer = useFeatureRequest(loadImport);
   const exporter = useFeatureRequest(loadExport);
   const sorter = useFeatureRequest(loadSort);

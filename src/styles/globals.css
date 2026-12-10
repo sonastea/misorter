@@ -467,43 +467,6 @@ a:hover {
   border-radius: 12px;
   background: var(--color-bg-secondary);
   color: var(--color-text-primary);
-  transform-origin: 21px -8px;
-  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.featuredLists-callout[data-closed] {
-  opacity: 0;
-  transform: scale(0.015, 0.015);
-}
-
-.featuredLists-callout[data-enter]:not([data-closed]) {
-  animation: featuredLists-power-off 320ms cubic-bezier(0.65, 0, 0.35, 1)
-    reverse both;
-}
-
-.featuredLists-callout[data-leave] {
-  pointer-events: none;
-  /* Keep a real transition so Headless UI waits before unmounting the panel. */
-  transition: opacity 280ms cubic-bezier(0.7, 0, 1, 0.3);
-}
-
-.featuredLists-callout[data-leave][data-closed] {
-  animation: featuredLists-power-off 280ms cubic-bezier(0.65, 0, 0.35, 1) both;
-}
-
-/* Collapse vertically, then into the trigger; reverse to expand on entry. */
-@keyframes featuredLists-power-off {
-  0% {
-    transform: none;
-  }
-
-  60% {
-    transform: scale(1, 0.025);
-  }
-
-  100% {
-    transform: scale(0.015, 0.015);
-  }
 }
 
 .featuredLists-callout::before {
@@ -519,23 +482,10 @@ a:hover {
   transform: rotate(45deg);
 }
 
-.featuredLists-callout h2 {
-  margin: 0 0 6px;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
 .featuredLists-callout p {
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.5;
-}
-
-.featuredLists-calloutActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
 }
 
 .featuredLists-callout button {
@@ -552,38 +502,20 @@ a:hover {
 }
 
 .featuredLists-callout .home-start,
-.featuredLists-callout .home-reset,
-html[data-theme="dark"] .featuredLists-callout .home-start,
-html[data-theme="dark"] .featuredLists-callout .home-reset {
+html[data-theme="dark"] .featuredLists-callout .home-start {
   background: transparent;
   border-color: transparent;
-}
-
-.featuredLists-callout .home-reset {
-  font-weight: 400;
 }
 
 .featuredLists-callout .home-start:hover {
   background: var(--color-text-once-light-hover);
 }
 
-.featuredLists-callout .home-reset:hover,
-html[data-theme="dark"] .featuredLists-callout .home-start:hover,
-html[data-theme="dark"] .featuredLists-callout .home-reset:hover {
+html[data-theme="dark"] .featuredLists-callout .home-start:hover {
   background: var(--color-bg-tertiary);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .featuredLists-callout[data-closed],
-  .featuredLists-callout[data-enter]:not([data-closed]),
-  .featuredLists-callout[data-leave][data-closed] {
-    animation: none;
-    transform: none;
-    transition: none;
-  }
-
-  .featuredLists-callout,
-  .featuredLists-callout button,
   .featuredLists-discovery .toggle,
   .featuredLists-discovery .toggleIcon {
     transition: none;
@@ -1216,23 +1148,22 @@ html[data-theme="dark"] .featuredLists-try:hover:enabled {
   background: var(--color-bg-secondary);
 }
 
+/* First-visit and trending tips: in the flow below the editor's actions,
+   so showing or dismissing them never moves or covers a control. */
 .usageTips-region {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--z-popover, 30);
-  width: min(22rem, calc(100vw - 2rem));
-  /* The padded gap is a hover bridge between the title and the callout. */
-  padding-top: 0.5rem;
+  width: min(22rem, 90vw);
+  margin-top: 1.5rem;
   text-align: left;
+}
+
+.usageTips-region:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
 }
 
 .usageTips-panel {
   position: relative;
-  max-height: min(28rem, calc(100svh - 9rem));
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding: 1rem;
   border: 1px solid
     color-mix(in srgb, var(--color-text-primary) 30%, var(--color-bg-secondary));
@@ -1247,6 +1178,11 @@ html[data-theme="dark"] .featuredLists-try:hover:enabled {
   font-weight: 600;
   line-height: 1.5;
   margin: 0;
+  padding-right: 2rem;
+}
+
+.usageTips-lede {
+  margin: 0.375rem 0 0.875rem;
   padding-right: 2rem;
 }
 
@@ -1266,6 +1202,7 @@ html[data-theme="dark"] .featuredLists-try:hover:enabled {
   line-height: 1.5;
 }
 
+.usageTips-lede,
 .usageTips-list p {
   color: var(--color-text-secondary);
   font-size: 0.8125rem;

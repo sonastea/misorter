@@ -1,6 +1,5 @@
 import { Button } from "@headlessui/react";
 import { RefObject, useEffect, useId, useRef, useState } from "react";
-import UsageTips from "@/components/UsageTips";
 
 const ListTitle = ({
   title,
@@ -13,6 +12,7 @@ const ListTitle = ({
   title: string;
   setEditTitle: (value: boolean) => void;
   focusRef?: RefObject<boolean>;
+  /** The tips below mention Edit, so it stays visible while they show. */
   showTips: boolean;
   onDismissTips: () => void;
   containerRef: RefObject<HTMLDivElement | null>;
@@ -128,9 +128,6 @@ const ListTitle = ({
       <span id={shortcutId} className="sr-only">
         Double-click or double-tap to edit
       </span>
-      {showTips && (
-        <UsageTips onDismiss={onDismissTips} returnFocusRef={buttonRef} />
-      )}
     </div>
   );
 };

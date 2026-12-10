@@ -1,5 +1,5 @@
 import { Button } from "@headlessui/react";
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect } from "react";
 
 const discoveryKey = "misorter:usage-tips-dismissed:v1";
 let dismissedThisVisit = false;
@@ -49,15 +49,20 @@ const usageTips: UsageTip[] = [
   },
 ];
 
+/**
+ * First-visit tips, in the page flow below the editor so they never cover
+ * a control.
+ */
 const UsageTips = ({
   onDismiss,
   returnFocusRef,
+  panelRef,
 }: {
   onDismiss: () => void;
-  returnFocusRef: RefObject<HTMLButtonElement | null>;
+  /** Where focus goes when the tips are dismissed from inside. */
+  returnFocusRef: RefObject<HTMLElement | null>;
+  panelRef: RefObject<HTMLElement | null>;
 }) => {
-  const panelRef = useRef<HTMLElement>(null);
-
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -70,7 +75,7 @@ const UsageTips = ({
     return () => {
       document.removeEventListener("keydown", handleEscape);
     };
-  }, [onDismiss, returnFocusRef]);
+  }, [onDismiss, returnFocusRef, panelRef]);
 
   const dismissAndReturnFocus = () => {
     onDismiss();
@@ -80,8 +85,7 @@ const UsageTips = ({
   return (
     <aside
       ref={panelRef}
-      // Like the former PopoverPanel: a click inside focuses the panel, so
-      // Escape still returns focus to the Edit button.
+      // A click inside focuses the panel, so Escape still moves focus on.
       tabIndex={-1}
       className="usageTips-region"
       aria-label="Quick tips"
