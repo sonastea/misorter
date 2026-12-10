@@ -18,6 +18,9 @@ let inBatch = false;
 const background: Promise<unknown>[] = [];
 const deletedKeys: string[][] = [];
 const setCalls: { key: string; value: unknown; metadata?: unknown }[] = [];
+// What `set` wrote, for getWithMetadata. `get` stays a miss, so reads always
+// reach D1 here.
+const stored = new Map<string, { value: unknown; metadata: unknown }>();
 
 mock.module("../../src/db/client", () => ({
   getDb: () => db,
@@ -34,7 +37,10 @@ mock.module("../../src/utils/cache", () => ({
       metadata?: unknown
     ) => {
       setCalls.push({ key, value, metadata });
+      stored.set(key, { value, metadata: metadata ?? null });
     },
+    getWithMetadata: async (key: string) =>
+      stored.get(key) ?? { value: null, metadata: null },
     del: async (...keys: string[]) => {
       deletedKeys.push(keys);
     },
@@ -103,6 +109,7 @@ beforeEach(() => {
   background.length = 0;
   deletedKeys.length = 0;
   setCalls.length = 0;
+  stored.clear();
   Object.assign(db, {
     batch: async (queries: PromiseLike<unknown>[]) => {
       batches.push(queries.length);
@@ -224,10 +231,13 @@ test("refreshing featured re-ranks now, stamps the pool and logs it", async () =
 
   expect(result).toMatchObject({ poolSize: 4, top: "Oldest" });
   expect(setCalls).toHaveLength(1);
-  const [stored] = setCalls;
-  expect(stored.key).toBe(FEATURED_CANDIDATES_KEY);
-  expect(stored.metadata).toEqual({ refreshedAt: result.refreshedAt });
-  const pool = stored.value as { label: string }[];
+  const [write] = setCalls;
+  expect(write.key).toBe(FEATURED_CANDIDATES_KEY);
+  expect(write.metadata).toEqual({
+    refreshedAt: result.refreshedAt,
+    source: "admin",
+  });
+  const pool = write.value as { label: string }[];
   // Visited lists lead in visit order; the filler follows.
   expect(pool.slice(0, 2).map(({ label }) => label)).toEqual([
     "alpha00000000000",
@@ -239,11 +249,53 @@ test("refreshing featured re-ranks now, stamps the pool and logs it", async () =
   ).toEqual([{ action: "featured_refresh", targetCount: 4 }]);
 });
 
-test("refreshing featured requires an admin session", async () => {
-  await expect(
-    caller("https://misorter.com/admin/trpc").refreshFeatured()
-  ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+test("refreshing featured and reading its status require an admin session", async () => {
+  const anonymous = caller("https://misorter.com/admin/trpc");
+  await expect(anonymous.refreshFeatured()).rejects.toMatchObject({
+    code: "UNAUTHORIZED",
+  });
+  await expect(anonymous.featuredStatus()).rejects.toMatchObject({
+    code: "UNAUTHORIZED",
+  });
   expect(setCalls).toEqual([]);
+});
+
+test("featured status reports no pool until one is cached", async () => {
+  expect(await caller().featuredStatus()).toEqual({ cached: false });
+});
+
+test("featured status reports a manual refresh", async () => {
+  const { refreshedAt } = await caller().refreshFeatured();
+  expect(await caller().featuredStatus()).toEqual({
+    cached: true,
+    refreshedAt,
+    source: "admin",
+    poolSize: 4,
+    top: "Oldest",
+  });
+});
+
+test("a pool rebuilt by a request miss is stamped as such", async () => {
+  const before = Date.now();
+  await caller().getFeatured();
+  await Promise.all(background);
+  const status = await caller().featuredStatus();
+  expect(status).toMatchObject({ cached: true, source: "request" });
+  expect(status.cached && status.refreshedAt).toBeGreaterThanOrEqual(before);
+});
+
+test("an unstamped pool reads as an unknown refresh time", async () => {
+  stored.set(FEATURED_CANDIDATES_KEY, {
+    value: [{ label: "x", title: "X", itemCount: 0, preview: [] }],
+    metadata: null,
+  });
+  expect(await caller().featuredStatus()).toEqual({
+    cached: true,
+    refreshedAt: null,
+    source: null,
+    poolSize: 1,
+    top: "X",
+  });
 });
 
 const childCounts = () =>

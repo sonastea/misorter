@@ -3,6 +3,7 @@ import { DbClient, getDb, getReadDb } from "@/db/client";
 import { activityLogs, items, listings, visits } from "@/db/schema";
 import { getCache } from "@/utils/cache";
 import { storeRefreshed } from "@/utils/cache-refresh";
+import { refreshSources, type RefreshSource } from "@/utils/refresh-source";
 import { TRPCError } from "@trpc/server";
 import {
   and,
@@ -136,6 +137,22 @@ const LEGACY_FEATURED_CANDIDATES_KEY = "featured:candidates";
 // The cron (src/server/refresh.ts) re-ranks every 6 hours; this outlives one
 // missed run. A delete drops the key, and the next request re-ranks.
 export const FEATURED_CANDIDATES_TTL = 12 * 60 * 60; // seconds
+
+const RefreshMetadataSchema = v.object({
+  refreshedAt: v.number(),
+  source: v.optional(v.picklist(refreshSources)),
+});
+
+export type FeaturedStatus =
+  | { cached: false }
+  | {
+      cached: true;
+      /** Null for a pool written before rebuilds were stamped. */
+      refreshedAt: number | null;
+      source: RefreshSource | null;
+      poolSize: number;
+      top: string | null;
+    };
 
 // A read replica that has not yet applied a delete can serve the deleted list
 // to a racing request, which then writes it back into KV. Deletes drop the
@@ -304,14 +321,19 @@ const loadFeaturedCandidates = async (
   db: DbClient,
   ctx: { waitUntil: (promise: Promise<unknown>) => void }
 ): Promise<FeaturedPreview[]> => {
-  const candidates = await queryFeaturedCandidates(db);
+  const now = Date.now();
+  const candidates = await queryFeaturedCandidates(db, now);
 
   ctx.waitUntil(
-    getCache()
-      .set(FEATURED_CANDIDATES_KEY, candidates, FEATURED_CANDIDATES_TTL)
-      .catch((e) => {
-        console.error("Cache set error on featured candidates:", e);
-      })
+    storeRefreshed(
+      FEATURED_CANDIDATES_KEY,
+      candidates,
+      FEATURED_CANDIDATES_TTL,
+      now,
+      "request"
+    ).catch((e) => {
+      console.error("Cache set error on featured candidates:", e);
+    })
   );
 
   return candidates;
@@ -541,6 +563,34 @@ export const listingRouter = router({
     }
   ),
   /**
+   * When the cached featured pool was last rebuilt, and by what: the cron,
+   * an admin, or a request that found it missing (after a delete or expiry).
+   * `cached: false` means no pool is cached; the next visit ranks one.
+   */
+  featuredStatus: protectedProcedure.query(
+    async (): Promise<FeaturedStatus> => {
+      const { value, metadata } = await getCache()
+        .getWithMetadata(FEATURED_CANDIDATES_KEY)
+        .catch((e) => {
+          console.error("Cache get error on featured status:", e);
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Couldn't read the trending lists cache.",
+          });
+        });
+      const pool = parseCandidates(value);
+      if (!pool) return { cached: false };
+      const stamp = v.safeParse(RefreshMetadataSchema, metadata);
+      return {
+        cached: true,
+        refreshedAt: stamp.success ? stamp.output.refreshedAt : null,
+        source: stamp.success ? (stamp.output.source ?? null) : null,
+        poolSize: pool.length,
+        top: pool[0]?.title ?? null,
+      };
+    }
+  ),
+  /**
    * Re-ranks the featured pool now instead of waiting for the cron. The
    * filler starts at a new random label, so the unvisited part of the pool
    * changes even when visits haven't. KV takes up to a minute to reach
@@ -556,7 +606,8 @@ export const listingRouter = router({
         FEATURED_CANDIDATES_KEY,
         candidates,
         FEATURED_CANDIDATES_TTL,
-        now
+        now,
+        "admin"
       );
     } catch (e) {
       console.error("Cache set error on featured refresh:", e);

@@ -41,14 +41,14 @@ const getDb = mock(() => ({ select, all }));
 
 const store = new Map<
   string,
-  { value: unknown; metadata: { refreshedAt: number } | null }
+  { value: unknown; metadata: { refreshedAt: number; source?: string } | null }
 >();
 const cacheSet = mock(
   async (
     key: string,
     value: unknown,
     _ttl: number,
-    metadata?: { refreshedAt: number }
+    metadata?: { refreshedAt: number; source?: string }
   ) => {
     store.set(key, {
       value: JSON.parse(JSON.stringify(value)),
@@ -151,7 +151,7 @@ test("the cron re-ranks featured lists into KV and leaves notices alone", async 
     FEATURED_CANDIDATES_KEY,
     [{ label: "top", title: "Top", itemCount: 2, preview: ["A", "B"] }],
     expect.any(Number),
-    { refreshedAt: at }
+    { refreshedAt: at, source: "scheduled" }
   );
   // The entry outlives the 6-hour schedule, so one missed run is harmless.
   expect(cacheSet.mock.calls[0][2]).toBeGreaterThan(6 * 60 * 60);

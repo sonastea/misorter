@@ -305,7 +305,8 @@ test("a pool in an older shape is re-ranked from the primary and replaced", asyn
   expect(cacheSet).toHaveBeenCalledWith(
     FEATURED_CANDIDATES_KEY,
     [fresh],
-    expect.any(Number)
+    expect.any(Number),
+    { refreshedAt: expect.any(Number), source: "request" }
   );
 });
 

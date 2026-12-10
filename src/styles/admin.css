@@ -2114,6 +2114,20 @@ html[data-theme="dark"] .adminDashboard-noticeButton {
   cursor: progress;
 }
 
+.adminDashboard-trending {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.adminDashboard-trendingStatus {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (pointer: coarse) {
   .adminDashboard-noticeButton {
     min-height: var(--admin-hit);
@@ -2488,6 +2502,7 @@ html[data-theme="dark"] .adminNotice-button--primary:hover:not(:disabled) {
   .adminDashboard-bulkActionBtn,
   .adminDashboard-signOut,
   .adminDashboard-noticeButton,
+  .adminDashboard-trendingStatus,
   .adminDashboard-paginationButton {
     min-width: 0;
     white-space: normal;

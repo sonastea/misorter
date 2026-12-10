@@ -1,7 +1,8 @@
 import { getBinding } from "@/utils/bindings";
+import type { RefreshSource } from "@/utils/refresh-source";
 
 /** KV metadata stamped on authoritative writes (src/utils/cache-refresh.ts). */
-export type CacheMetadata = { refreshedAt: number };
+export type CacheMetadata = { refreshedAt: number; source?: RefreshSource };
 
 /**
  * Thin wrapper over the Workers KV `CACHE` binding (replaces Upstash Redis).
@@ -12,6 +13,10 @@ export type CacheMetadata = { refreshedAt: number };
  */
 export type Cache = {
   get: (key: string) => Promise<unknown>;
+  /** A value with the metadata it was stored with (unvalidated JSON). */
+  getWithMetadata: (
+    key: string
+  ) => Promise<{ value: unknown; metadata: unknown }>;
   /** Reads up to 100 keys in one call, preserving key order. */
   getMany: (keys: string[]) => Promise<unknown[]>;
   /** KV rejects TTLs below 60 seconds. */
@@ -36,6 +41,10 @@ export const getCache = (): Cache => {
     cacheBinding = kv;
     cache = {
       get: (key) => kv.get(key, "json"),
+      getWithMetadata: async (key) => {
+        const { value, metadata } = await kv.getWithMetadata(key, "json");
+        return { value, metadata };
+      },
       getMany: async (keys) => {
         if (keys.length === 0) return [];
         const found = await kv.get(keys, "json");
