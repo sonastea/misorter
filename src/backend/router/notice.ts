@@ -3,7 +3,7 @@ import { DbClient, getDb } from "@/db/client";
 import { activityLogs, notices } from "@/db/schema";
 import { NOTICE_MESSAGE_MAX, noticeTypes } from "@/utils/notice";
 import { getCache } from "@/utils/cache";
-import { storeRefreshed } from "@/utils/cache-refresh";
+import { dropStaleWrite, storeRefreshed } from "@/utils/cache-refresh";
 import { TRPCError } from "@trpc/server";
 import { count, desc, gte, isNull, ne, or, sql } from "drizzle-orm";
 import * as v from "valibot";
@@ -15,15 +15,17 @@ type Notice = typeof notices.$inferSelect;
  * the homepage never waits on D1 for it, and filtered per request so start
  * (`isActive`) and `expiresAt` times still apply to the second.
  *
- * The admin form rewrites this key on every save or removal, so the cache can
- * live long; a request refills it on a miss. Only edits made directly in the
- * database (outside the form) wait for the TTL.
+ * The admin form rewrites this key on every save or removal, and a request
+ * refills it on a miss. Every write is checked against the primary afterwards
+ * (publishNoticeSchedule), so an older schedule can't land over a newer one.
+ * Edits made directly in the database (outside the form) wait for the TTL,
+ * which also bounds any write whose check failed.
  *
  * The site shows one notice: the admin form edits a single row and removes
  * any others. The schedule stays a list so older data reads the same way.
  */
 export const NOTICE_SCHEDULE_KEY = "notice:schedule";
-const NOTICE_SCHEDULE_TTL = 24 * 60 * 60; // seconds
+const NOTICE_SCHEDULE_TTL = 60 * 60; // seconds
 const NOTICE_SCHEDULE_LIMIT = 100;
 
 const isoDate = v.pipe(v.string(), v.isoTimestamp(), v.toDate());
@@ -74,14 +76,51 @@ export const queryNoticeSchedule = (
     .orderBy(desc(notices.createdAt))
     .limit(NOTICE_SCHEDULE_LIMIT);
 
-/** Re-reads the schedule from `db` (the primary) and stores it in KV. */
-const refreshNoticeSchedule = async (db: DbClient, now = Date.now()) =>
-  storeRefreshed(
-    NOTICE_SCHEDULE_KEY,
-    await queryNoticeSchedule(db, new Date(now)),
-    NOTICE_SCHEDULE_TTL,
-    now
-  );
+// Compared as stored: KV holds the schedule as JSON.
+const sameSchedule = (a: Notice[], b: Notice[]) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Stores `schedule`, read from the primary at `now`, then reads the primary
+ * again and drops the entry if the schedule changed in between. Never throws;
+ * failures are logged.
+ *
+ * Writers race: a request's cold fill or an earlier save can read schedule A,
+ * then land its put after a later save or removal published B. KV has no
+ * conditional writes, so each writer checks after its own put instead. If the
+ * check runs after B committed, it sees the difference and drops the entry
+ * (the next read refills it from the primary). If it runs before, A's put
+ * finished before B committed, so B's own write lands after it. Either way
+ * the last schedule left in KV's central store is the newest one, or none.
+ */
+const publishNoticeSchedule = async (
+  db: DbClient,
+  schedule: Notice[],
+  now: Date
+) => {
+  try {
+    await storeRefreshed(
+      NOTICE_SCHEDULE_KEY,
+      schedule,
+      NOTICE_SCHEDULE_TTL,
+      now.getTime()
+    );
+  } catch (e) {
+    // The put may still have been applied; check it either way.
+    console.error("Cache set error on notice schedule:", e);
+  }
+  try {
+    const current = await queryNoticeSchedule(db, now);
+    if (!sameSchedule(schedule, current))
+      await dropStaleWrite(NOTICE_SCHEDULE_KEY);
+  } catch (e) {
+    console.error("Cache check error on notice schedule:", e);
+  }
+};
+
+/** Re-reads the schedule from `db` (the primary) and publishes it. */
+const refreshNoticeSchedule = async (db: DbClient, now = new Date()) =>
+  publishNoticeSchedule(db, await queryNoticeSchedule(db, now), now);
 
 /** Same rule the original query applied in SQL, newest active first. */
 const pickActive = (schedule: Notice[], now: Date): Notice | null =>
@@ -158,14 +197,9 @@ export const noticeRouter = router({
 
     // The primary, not a replica: this fills a long-lived cache entry, which
     // must not capture a replica that has not caught up with a change.
-    const schedule = await queryNoticeSchedule(getDb(), now);
-    ctx.waitUntil(
-      cache
-        .set(NOTICE_SCHEDULE_KEY, schedule, NOTICE_SCHEDULE_TTL)
-        .catch((e) => {
-          console.error("Cache set error on notice schedule:", e);
-        })
-    );
+    const db = getDb();
+    const schedule = await queryNoticeSchedule(db, now);
+    ctx.waitUntil(publishNoticeSchedule(db, schedule, now));
     return pickActive(schedule, now);
   }),
 

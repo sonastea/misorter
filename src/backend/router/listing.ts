@@ -2,7 +2,7 @@ import { publicProcedure, protectedProcedure, router } from "@/backend/trpc";
 import { DbClient, getDb, getReadDb } from "@/db/client";
 import { activityLogs, items, listings, visits } from "@/db/schema";
 import { getCache } from "@/utils/cache";
-import { storeRefreshed } from "@/utils/cache-refresh";
+import { dropStaleWrite, storeRefreshed } from "@/utils/cache-refresh";
 import { delay } from "@/utils/delay";
 import { refreshSources, type RefreshSource } from "@/utils/refresh-source";
 import { TRPCError } from "@trpc/server";
@@ -318,11 +318,6 @@ export const queryFeaturedCandidates = async (
   }));
 };
 
-// KV accepts one write per second to a key: a delete right after a put to
-// the same key can be rejected (429), so a correcting delete waits this long
-// first, and retries once.
-const KV_SAME_KEY_WRITE_GAP_MS = 1_100;
-
 /** The labels of `labels` that exist on the primary. */
 const existingListLabels = async (db: DbClient, labels: string[]) => {
   const rows = await db
@@ -352,16 +347,7 @@ const confirmFill = async (key: string, labels: string[], context: string) => {
   if (labels.length === 0) return;
   try {
     const found = await existingListLabels(getDb(), labels);
-    if (labels.every((label) => found.has(label))) return;
-    for (let attempt = 1; ; attempt++) {
-      await delay(KV_SAME_KEY_WRITE_GAP_MS);
-      try {
-        await getCache().del(key);
-        return;
-      } catch (e) {
-        if (attempt === 2) throw e;
-      }
-    }
+    if (!labels.every((label) => found.has(label))) await dropStaleWrite(key);
   } catch (e) {
     console.error(`Cache fill check error on ${context}:`, e);
   }

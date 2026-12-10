@@ -104,7 +104,12 @@ KV starts empty and fills itself on reads. A Cron Trigger (`triggers` in
 (`src/server/refresh.ts`), so homepage requests normally skip D1. Notices need
 no cron: the admin form writes them to KV on every change, and a request
 refills the cache on a miss (edits made directly in the database show within
-24 hours). The cron deploys with `wrangler deploy`; test it locally with
+an hour). Every KV write of the pool, a list or the notice schedule is
+re-checked against the D1 primary after the put and dropped if the data
+changed meanwhile (a list deleted, a notice saved or removed), so a slow
+write can't bring back a deleted list or an older notice. Other locations
+can still serve a value they read in the last 60 seconds (KV's read cache).
+The cron deploys with `wrangler deploy`; test it locally with
 `wrangler dev --test-scheduled` and
 `curl "localhost:8787/__scheduled?cron=0+*/6+*+*+*"`.
 
