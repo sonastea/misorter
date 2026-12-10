@@ -287,3 +287,69 @@ test("admin deletes reject strings that are not list labels", async () => {
   expect(deletedKeys).toEqual([]);
   expect(childCounts()).toEqual({ items: 3, visits: 2 });
 });
+
+test("search matches text literally, ASCII case-insensitively, like LIKE did", async () => {
+  const values = [
+    "100% pure",
+    "1000 pure",
+    "snake_case",
+    "snakeXcase",
+    "back\\slash",
+    "Ärger",
+    "MiXeD CaSe",
+    "x".repeat(80) + " tail",
+  ];
+  values.forEach((value, i) =>
+    addList(10 + i, `search${i}`.padEnd(16, "0"), `Title ${i}`, [value])
+  );
+  const escape = (term: string) =>
+    term.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+  // The previous LIKE search, run directly (SQLite's own limit is 50,000
+  // bytes; D1's 50-byte cap is what broke it in production).
+  const likeMatches = (term: string) =>
+    values.filter(
+      (value) =>
+        (
+          sqlite
+            .query("SELECT ? LIKE ? ESCAPE '\\' AS hit")
+            .get(value, `%${escape(term)}%`) as { hit: number }
+        ).hit === 1
+    );
+  for (const term of [
+    "%",
+    "0% p",
+    "_",
+    "e_c",
+    "\\",
+    "k\\s",
+    "mixed case",
+    "ärger",
+    "ÄRGER",
+    "x".repeat(60),
+  ]) {
+    const found = await caller().getAllPaginated({ query: term, limit: 100 });
+    const matched = found.listings
+      .flatMap(({ items }) => items.map(({ value }) => value))
+      .filter((value) => values.includes(value))
+      .sort();
+    expect([term, matched]).toEqual([term, likeMatches(term).sort()]);
+  }
+  // Non-ASCII letters are not case-folded, as before.
+  expect(likeMatches("ärger")).toEqual([]);
+  expect(likeMatches("x".repeat(60))).toEqual(["x".repeat(80) + " tail"]);
+});
+
+test("paging accepts only bounded whole numbers", async () => {
+  for (const page of [
+    { limit: 1.5 },
+    { limit: 0 },
+    { limit: 101 },
+    { offset: -1 },
+    { offset: 2.5 },
+    { offset: Number.MAX_SAFE_INTEGER },
+  ])
+    await expect(caller().getAllPaginated(page)).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+  expect(batches).toEqual([]);
+});

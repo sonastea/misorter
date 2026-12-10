@@ -55,9 +55,6 @@ export const listCacheKey = (label: string) => `${LIST_KEY_PREFIX}${label}`;
  */
 const allListCacheKeys = (label: string) => [listCacheKey(label), label];
 
-const escapeLikePattern = (value: string): string =>
-  value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
-
 const TOP_K_LISTS = 5;
 const CANDIDATE_POOL_SIZE = 40;
 const DAYS_AGO = 5;
@@ -565,10 +562,13 @@ export const listingRouter = router({
     .input(
       v.object({
         limit: v.optional(
-          v.pipe(v.number(), v.minValue(1), v.maxValue(100)),
+          v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)),
           10
         ),
-        offset: v.optional(v.pipe(v.number(), v.minValue(0)), 0),
+        offset: v.optional(
+          v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(1_000_000)),
+          0
+        ),
         query: v.optional(v.pipe(v.string(), v.trim())),
         filter: v.optional(v.picklist(["has-items", "empty", "visited"])),
       })
@@ -586,27 +586,29 @@ export const listingRouter = router({
         }[input.filter];
       const searchQuery = input.query?.trim() || undefined;
 
+      // A literal substring match. Not LIKE: D1 caps LIKE patterns at 50
+      // bytes, so an escaped search of ordinary length failed. lower() folds
+      // ASCII only, the same case-insensitivity LIKE had, and both sides are
+      // folded by SQLite so the two can't disagree. %, _ and \ need no
+      // escaping.
+      const contains = (column: SQLWrapper) =>
+        sql`instr(lower(${column}), lower(${searchQuery})) > 0`;
       const whereClause = searchQuery
-        ? (() => {
-            // SQLite LIKE is case-insensitive for ASCII, like Postgres ILIKE
-            // (but unlike ILIKE, not for other scripts).
-            const pattern = `%${escapeLikePattern(searchQuery)}%`;
-            return or(
-              sql`${listings.label} LIKE ${pattern} ESCAPE '\\'`,
-              sql`${listings.title} LIKE ${pattern} ESCAPE '\\'`,
-              exists(
-                db
-                  .select()
-                  .from(items)
-                  .where(
-                    and(
-                      eq(items.listingLabel, listings.label),
-                      sql`${items.value} LIKE ${pattern} ESCAPE '\\'`
-                    )
+        ? or(
+            contains(listings.label),
+            contains(listings.title),
+            exists(
+              db
+                .select()
+                .from(items)
+                .where(
+                  and(
+                    eq(items.listingLabel, listings.label),
+                    contains(items.value)
                   )
-              )
-            );
-          })()
+                )
+            )
+          )
         : undefined;
 
       const where = and(whereClause, filterClause);
