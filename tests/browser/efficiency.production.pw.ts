@@ -107,10 +107,8 @@ for (const { stored, system, expected } of [
     await api(page);
     await page.reload();
     await expect(
-      page.getByTitle(
-        `Switch between light and dark mode (currently ${expected} mode)`
-      )
-    ).toBeVisible();
+      page.getByRole("switch", { name: "Dark mode" })
+    ).toHaveAttribute("aria-checked", String(expected === "dark"));
     await expect(page.locator("html")).toHaveAttribute("data-theme", expected);
   });
 }
@@ -129,9 +127,7 @@ test("theme bootstrap and toggle tolerate unavailable storage", async ({
   await api(page);
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page
-    .getByTitle("Switch between light and dark mode (currently dark mode)")
-    .click();
+  await page.getByRole("switch", { name: "Dark mode", checked: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 

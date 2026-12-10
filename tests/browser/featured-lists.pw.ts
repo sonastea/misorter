@@ -349,7 +349,7 @@ for (const width of [320, 390, 1440]) {
     expect(box.height).toBeLessThan(50);
     for (const other of [
       page.getByRole("button", { name: "Help & Feedback", exact: true }),
-      page.getByRole("button", { name: /^Switch to (dark|light) mode$/ }),
+      page.getByRole("switch", { name: "Dark mode" }),
     ]) {
       const otherBox = (await other.boundingBox())!;
       const apart =

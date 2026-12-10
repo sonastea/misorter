@@ -179,9 +179,7 @@ test("shortcuts only act on plain keys while focus is in the sort", async ({
     await page.keyboard.press(key);
   }
   // A control outside the sort (here the theme toggle) keeps its keys.
-  await page
-    .getByRole("button", { name: /^Switch to (light|dark) mode$/ })
-    .focus();
+  await page.getByRole("switch", { name: "Dark mode" }).focus();
   for (const key of ["a", "ArrowRight", "z", "h"]) {
     await page.keyboard.press(key);
   }
