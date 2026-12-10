@@ -2302,6 +2302,27 @@ html[data-theme="dark"] .sort-utility:hover:not(:disabled) {
   cursor: not-allowed;
 }
 
+/* Paging for long editor and results lists (ListPager). */
+.listPager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+  max-width: 100%;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.listPager .home-listUtility[aria-disabled="true"],
+html[data-theme="dark"] .listPager .home-listUtility[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
 @media (max-width: 600px) {
   .home-listUtilities {
     width: 90vw;

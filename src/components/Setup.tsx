@@ -13,6 +13,7 @@ import { Button, Input, Textarea } from "@headlessui/react";
 import { loadImport, loadExport, loadSort } from "@/utils/feature-loaders";
 import { useFeatureRequest } from "@/hooks/useFeatureRequest";
 import FeatureLoadStatus from "@/components/FeatureLoadStatus";
+import ListPager from "@/components/ListPager";
 import { CreateListSchema, type ListDraft } from "@/utils/list-transfer/schema";
 import * as v from "valibot";
 import { type ImportMode } from "@/utils/list-transfer/draft";
@@ -24,6 +25,9 @@ import {
   sortProgressKey,
 } from "@/utils/sort-progress";
 import { toast } from "sonner";
+
+/** Editable rows mounted at once; an imported 1,000-item list pages. */
+const EDITOR_PAGE = 50;
 
 interface SetupProps {
   onStartSort: (
@@ -114,7 +118,8 @@ const ItemRow = memo(function ItemRow({
   item: ListItem;
   index: number;
   onChange: (id: string, value: string) => void;
-  onRemove: (id: string) => void;
+  /** `focused`: a neighbouring row already took focus. */
+  onRemove: (id: string, focused: boolean) => void;
 }) {
   return (
     <li className="home-item">
@@ -140,11 +145,8 @@ const ItemRow = memo(function ItemRow({
           const neighbour = (
             row?.nextElementSibling ?? row?.previousElementSibling
           )?.querySelector<HTMLElement>(".home-removeItem");
-          // Fall back to the add field when the last item goes.
-          (
-            neighbour ?? document.querySelector<HTMLElement>(".home-listInput")
-          )?.focus();
-          onRemove(item.id);
+          neighbour?.focus();
+          onRemove(item.id, !!neighbour);
         }}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -175,6 +177,30 @@ const Setup = ({
   const [exportDraft, setExportDraft] = useState<ListDraft>();
   const [validationError, setValidationError] = useState<string>();
   const [inputVersion, setInputVersion] = useState(0);
+  const [page, setPage] = useState(0);
+  // A new first item means an add, an import, a reset or another list:
+  // all of them start from the first page, where new items appear.
+  const firstId = list[0]?.id;
+  const [pageOwner, setPageOwner] = useState(firstId);
+  if (pageOwner !== firstId) {
+    setPageOwner(firstId);
+    setPage(0);
+  }
+  // Clamp when removals or a reset shorten the list below this page.
+  const lastPage = Math.max(0, Math.ceil(list.length / EDITOR_PAGE) - 1);
+  const shownPage = Math.min(page, lastPage);
+  const pageStart = shownPage * EDITOR_PAGE;
+  const listRef = useRef<HTMLUListElement>(null);
+  // Removing the only row on a page moves to the page before it; focus
+  // follows to its last row (or the add field once the list is empty).
+  const focusAfterRemoveRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusAfterRemoveRef.current) return;
+    focusAfterRemoveRef.current = false;
+    const buttons =
+      listRef.current?.querySelectorAll<HTMLElement>(".home-removeItem");
+    (buttons?.[buttons.length - 1] ?? setupRef.current)?.focus();
+  });
   const setupRef = useRef<HTMLInputElement>(null);
   const importer = useFeatureRequest(loadImport);
   const exporter = useFeatureRequest(loadExport);
@@ -270,7 +296,8 @@ const Setup = ({
   );
 
   const removeItem = useCallback(
-    (id: string) => {
+    (id: string, focused: boolean) => {
+      if (!focused) focusAfterRemoveRef.current = true;
       setList((previous) => previous.filter((item) => item.id !== id));
       setGetListOnce(false);
     },
@@ -334,17 +361,24 @@ const Setup = ({
         onCancel={sorter.cancel}
         onRetry={() => start()}
       />
-      <ul className="home-listTable">
-        {list.map((item, index) => (
+      <ul className="home-listTable" ref={listRef}>
+        {list.slice(pageStart, pageStart + EDITOR_PAGE).map((item, offset) => (
           <ItemRow
             key={item.id}
             item={item}
-            index={index}
+            index={pageStart + offset}
             onChange={updateItem}
             onRemove={removeItem}
           />
         ))}
       </ul>
+      <ListPager
+        label="items"
+        page={shownPage}
+        pageSize={EDITOR_PAGE}
+        count={list.length}
+        onPage={setPage}
+      />
       {list.length < 2 && !validationError && (
         <p className="home-hint">Add at least two items to start ranking.</p>
       )}
