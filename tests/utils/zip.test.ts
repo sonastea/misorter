@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -13,6 +13,14 @@ test("crc32 matches the standard check value", () => {
   expect(crc32(new Uint8Array())).toBe(0);
 });
 
+// General purpose bit 11: the name is UTF-8. Without it, readers decode
+// names as code page 437, so a non-ASCII name would come out garbled.
+const UTF8_FLAG = 0x0800;
+
+/** Decodes an entry name the way ZIP readers do, by its flags. */
+const decodeName = (bytes: Uint8Array, flags: number) =>
+  new TextDecoder(flags & UTF8_FLAG ? "utf-8" : "latin1").decode(bytes);
+
 /** Reads a stored archive back through its central directory. */
 function readZip(buffer: Uint8Array) {
   const view = new DataView(buffer.buffer, buffer.byteOffset);
@@ -24,14 +32,25 @@ function readZip(buffer: Uint8Array) {
   for (let i = 0; i < count; i++) {
     expect(view.getUint32(at, true)).toBe(0x02014b50);
     expect(view.getUint16(at + 10, true)).toBe(0); // Stored
+    const flags = view.getUint16(at + 8, true);
     const crc = view.getUint32(at + 16, true);
     const size = view.getUint32(at + 24, true);
     const nameLength = view.getUint16(at + 28, true);
     const offset = view.getUint32(at + 42, true);
-    const name = new TextDecoder().decode(
-      buffer.subarray(at + 46, at + 46 + nameLength)
+    const name = decodeName(
+      buffer.subarray(at + 46, at + 46 + nameLength),
+      flags
     );
     expect(view.getUint32(offset, true)).toBe(0x04034b50);
+    // The local header agrees on the flags and the name.
+    expect(view.getUint16(offset + 6, true)).toBe(flags);
+    const localNameLength = view.getUint16(offset + 26, true);
+    expect(
+      decodeName(
+        buffer.subarray(offset + 30, offset + 30 + localNameLength),
+        flags
+      )
+    ).toBe(name);
     const local = offset + 30 + view.getUint16(offset + 26, true);
     files.push({ name, crc, data: buffer.subarray(local, local + size) });
     at += 46 + nameLength;
@@ -63,4 +82,39 @@ test("the system unzip accepts the archive", async () => {
   const result = spawnSync("unzip", ["-t", path], { encoding: "utf8" });
   rmSync(path);
   expect(result.stdout).toContain("No errors detected");
+});
+
+/**
+ * Entry names as an independent ZIP reader decodes them: Python's zipfile,
+ * or libarchive's bsdtar, both of which honor the UTF-8 flag (Info-ZIP
+ * unzip only does when built with Unicode support, which macOS's isn't).
+ */
+function namesFromIndependentReader(path: string): string[] {
+  const python = spawnSync(
+    "python3",
+    [
+      "-I",
+      "-c",
+      "import json, sys, zipfile; print(json.dumps(zipfile.ZipFile(sys.argv[1]).namelist()))",
+      path,
+    ],
+    { encoding: "utf8" }
+  );
+  if (python.status === 0) return JSON.parse(python.stdout) as string[];
+  const bsdtar = spawnSync("bsdtar", ["-tf", path], { encoding: "utf8" });
+  if (bsdtar.status === 0) return bsdtar.stdout.split("\n").filter(Boolean);
+  throw new Error("Neither python3 nor bsdtar is available to read the ZIP");
+}
+
+test("an independent reader extracts non-ASCII names as written", async () => {
+  const names = ["páge-2.png", "Ünïcödé ✓ 😀.png", "日本語.png"];
+  const blob = zipStore(names.map((name) => ({ name, data: bytes(name) })));
+  const dir = mkdtempSync(join(tmpdir(), "zip-names-"));
+  const path = join(dir, "names.zip");
+  try {
+    writeFileSync(path, new Uint8Array(await blob.arrayBuffer()));
+    expect(namesFromIndependentReader(path)).toEqual(names);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
