@@ -104,3 +104,44 @@ test("without the toaster, messages fall back to an announced notice", async ({
   );
   expect(requests.some((url) => url.includes("retry="))).toBe(true);
 });
+
+test("on a narrow phone, toasts sit below the header and close from a 24px+ target", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.clock.install();
+  await api(page);
+  await page.goto("/");
+  await renameList(page, "Renamed");
+  const toast = page.locator("[data-sonner-toast]").first();
+  await expect(toast).toBeVisible();
+  // Let it finish entering (the clock otherwise holds it, and its timeout).
+  await page.clock.runFor(300);
+  await expect(toast).toHaveAttribute("data-mounted", "true");
+  await page.waitForTimeout(500);
+  const close = toast.locator("[data-close-button]");
+  const box = (await close.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(23.9);
+  expect(box.height).toBeGreaterThanOrEqual(23.9);
+  // Clicks just outside the drawn circle still reach it.
+  expect(
+    await page.evaluate(
+      ({ x, y }) =>
+        !!document.elementFromPoint(x, y)?.closest("[data-close-button]"),
+      { x: box.x - 6, y: box.y + box.height / 2 }
+    )
+  ).toBe(true);
+  const header = await page.evaluate(() =>
+    Math.max(
+      ...[
+        ".featuredLists",
+        ".supportForm-trigger",
+        ".toggle:not(.featuredLists)",
+      ].map(
+        (selector) =>
+          document.querySelector(selector)!.getBoundingClientRect().bottom
+      )
+    )
+  );
+  expect(box.y).toBeGreaterThanOrEqual(header);
+});

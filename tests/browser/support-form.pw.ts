@@ -214,3 +214,41 @@ test("Help stays in the page header and never covers list controls", async ({
   await page.evaluate(() => window.scrollTo({ top: 0 }));
   await expect(trigger).toBeInViewport();
 });
+
+test("the form's Close and the notice's Dismiss are 44px targets", async ({
+  page,
+}) => {
+  await page.route("**/trpc/**", async (route) => {
+    const url = new URL(route.request().url());
+    const names = url.pathname.split("/trpc/")[1].split(",");
+    const results = names.map((name) => ({
+      result: {
+        data: {
+          json:
+            name === "notice.getActive"
+              ? { id: 1, message: "Heads up", type: "info", expiresAt: null }
+              : name === "listing.getFeatured"
+                ? []
+                : null,
+        },
+      },
+    }));
+    await route.fulfill({
+      json: url.searchParams.has("batch") ? results : results[0],
+    });
+  });
+  await page.goto("/");
+  const dismiss = page.getByRole("button", { name: "Dismiss notice" });
+  const dismissBox = (await dismiss.boundingBox())!;
+  expect(dismissBox.width).toBeGreaterThanOrEqual(44);
+  expect(dismissBox.height).toBeGreaterThanOrEqual(44);
+  await page
+    .getByRole("button", { name: "Help & Feedback", exact: true })
+    .click();
+  const close = page.getByRole("button", { name: "Close support form" });
+  // After the panel's opening scale transition.
+  await page.waitForTimeout(400);
+  const closeBox = (await close.boundingBox())!;
+  expect(closeBox.width).toBeGreaterThanOrEqual(44);
+  expect(closeBox.height).toBeGreaterThanOrEqual(44);
+});
