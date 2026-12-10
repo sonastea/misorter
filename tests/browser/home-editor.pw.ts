@@ -186,3 +186,75 @@ test("first-visit tips name the actual choice buttons", async ({ page }) => {
   );
   await expect(tips).not.toContainText("Tie");
 });
+
+for (const width of [390, 1440]) {
+  test(`one-line rows are slim with their text centred at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/trpc/**", async (route) => {
+      const url = new URL(route.request().url());
+      const names = url.pathname.split("/trpc/")[1].split(",");
+      if (names.includes("listing.get")) await gate;
+      const results = names.map((name) => ({
+        result: {
+          data: {
+            json:
+              name === "listing.get"
+                ? {
+                    label: "shared",
+                    title: "misorter",
+                    items: [{ value: "Item number 1" }, { value: "Two" }],
+                  }
+                : name === "listing.getFeatured"
+                  ? []
+                  : null,
+          },
+        },
+      }));
+      await route.fulfill({
+        json: url.searchParams.has("batch") ? results : results[0],
+      });
+    });
+    await page.goto("/?list=shared");
+    await expect(page.getByRole("status")).toHaveText("Loading shared list…");
+    const skeletonRow = (await page
+      .locator(".home-listTable li")
+      .first()
+      .boundingBox())!;
+    release();
+
+    const editor = page.getByLabel("Edit item 1", { exact: true });
+    await expect(editor).toHaveValue("Item number 1");
+    const row = page.locator(".home-listTable li").first();
+    const remove = page.getByRole("button", {
+      name: "Remove item 1",
+      exact: true,
+    });
+    const rowBox = (await row.boundingBox())!;
+    // The skeleton row has the loaded row's height (no shift on load).
+    expect(rowBox.height).toBe(skeletonRow.height);
+    expect(rowBox.height).toBeGreaterThanOrEqual(44);
+    expect(rowBox.height).toBeLessThanOrEqual(52);
+    const removeBox = (await remove.boundingBox())!;
+    expect(removeBox.height).toBeGreaterThanOrEqual(44);
+    expect(removeBox.width).toBeGreaterThanOrEqual(44);
+    // The line of text and the remove button share a centre.
+    const centre = (box: { y: number; height: number }) =>
+      box.y + box.height / 2;
+    const editorBox = (await editor.boundingBox())!;
+    expect(Math.abs(centre(editorBox) - centre(removeBox))).toBeLessThan(1);
+    expect(Math.abs(centre(editorBox) - centre(rowBox))).toBeLessThan(1);
+
+    // More lines grow the row; the remove button stays by the first line.
+    await editor.fill("Item number 1\nsecond line\nthird line");
+    await expect
+      .poll(async () => (await row.boundingBox())!.height)
+      .toBeGreaterThanOrEqual(rowBox.height + 2 * 23);
+    expect((await remove.boundingBox())!.y).toBeCloseTo(removeBox.y, 0);
+  });
+}
