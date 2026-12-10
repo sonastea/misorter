@@ -430,3 +430,48 @@ Decisions:
   notice; closing the dialog drops a late result.
 - `getFeatured` no longer fills per-list KV entries; `listing.get` fills them
   when a list is opened.
+
+## 10. Cache writes that race a change (2026-12-10)
+
+KV has no conditional writes, so a slow write can land after a newer one.
+Two races were open:
+
+- **Deleted lists.** A list or featured-pool fill could read a list on the
+  primary just before an admin deleted it, then land its put after both
+  invalidation passes, serving the deleted list for up to 7 days (the pool:
+  12 hours).
+- **Notice schedule.** A cold fill or an earlier save could read schedule A
+  and land its put after a later save or removal had published B (24-hour
+  TTL, no cron).
+
+Decision: **check after the put, on the primary.** Every list fill and pool
+rebuild re-reads which of its lists still exist; every schedule write
+re-reads the schedule. If the data changed, the writer drops its entry (after
+waiting out KV's one-write-per-second limit for a key, with one retry) and
+the next read refills it. Either the check runs after the change committed
+and sees it, or the put finished before the commit, and the change's own
+drops or publication land after it. The extra read is one indexed query per
+fill (fills happen only on a miss), so warm reads are unchanged: still one KV
+read and no D1.
+
+Rejected: per-label tombstone keys checked on every read. They would double
+the KV reads of every `listing.get` and `getFeatured` (the pool can only be
+checked after it is read, a second round trip), and still be bounded by
+the same propagation delay. A compare-before-put revision check stays racy
+without compare-and-swap.
+
+The notice TTL dropped from 24 hours to 1 hour, which bounds edits made
+directly in the database and any check that failed. The list TTL stays at
+7 days: the check, not the TTL, is what removes a stale fill.
+
+Residual windows:
+
+- **KV propagation.** A location that read an entry in the last 60 seconds
+  (KV's read cache) can keep serving it after it is dropped centrally. The
+  homepage handles a featured list that is gone by the time it is chosen.
+- **Failed KV calls.** If both correcting deletes fail (or both invalidation
+  passes), the stale entry lives until its TTL. Failures are logged.
+- **Mixed versions.** A Worker version without the check (during a rollout)
+  can still write a stale entry, and versions before the namespaced keys
+  don't drop them. `bun run db:post-cutover` (DEPLOYMENT.md) finds and sweeps
+  such entries and any orphaned rows.
