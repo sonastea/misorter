@@ -570,7 +570,7 @@ test("a departed setup ignores its load and returning starts a fresh session wit
     page.getByRole("button", { name: "Collapse results", exact: true })
   ).toBeVisible();
   await page.getByRole("button", { name: "← Back", exact: true }).click();
-  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await page.getByRole("button", { name: "Back to list", exact: true }).click();
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Zulu"
   );

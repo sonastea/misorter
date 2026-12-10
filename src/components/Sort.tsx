@@ -646,8 +646,10 @@ const SortSession = ({
       >
         {goBack && (
           <ConfirmModal
-            title="Would you like to return and edit the current list, or create a new one?"
+            title="Go back to the list?"
             message={backMessage}
+            cancelLabel="Keep ranking"
+            confirmLabel="Back to list"
             onCancel={() => setGoBack(false)}
             onConfirm={() => setStartSort(false)}
             open={goBack}

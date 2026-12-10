@@ -183,7 +183,10 @@ test("shortcuts only act on plain keys while focus is in the sort", async ({
   }
   // So does a dialog, which renders outside the sort.
   await page.getByRole("button", { name: "← Back", exact: true }).click();
-  const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+  const cancel = page.getByRole("button", {
+    name: "Keep ranking",
+    exact: true,
+  });
   await expect(cancel).toBeAttached();
   for (const key of ["ArrowLeft", "d", "Backspace", "Escape"]) {
     await page.keyboard.press(key);
@@ -273,7 +276,7 @@ test("the first sort shows a keyboard hint; the full legend opens on demand", as
     )
   ).toBe("true");
   await page.getByRole("button", { name: "← Back", exact: true }).click();
-  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await page.getByRole("button", { name: "Back to list", exact: true }).click();
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(header).toBeFocused();
   await expect(hint(page)).toHaveCount(0);
@@ -405,7 +408,7 @@ test("single-key shortcuts can be turned off, and stay off", async ({
     )
   ).toBe("off");
   await page.getByRole("button", { name: "← Back", exact: true }).click();
-  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await page.getByRole("button", { name: "Back to list", exact: true }).click();
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(header).toBeFocused();
   await page.keyboard.press("a");
@@ -489,7 +492,7 @@ test("long items keep the cards short, and their full text is a button away", as
   await startSorting(page, ["placeholder", "items"]);
   // Newlines need an import; the add box keeps one line.
   await page.getByRole("button", { name: "← Back", exact: true }).click();
-  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await page.getByRole("button", { name: "Back to list", exact: true }).click();
   await page.getByRole("button", { name: "Import list", exact: true }).click();
   await page.getByLabel("Paste list").fill(
     JSON.stringify({

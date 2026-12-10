@@ -69,7 +69,7 @@ async function addList(page: Page) {
 
 async function backToSetup(page: Page) {
   await page.getByRole("button", { name: "← Back", exact: true }).click();
-  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await page.getByRole("button", { name: "Back to list", exact: true }).click();
   await expect(page.getByLabel("Edit item 1", { exact: true })).toBeVisible();
 }
 
