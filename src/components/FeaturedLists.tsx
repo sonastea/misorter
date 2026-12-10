@@ -32,6 +32,7 @@ const FeaturedLists = ({
   setSelectedList,
   title,
   updateList,
+  prefetchList,
   loadList,
 }: {
   data: FeaturedPreview[] | undefined;
@@ -44,7 +45,9 @@ const FeaturedLists = ({
   setSelectedList: Dispatch<SetStateAction<string>>;
   title: string;
   updateList: (data: List) => void;
-  /** The full list, or null if it no longer exists. */
+  /** Starts loading a full list the user is likely to choose. */
+  prefetchList: (label: string) => void;
+  /** The full list (reusing a prefetch), or null if it no longer exists. */
   loadList: (label: string) => Promise<List | null>;
 }) => {
   const navigate = useNavigate();
@@ -66,6 +69,7 @@ const FeaturedLists = ({
     requestRef.current++;
     setOpening(null);
     setSelectedList(label);
+    prefetchList(label);
   };
 
   const tryList = async () => {
@@ -208,6 +212,8 @@ const FeaturedLists = ({
                   <Radio
                     key={list.label}
                     value={list.label}
+                    onPointerEnter={() => prefetchList(list.label)}
+                    onFocus={() => prefetchList(list.label)}
                     className={({ checked }) => {
                       const baseClasses =
                         "featuredLists-option border border-dark-bg-secondary/25 hover:text-once-strong dark:hover:text-once relative justify-between mt-2 dark:bg-dark-bg-tertiary cursor-pointer rounded-lg px-5 py-4 shadow-md outline-offset-2 data-focus:outline-2 data-focus:outline-once-strong dark:data-focus:outline-once";

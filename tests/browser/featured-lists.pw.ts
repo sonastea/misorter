@@ -93,6 +93,32 @@ test("previews show the item count and first items; trying one loads it whole", 
   expect(api.reads).toEqual(["chosen"]);
 });
 
+test("hovering a preview loads the full list, which Try it now reuses", async ({
+  page,
+}) => {
+  const api = await featuredApi(page, { chosen });
+  await openDialog(page);
+  const option = page.getByRole("radio", { name: /Chosen/ });
+  expect(api.reads).toEqual([]);
+
+  await option.hover();
+  await expect.poll(() => api.reads).toEqual(["chosen"]);
+  await option.click();
+  await tryIt(page).click();
+
+  // The whole list, including items the preview left out.
+  for (const [index, value] of ["Alpha", "Beta", "Gamma"].entries())
+    await expect(
+      page.getByLabel(`Edit item ${index + 1}`, { exact: true })
+    ).toHaveValue(value);
+  await expect(page).toHaveURL(/list=chosen/);
+  await expect
+    .poll(() => api.visits)
+    .toEqual([{ label: "chosen", source: "FEATURED" }]);
+  // "Try it now" and the new URL reused the hover's load.
+  expect(api.reads).toEqual(["chosen"]);
+});
+
 test("a list that fails to load can be retried, and its visit waits for it", async ({
   page,
 }) => {

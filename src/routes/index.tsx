@@ -49,13 +49,17 @@ type IndexSearch = {
   state?: string;
 };
 
-// Featured lists arrive as previews. The chosen list loads through the same
-// `listing.get` query the page uses for ?list=, so the cache entry is already
-// there when the URL changes.
+// Featured lists arrive as previews. The full list loads through the same
+// `listing.get` query the page uses for ?list=, so a prefetch (on hover, focus
+// or selection) is what "Try it now" then reads, and the cache entry is
+// already there when the URL changes.
 const featuredListQuery = (label: string) => ({
   ...trpc.listing.get.queryOptions({ label }),
   retry: false,
 });
+const prefetchFeaturedList = (label: string) => {
+  void queryClient.prefetchQuery(featuredListQuery(label));
+};
 const loadFeaturedList = (label: string) =>
   queryClient.fetchQuery(featuredListQuery(label));
 
@@ -458,6 +462,7 @@ function Home() {
           setSelectedList={setSelectedList}
           title="Trending Lists"
           updateList={selectFeaturedList}
+          prefetchList={prefetchFeaturedList}
           loadList={loadFeaturedList}
         />
       </div>
