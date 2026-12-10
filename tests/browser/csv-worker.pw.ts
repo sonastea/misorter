@@ -81,12 +81,58 @@ test("CSV diagnostics from the worker match the main thread", async ({
   expect(requests.length).toBeGreaterThan(0);
 });
 
+declare global {
+  interface Window {
+    /** Worker responses held back from the page (see holdWorkerResponses). */
+    __heldWorkerResponses: number;
+    __releaseWorkerResponses: () => void;
+  }
+}
+
+/**
+ * Holds every message a Worker sends to the page until released, so a parse
+ * result provably arrives after whatever the test does in between.
+ */
+async function holdWorkerResponses(page: Page) {
+  await page.addInitScript(() => {
+    const native = Object.getOwnPropertyDescriptor(
+      Worker.prototype,
+      "onmessage"
+    )!;
+    const held: (() => void)[] = [];
+    window.__heldWorkerResponses = 0;
+    window.__releaseWorkerResponses = () => {
+      held.splice(0).forEach((deliver) => deliver());
+    };
+    Object.defineProperty(Worker.prototype, "onmessage", {
+      configurable: true,
+      get() {
+        return native.get!.call(this);
+      },
+      set(listener: ((event: MessageEvent) => void) | null) {
+        native.set!.call(
+          this,
+          listener &&
+            ((event: MessageEvent) => {
+              window.__heldWorkerResponses++;
+              held.push(() => listener.call(this, event));
+            })
+        );
+      },
+    });
+  });
+}
+
 test("an option change while the worker parses drops the stale result", async ({
   page,
 }) => {
   await api(page);
+  await holdWorkerResponses(page);
   await page.goto("/");
   await chooseFile(page, largeCsv(900));
+  // The CSV parse has finished in the worker, but its result is held.
+  await page.waitForFunction(() => window.__heldWorkerResponses === 1);
+
   await page.getByRole("radio", { name: "Text", exact: true }).click();
   // As text, the header line is an item too.
   await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
@@ -95,6 +141,21 @@ test("an option change while the worker parses drops the stale result", async ({
   await expect(
     page.getByRole("button", { name: "Import 901 items" })
   ).toBeVisible();
+
+  // The CSV result (900 items, "Song 1" first) arrives last and is dropped.
+  await page.evaluate(() => window.__releaseWorkerResponses());
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(resolve))
+  );
+  await expect(page.getByRole("textbox", { name: /^Item 1 / })).toHaveValue(
+    "value,notes"
+  );
+  await expect(
+    page.getByRole("button", { name: "Import 901 items" })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Import 900 items" })
+  ).toHaveCount(0);
 });
 
 test("without the worker, large CSV still parses on the main thread", async ({
