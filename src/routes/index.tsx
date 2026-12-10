@@ -164,6 +164,14 @@ function Home() {
     title === currentListData.title
       ? currentListData.label
       : undefined;
+  // An edited draft that opening a trending list would overwrite. An
+  // unchanged shared list can be reopened from its link, so it isn't at risk.
+  const unsavedItems =
+    getListOnce &&
+    initialListSize === list.length &&
+    title === currentListData.title
+      ? 0
+      : list.length;
   const sharePending =
     createList.isPending &&
     shareRequest?.list === list &&
@@ -480,6 +488,7 @@ function Home() {
           updateList={selectFeaturedList}
           prefetchList={prefetchFeaturedList}
           loadList={loadFeaturedList}
+          replaces={unsavedItems}
         />
       </div>
     </>

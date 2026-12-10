@@ -11,7 +11,14 @@ import {
 } from "@headlessui/react";
 import type { FeaturedPreview, List } from "@router/listing";
 import { useNavigate } from "@tanstack/react-router";
-import { Dispatch, Fragment, SetStateAction, useRef, useState } from "react";
+import {
+  Dispatch,
+  Fragment,
+  SetStateAction,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 /** Where "Try it now" stands with the chosen list. */
 type Opening = "loading" | "failed" | "missing";
@@ -34,6 +41,7 @@ const FeaturedLists = ({
   updateList,
   prefetchList,
   loadList,
+  replaces = 0,
 }: {
   data: FeaturedPreview[] | undefined;
   isLoading: boolean;
@@ -49,9 +57,15 @@ const FeaturedLists = ({
   prefetchList: (label: string) => void;
   /** The full list (reusing a prefetch), or null if it no longer exists. */
   loadList: (label: string) => Promise<List | null>;
+  /** Items in an edited draft that opening a list would replace. */
+  replaces?: number;
 }) => {
   const navigate = useNavigate();
   const [opening, setOpening] = useState<Opening | null>(null);
+  // Opening a list replaces an edited draft only after a second, explicit press.
+  const [confirming, setConfirming] = useState(false);
+  const confirmId = useId();
+  const tryRef = useRef<HTMLButtonElement>(null);
   // Lists deleted since the previews were ranked, found on choosing one.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   // Bumped whenever a pending load stops mattering (new choice, closing).
@@ -62,12 +76,14 @@ const FeaturedLists = ({
   const close = () => {
     requestRef.current++;
     setOpening(null);
+    setConfirming(false);
     toggleOpen();
   };
 
   const choose = (label: string) => {
     requestRef.current++;
     setOpening(null);
+    setConfirming(false);
     setSelectedList(label);
     prefetchList(label);
   };
@@ -75,6 +91,10 @@ const FeaturedLists = ({
   const tryList = async () => {
     const label = selectedList;
     if (!lists?.some((list) => list.label === label)) return;
+    if (replaces > 0 && !confirming) {
+      setConfirming(true);
+      return;
+    }
     const request = ++requestRef.current;
     setOpening("loading");
     let list: List | null;
@@ -92,6 +112,7 @@ const FeaturedLists = ({
       return;
     }
     setOpening(null);
+    setConfirming(false);
     // Records the FEATURED visit, now that the list has loaded.
     updateList(list);
     toggleOpen();
@@ -244,8 +265,21 @@ const FeaturedLists = ({
                   That list was just deleted. Choose another one.
                 </p>
               )}
+              {confirming && (
+                <p
+                  id={confirmId}
+                  className="featuredLists-confirm"
+                  role="alert"
+                >
+                  This replaces your current list ({replaces.toLocaleString()}{" "}
+                  {replaces === 1 ? "item" : "items"}). Export it first if you
+                  want to keep it.
+                </p>
+              )}
               <button
+                ref={tryRef}
                 onClick={() => void tryList()}
+                aria-describedby={confirming ? confirmId : undefined}
                 className="featuredLists-try ui-focus-visible:ring-light-text-primary dark:ui-focus-visible:ring-dark-text-primary ui-focus-visible:ring-2 focus:outline-hidden"
                 aria-busy={loading}
                 disabled={
@@ -258,8 +292,22 @@ const FeaturedLists = ({
                   ? "Loading list…"
                   : opening === "failed"
                     ? "Try again"
-                    : "Try it now"}
+                    : confirming
+                      ? "Replace my list"
+                      : "Try it now"}
               </button>
+              {confirming && !loading && (
+                <button
+                  type="button"
+                  className="featuredLists-keep"
+                  onClick={() => {
+                    setConfirming(false);
+                    tryRef.current?.focus();
+                  }}
+                >
+                  Keep my list
+                </button>
+              )}
             </div>
           </DialogPanel>
         </Dialog>

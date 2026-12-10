@@ -184,3 +184,59 @@ test("closing the dialog while a list loads drops the late result", async ({
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveCount(0);
   expect(api.visits).toEqual([]);
 });
+
+test("opening a trending list over an edited draft asks first, and Keep my list keeps it", async ({
+  page,
+}) => {
+  const api = await featuredApi(page, { chosen });
+  await page.goto("/");
+  const field = page.getByLabel("Add an item to the list", { exact: true });
+  for (const value of ["Mine 1", "Mine 2"]) {
+    await field.fill(value);
+    await field.press("Enter");
+  }
+  await page.getByRole("button", { name: /trending lists/i }).click();
+  await page.getByRole("radio", { name: /Chosen/ }).click();
+  await tryIt(page).click();
+  // Nothing loads or changes until the replacement is confirmed.
+  const confirm = page.getByRole("button", { name: "Replace my list" });
+  await expect(confirm).toBeFocused();
+  await expect(page.getByRole("alert")).toHaveText(
+    "This replaces your current list (2 items). Export it first if you want to keep it."
+  );
+  expect(api.visits).toEqual([]);
+
+  await page.getByRole("button", { name: "Keep my list" }).click();
+  await expect(tryIt(page)).toHaveText("Try it now");
+  await expect(tryIt(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
+    "Mine 2"
+  );
+  await expect(page.getByLabel("Edit item 2", { exact: true })).toHaveValue(
+    "Mine 1"
+  );
+
+  await page.getByRole("button", { name: /trending lists/i }).click();
+  await page.getByRole("radio", { name: /Chosen/ }).click();
+  await tryIt(page).click();
+  await page.getByRole("button", { name: "Replace my list" }).click();
+  await expect(page.getByLabel("Edit item 3", { exact: true })).toHaveValue(
+    "Gamma"
+  );
+  await expect(page).toHaveURL(/list=chosen/);
+});
+
+test("an unchanged trending list is replaced without asking", async ({
+  page,
+}) => {
+  await featuredApi(page, { chosen, other: { ...chosen, label: "other" } });
+  await openDialog(page);
+  await page.getByRole("radio", { name: /Chosen/ }).click();
+  await tryIt(page).click();
+  await expect(page).toHaveURL(/list=chosen/);
+  await page.getByRole("button", { name: /trending lists/i }).click();
+  await page.getByRole("radio", { name: /Other/ }).click();
+  await tryIt(page).click();
+  await expect(page).toHaveURL(/list=other/);
+});
