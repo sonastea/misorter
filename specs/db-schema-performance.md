@@ -321,3 +321,72 @@ Both also **corrupt lone surrogates** the same way: `"\uD800"` is stored as
 three U+FFFD characters. The list-transfer schema accepts lone surrogates and
 the create path only checks the row count, so such an item is silently
 altered on save. This is pre-existing and independent of the insert method.
+_Fixed in section 8:_ creation now normalizes each lone surrogate to one
+U+FFFD before insert.
+
+## 8. Fewer D1 round trips and result bytes (2026-12-09)
+
+Branch `perf/d1-round-trips`. Every change keeps responses identical except
+where noted. "D1 calls" counts lone statements plus batches (one round trip
+each, ~60–70 ms from LAX per section 1).
+
+Measured on a local D1 (Miniflare via `getPlatformProxy`) seeded with
+deterministic synthetic data: 911 lists as in production (471 empty, the rest
+20–66 items), 18,480 items (production has 30,413) and 4,101 visits. Rows read
+are D1 `meta.rows_read` summed over a request; times are local p50 of 9 runs
+(directional only). Production was not touched.
+
+| Request                                   | Before: D1 calls / rows read / p50 | After: D1 calls / rows read / p50 | Change                                                      |
+| ----------------------------------------- | ---------------------------------- | --------------------------------- | ----------------------------------------------------------- |
+| Dashboard page 1                          | 1 / 2,327 / 16.4 ms                | 1 / 2,227 / 10.5 ms               | Items ride on the page rows; no page re-read                |
+| Dashboard page 10 (offset 450)            | 1 / 3,011 / 14.0 ms                | 1 / 2,461 / 8.6 ms                | Same; the re-read walked the 450 skipped rows too           |
+| Dashboard Has Items                       | 1 / 3,432 / 17.0 ms                | 1 / 3,288 / 8.4 ms                | Same                                                        |
+| Dashboard search "love"                   | **2** / 6,490 / 19.7 ms            | **1** / 6,440 / 10.2 ms           | Items no longer need a second trip                          |
+| Dashboard search "taylor item 3"          | **2** / 24,050 / 24.0 ms           | **1** / 24,000 / 12.3 ms          | Same                                                        |
+| Dashboard search, no match                | 1 / 39,660                         | 1 / 39,660                        | Unchanged (count and page each scan items)                  |
+| `listing.get`, KV miss, missing list      | **2** sequential                   | **1** without read replication    | `meta.served_by_primary === true` makes the miss final      |
+| `listing.get`, KV miss, list found        | 1 (+1 background primary refill)   | 1 when the primary served it      | Refill is only needed when a replica answered               |
+| `support.submit`, admitted                | **2** sequential                   | **1**                             | Limiter upsert + insert gated on `changes() = 1` in a batch |
+| Rate-limited request (support or Twitch)  | 1 call, 1 row written              | 1 call, **0 rows written**        | Upsert `WHERE` skips the update once the window is full     |
+| `listing.create`, 1,000 items × 1,000 ch. | 2,042 rows read, 1,024,084 B back  | 41 rows read, 64 B back           | No `RETURNING`; checked with `meta.changes`                 |
+
+`listing.create` (15 runs after 2 warm-ups, local p50):
+
+| Items × chars | Rows read (RETURNING / none) | Result bytes (RETURNING / none) | Batch p50 ms (RETURNING / none) |
+| ------------- | ---------------------------: | ------------------------------: | ------------------------------: |
+| 2 × 20        |                        8 / 3 |                         127 / 7 |                     1.10 / 1.10 |
+| 50 × 20       |                      104 / 3 |                       2,146 / 7 |                     1.46 / 1.29 |
+| 1000 × 20     |                   2,042 / 41 |                     43,084 / 64 |                     8.85 / 3.83 |
+| 1000 × 1000   |                   2,042 / 41 |                  1,024,084 / 64 |                    15.97 / 5.81 |
+
+Rows written are unchanged (8 / 104 / 2,023). `RETURNING` also counted toward
+D1's billed rows read.
+
+Decisions:
+
+- **Dashboard items as a JSON projection, not a second query.** Each page row
+  carries `json_group_array(json_object('id', id, 'value', value))` over its
+  items in id order (the correlated subquery walks `Item_listingLabel_idx`).
+  The batch is `[page, count]` for browsing and search alike. Rows read are
+  equal or lower in every case measured; the JSON costs no extra bytes in the
+  response. Measurement note: Drizzle runs a lone select through D1's `raw()`,
+  which returns no `meta`, so the "before" search rows include the separate
+  item query measured with `all()`.
+- **`served_by_primary`: only an explicit `true` skips the confirmation.**
+  `findList` is raw SQL through `db.run`, the Drizzle call that returns D1's
+  `meta` (relational queries return rows only). Without read replication
+  every read is the primary's, so a bad link costs one round trip instead of
+  two; with replication, a replica miss is still confirmed on the primary.
+- **Lone surrogates are normalized, not rejected.** The native JSON contract
+  and the published JSON Schema accept them (only `\uD800`-style escapes can
+  produce them; text files go through fatal or replacing UTF-8 decoding), so
+  rejecting would change a published contract. The server replaces each with
+  one U+FFFD before insert, so the response, built from the input, equals what
+  is stored. Client and server still accept exactly the same drafts.
+- **Rate limits move forward only.** `windowStart = max(old, new)`, and a
+  request from an older window counts toward the current one. Once full, the
+  upsert's `WHERE` skips the update: no row comes back (denied) and nothing
+  is written. In `support.submit` the insert selects from the limiter row
+  with `changes() = 1`, so a denied request saves nothing in the same batch.
+  Verified on the local D1: a batch's statements share one connection, so
+  `changes()` reports the upsert.
