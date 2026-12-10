@@ -652,14 +652,19 @@ html[data-theme="dark"] .featuredLists-flameOuter {
   cursor: pointer;
 }
 
+/* A text button on the callout: accent text, which .home-start's dark-theme
+   color (meant for its pink fill) would otherwise hide. */
 .featuredLists-callout .home-start,
-html[data-theme="dark"] .featuredLists-callout .home-start {
+html[data-theme] .featuredLists-callout .home-start {
+  color: var(--color-accent-text);
   background: transparent;
   border-color: transparent;
+  box-shadow: none;
 }
 
-.featuredLists-callout .home-start:hover {
+html[data-theme] .featuredLists-callout .home-start:hover {
   background: var(--color-text-once-light-hover);
+  border-color: transparent;
 }
 
 html[data-theme="dark"] .featuredLists-callout .home-start:hover {
