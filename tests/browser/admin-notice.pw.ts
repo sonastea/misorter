@@ -133,7 +133,7 @@ test("an existing notice loads into the form and can be removed after confirming
   await page.screenshot({ path: testInfo.outputPath("notice-existing.png") });
 
   await dialog.getByRole("button", { name: "Remove" }).click();
-  await page.getByRole("button", { name: "Confirm Button" }).click();
+  await page.getByRole("button", { name: "Yes", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(sent.map(({ path }) => path)).toContain("notice.delete");
 });

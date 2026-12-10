@@ -366,7 +366,7 @@ test("Twitch sign-in warns before leaving an active ranking", async ({
     .getByRole("button", { name: "Sign in through twitch to create polls" })
     .click();
   await expect(page.getByText(/ranking progress will be lost/)).toBeVisible();
-  await page.getByRole("button", { name: "Cancel Button" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page).toHaveURL(/list=source/);
   await expect(page.locator(".sort-gridHeader")).toContainText("Battle #1");
 });

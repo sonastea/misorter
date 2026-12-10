@@ -59,14 +59,14 @@ const ConfirmModal = ({
 
           <div className="confirmModal-buttonContainer">
             <button
-              aria-label={cancelLabel ? undefined : "Cancel Button"}
+              type="button"
               className="confirmModal-cancel"
               onClick={handleCancel}
             >
               {cancelLabel ?? "Cancel"}
             </button>
             <button
-              aria-label={confirmLabel ? undefined : "Confirm Button"}
+              type="button"
               className="confirmModal-confirm"
               onClick={handleConfirm}
             >

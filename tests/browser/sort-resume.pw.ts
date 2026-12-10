@@ -52,7 +52,7 @@ async function begin(page: Page, name = "Start") {
 
 async function backToSetup(page: Page) {
   await button(page, "← Back").click();
-  await page.getByRole("button", { name: "Confirm Button" }).click();
+  await page.getByRole("button", { name: "Yes", exact: true }).click();
   await expect(page.getByLabel("Edit item 1", { exact: true })).toBeVisible();
 }
 
@@ -91,7 +91,7 @@ test("Back says what happens to progress; Start over replaces it only once you c
   await expect(page.getByRole("dialog")).toContainText(
     "You haven’t made any choices yet."
   );
-  await page.getByRole("button", { name: "Cancel Button" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   // Focus is back on Back, which single keys leave alone.
   await header(page).focus();
   await page.keyboard.press("ArrowLeft");
@@ -100,7 +100,7 @@ test("Back says what happens to progress; Start over replaces it only once you c
   await expect(page.getByRole("dialog")).toContainText(
     "Your progress is saved on this device."
   );
-  await page.getByRole("button", { name: "Confirm Button" }).click();
+  await page.getByRole("button", { name: "Yes", exact: true }).click();
   await expect(page.getByText("In progress: Battle #2")).toBeVisible();
 
   // Starting over and leaving without a choice keeps the old progress.
