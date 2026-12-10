@@ -1,5 +1,5 @@
 import { Button } from "@headlessui/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import resultsPngUrl from "virtual:feature-urls/ResultsPng";
 import { toast } from "@/utils/notify";
 import { retryable } from "@/utils/retry-import";
@@ -23,42 +23,42 @@ type Status =
   | { kind: "busy"; progress: number }
   | { kind: "error"; message: string };
 
-/**
- * Downloads the ranking as PNG. The renderer loads on intent (hover, focus
- * or press), so the results never wait on it, and a failed load (offline)
- * stays inside this control, ready to retry.
- */
-const DownloadAsPngButton = ({
-  rows,
-  title,
-}: {
-  rows: readonly ResultRow[];
-  title: string;
-}) => {
-  const [status, setStatus] = useState<Status>({ kind: "idle" });
-  const busyRef = useRef(false);
+export type ResultsPngExport = { status: Status; start: () => void };
 
-  const exportToPng = async () => {
-    if (busyRef.current) return;
+/**
+ * One PNG export job for a ranking. Held by the results as a whole, not by
+ * the collapsible part with the button, so collapsing and reopening can't
+ * start a second job while one runs. Unmounting the results cancels it.
+ */
+export function useResultsPngExport(
+  rows: readonly ResultRow[],
+  title: string
+): ResultsPngExport {
+  const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const jobRef = useRef<AbortController | null>(null);
+  useEffect(() => () => jobRef.current?.abort(), []);
+
+  const start = async () => {
+    if (jobRef.current) return;
     if (rows.length === 0) {
       toast.error("Nothing to export yet.");
       return;
     }
-    busyRef.current = true;
+    const job = new AbortController();
+    jobRef.current = job;
     setStatus({ kind: "busy", progress: 0 });
-    let module;
     try {
-      module = await loadResultsPng();
-    } catch {
-      busyRef.current = false;
-      setStatus({
-        kind: "error",
-        message:
-          "Couldn’t load the image export. Check your connection and try again.",
-      });
-      return;
-    }
-    try {
+      let module;
+      try {
+        module = await loadResultsPng();
+      } catch {
+        setStatus({
+          kind: "error",
+          message:
+            "Couldn’t load the image export. Check your connection and try again.",
+        });
+        return;
+      }
       const pages = await module.downloadResultsPng(
         rows,
         title,
@@ -66,7 +66,8 @@ const DownloadAsPngButton = ({
           setStatus({
             kind: "busy",
             progress: Math.floor((done * 100) / total),
-          })
+          }),
+        job.signal
       );
       setStatus({ kind: "idle" });
       if (pages > 1) {
@@ -75,16 +76,30 @@ const DownloadAsPngButton = ({
         );
       }
     } catch (error) {
+      if (job.signal.aborted) return;
       console.error(error);
       setStatus({
         kind: "error",
         message: "Couldn’t create the image. Try again.",
       });
     } finally {
-      busyRef.current = false;
+      jobRef.current = null;
     }
   };
 
+  return { status, start: () => void start() };
+}
+
+/**
+ * Downloads the ranking as PNG. The renderer loads on intent (hover, focus
+ * or press), so the results never wait on it, and a failed load (offline)
+ * stays inside this control, ready to retry.
+ */
+const DownloadAsPngButton = ({
+  job: { status, start },
+}: {
+  job: ResultsPngExport;
+}) => {
   const busy = status.kind === "busy";
   return (
     <>
@@ -95,7 +110,7 @@ const DownloadAsPngButton = ({
         aria-busy={busy}
         onPointerEnter={preload}
         onFocus={preload}
-        onClick={() => void exportToPng()}
+        onClick={start}
       >
         Download as png
       </Button>

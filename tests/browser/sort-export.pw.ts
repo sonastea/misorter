@@ -237,3 +237,37 @@ for (const width of [390, 1280]) {
     }
   });
 }
+
+test("collapsing the results doesn't let a second export start", async ({
+  page,
+}) => {
+  const values = Array.from({ length: 300 }, (_, i) => `Item ${i + 1}`);
+  await finishedResults(page, values);
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  const download = page.waitForEvent("download");
+  const png = page.getByRole("button", { name: "Download as png" });
+  // Hold the export's font fetch, so the job is still running when the
+  // results are reopened.
+  await page.route("**/fonts/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.continue();
+  });
+  await png.click();
+  await page.getByRole("button", { name: "Collapse results" }).click();
+  await page.getByRole("button", { name: "Show results" }).click();
+  // Still the same job: busy, and a press doesn't start another.
+  await expect(png).toHaveAttribute("aria-busy", "true");
+  // Pressed only while that job is still running.
+  expect(
+    await png.evaluate((button: HTMLElement) => {
+      const busy = button.getAttribute("aria-busy");
+      if (busy === "true") button.click();
+      return busy;
+    })
+  ).toBe("true");
+  await download;
+  await expect(png).not.toHaveAttribute("aria-busy", "true");
+  await page.waitForLoadState("networkidle");
+  expect(downloads).toBe(1);
+});

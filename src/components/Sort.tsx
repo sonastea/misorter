@@ -11,7 +11,9 @@ import { ListItem } from "src/routes/index";
 import { deleteCookie, getCookie, setCookie } from "@utils/cookies";
 import { trpc } from "@/utils/trpc";
 import { useMutation } from "@tanstack/react-query";
-import DownloadAsPng from "@/components/DownloadAsPngButton";
+import DownloadAsPng, {
+  useResultsPngExport,
+} from "@/components/DownloadAsPngButton";
 import ConfirmModal from "./ConfirmModal";
 import TwitchPollButton from "@/components/CreatePollButtonContainer";
 import ShareLinkButton from "@/components/ShareLinkButton";
@@ -890,8 +892,10 @@ const Results = ({
   showResults: boolean;
   onToggleResults: () => void;
 }) => {
-  // Kept while collapsed, so reopening returns to the same page.
+  // Kept while collapsed, so reopening returns to the same page, and an
+  // export running while collapsed is still the only one.
   const [page, setPage] = useState(0);
+  const pngExport = useResultsPngExport(rows, title);
   const start = page * RESULTS_PAGE;
   return (
     <div className="sort-resultsContainer">
@@ -936,7 +940,7 @@ const Results = ({
               onPage={setPage}
             />
           </div>
-          <DownloadAsPng rows={rows} title={title} />
+          <DownloadAsPng job={pngExport} />
         </>
       )}
     </div>
