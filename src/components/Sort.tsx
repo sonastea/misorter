@@ -21,6 +21,7 @@ import { Button } from "@headlessui/react";
 import { loadExport } from "@/utils/feature-loaders";
 import { useFeatureRequest } from "@/hooks/useFeatureRequest";
 import FeatureLoadStatus from "@/components/FeatureLoadStatus";
+import ListPager from "@/components/ListPager";
 import {
   type Decision,
   loadSortProgress,
@@ -45,6 +46,9 @@ import {
 } from "@/utils/sort-engine";
 
 const DownloadAsPng = lazy(() => import("../components/DownloadAsPngButton"));
+
+/** Result rows mounted at once; the whole ranking stays in memory. */
+const RESULTS_PAGE = 100;
 
 /** The engine and log a session starts from: saved progress, or none. */
 function startingPoint(size: number, progressKey: string, resume: boolean) {
@@ -698,6 +702,9 @@ const Results = ({
   showResults: boolean;
   onToggleResults: () => void;
 }) => {
+  // Kept while collapsed, so reopening returns to the same page.
+  const [page, setPage] = useState(0);
+  const start = page * RESULTS_PAGE;
   return (
     <div className="sort-resultsContainer">
       <button
@@ -722,14 +729,23 @@ const Results = ({
                 </tr>
               </thead>
               <tbody>
-                {rows.map(({ id, rank, value }) => (
-                  <tr key={id} className="sort-itemRow">
-                    <td className="sort-leftItemRow">{rank}</td>
-                    <td className="sort-rightItemRow">{value}</td>
-                  </tr>
-                ))}
+                {rows
+                  .slice(start, start + RESULTS_PAGE)
+                  .map(({ id, rank, value }) => (
+                    <tr key={id} className="sort-itemRow">
+                      <td className="sort-leftItemRow">{rank}</td>
+                      <td className="sort-rightItemRow">{value}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
+            <ListPager
+              label="results"
+              page={page}
+              pageSize={RESULTS_PAGE}
+              count={rows.length}
+              onPage={setPage}
+            />
           </div>
           <Suspense fallback={<DownloadAsPngSkeleton />}>
             <DownloadAsPng rows={rows} />

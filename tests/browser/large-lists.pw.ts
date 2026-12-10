@@ -112,6 +112,30 @@ test("the editor pages long lists and keeps focus, edits and actions in reach", 
   );
 });
 
+test("results page through the full ranking and keep the page when reopened", async ({
+  page,
+}) => {
+  await api(page);
+  await page.goto("/");
+  const items = values(250);
+  await importList(page, items, finishedDecisions(items.length));
+  await button(page, "View results").click();
+
+  const table = page.getByRole("table", { name: "Ranking results" });
+  const pager = page.getByRole("navigation", { name: "Pages of results" });
+  await expect(table.getByRole("row")).toHaveCount(101);
+  await expect(pager.getByRole("status")).toHaveText("1–100 of 250");
+  await pager.getByRole("button", { name: "Next results" }).click();
+  await expect(table.getByRole("row").nth(1)).toHaveText("101Item 101");
+
+  // Collapsing and reopening keeps the page.
+  await button(page, "Collapse results").click();
+  await expect(table).toHaveCount(0);
+  await button(page, "Show results").click();
+  await expect(pager.getByRole("status")).toHaveText("101–200 of 250");
+  await expect(table.getByRole("row").nth(1)).toHaveText("101Item 101");
+});
+
 test("long rankings export bounded PNG pages in one ZIP, one job at a time", async ({
   page,
 }) => {
