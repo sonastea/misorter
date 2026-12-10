@@ -45,7 +45,7 @@ export default defineConfig({
               // loaded. This keeps retrying its entry URL sufficient after a
               // failed native import.
               name: "feature-loading",
-              test: /\/(?:utils\/(?:react-keys|sort-engine)\.ts|components\/(?:ConfirmModal|ListTransferStatus)\.tsx|select\/select\.js|hooks\/use-resolve-button-type\.js|@headlessui\/react\/dist\/utils\/bugs\.js|sonner\/dist\/index\.mjs)$/,
+              test: /\/(?:utils\/(?:react-keys|sort-engine)\.ts|components\/(?:ConfirmModal|ListTransferStatus)\.tsx|select\/select\.js|hooks\/use-resolve-button-type\.js|@headlessui\/react\/dist\/utils\/bugs\.js)$/,
               priority: 10,
             },
           ],

@@ -1,6 +1,6 @@
 import { Button } from "@headlessui/react";
 import { useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/utils/notify";
 import type { ResultRow } from "@/utils/sort-engine";
 import { renderResultPages } from "@/utils/results-png";
 import { zipStore } from "@/utils/zip";

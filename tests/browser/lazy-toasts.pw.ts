@@ -1,0 +1,73 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function api(page: Page) {
+  await page.route("**/trpc/**", async (route) => {
+    const url = new URL(route.request().url());
+    const names = url.pathname.split("/trpc/")[1].split(",");
+    const results = names.map((name) => ({
+      result: { data: { json: name === "listing.getFeatured" ? [] : null } },
+    }));
+    await route.fulfill({
+      json: url.searchParams.has("batch") ? results : results[0],
+    });
+  });
+}
+
+const toasterRequests = (page: Page) => {
+  const urls: string[] = [];
+  page.on("request", (request) => {
+    if (/\/Toaster[-.]/.test(new URL(request.url()).pathname))
+      urls.push(request.url());
+  });
+  return urls;
+};
+
+async function renameList(page: Page, title: string) {
+  await page.getByRole("button", { name: /^Edit list title:/ }).dblclick();
+  await page.getByRole("textbox", { name: "Edit list title" }).fill(title);
+  await page.getByRole("button", { name: "Save title" }).click();
+}
+
+test("the toaster loads with the first message, which still shows", async ({
+  page,
+}) => {
+  await api(page);
+  const requests = toasterRequests(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Start" })).toBeVisible();
+  expect(requests).toEqual([]);
+  await expect(page.locator("[data-sonner-toaster]")).toHaveCount(0);
+
+  await renameList(page, "First rename");
+  await expect(page.getByText("List title updated.")).toBeVisible();
+  // Sonner's own live region announces it.
+  await expect(
+    page.getByRole("region", { name: /Notifications/ })
+  ).toBeAttached();
+  expect(requests).toHaveLength(1);
+
+  await renameList(page, "Second rename");
+  await expect(page.getByText("List title updated.").first()).toBeVisible();
+  expect(requests).toHaveLength(1);
+});
+
+test("without the toaster, messages fall back to an announced notice", async ({
+  page,
+}) => {
+  await api(page);
+  const requests = toasterRequests(page);
+  await page.route(/\/Toaster[-.]/, (route) => route.abort());
+  await page.goto("/");
+  await renameList(page, "Offline rename");
+  await expect(
+    page.getByRole("status").filter({ hasText: "List title updated." })
+  ).toBeVisible();
+
+  // Back online, the next message loads the toaster at a fresh URL.
+  await page.unroute(/\/Toaster[-.]/);
+  await renameList(page, "Online rename");
+  await expect(page.locator("[data-sonner-toast]")).toContainText(
+    "List title updated."
+  );
+  expect(requests.some((url) => url.includes("retry="))).toBe(true);
+});

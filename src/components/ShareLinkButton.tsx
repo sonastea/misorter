@@ -1,4 +1,4 @@
-import { toast } from "sonner";
+import { toast } from "@/utils/notify";
 import { Button } from "@headlessui/react";
 
 const ShareLinkButton = ({

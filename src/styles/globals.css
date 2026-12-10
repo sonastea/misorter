@@ -1341,7 +1341,8 @@ html[data-theme="dark"] .group:hover .toggleIcon {
   background: var(--color-bg-secondary);
 }
 
-html[data-theme] [data-sonner-toaster] {
+html[data-theme] [data-sonner-toaster],
+html[data-theme] .notifyFallback {
   --normal-bg: var(--color-bg-secondary);
   --normal-text: var(--color-text-primary);
   --normal-border: var(--color-bg-tertiary);
@@ -1352,7 +1353,8 @@ html[data-theme] [data-sonner-toaster] {
   --toast-icon-info: var(--color-blue-700);
 }
 
-html[data-theme="dark"] [data-sonner-toaster] {
+html[data-theme="dark"] [data-sonner-toaster],
+html[data-theme="dark"] .notifyFallback {
   --toast-icon-success: var(--color-green-400);
   --toast-icon-error: var(--color-red-400);
   --toast-icon-warning: var(--color-amber-400);
@@ -1393,6 +1395,45 @@ html[data-theme]
   [data-close-button]:hover {
   background: var(--color-bg-tertiary);
   border-color: var(--color-text-secondary);
+}
+
+/* Shown instead of a toast when the toaster can't load (Notifications). */
+.notifyFallback {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  left: 1rem;
+  z-index: 1000;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.notifyFallback-message {
+  max-width: 22rem;
+  margin: 0;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--color-bg-tertiary);
+  border-left: 4px solid var(--toast-icon-info);
+  border-radius: 0.5rem;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  box-shadow: var(--md-shadow-dp2);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.notifyFallback-message[data-kind="success"] {
+  border-left-color: var(--toast-icon-success);
+}
+
+.notifyFallback-message[data-kind="error"] {
+  border-left-color: var(--toast-icon-error);
+}
+
+.notifyFallback-message[data-kind="warning"] {
+  border-left-color: var(--toast-icon-warning);
 }
 
 html[data-theme="light"] {

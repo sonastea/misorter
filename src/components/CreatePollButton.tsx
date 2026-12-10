@@ -1,6 +1,6 @@
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/utils/notify";
 
 export type CreatePollButtonProps = {
   option1: string;

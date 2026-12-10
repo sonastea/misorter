@@ -13,7 +13,7 @@ import {
 } from "@headlessui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type SubmitEvent, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/utils/notify";
 import ConfirmModal from "@/components/ConfirmModal";
 import {
   NOTICE_MESSAGE_MAX,

@@ -21,6 +21,7 @@ export function featureUrls(): Plugin {
         "ListExportDialog",
         "Sort",
         "CreatePollButton",
+        "Toaster",
       ]
         .map((name) => {
           const source = `/src/components/${name}.tsx`;

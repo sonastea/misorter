@@ -1,6 +1,6 @@
 import { Button, Description, Field, Input, Label } from "@headlessui/react";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/utils/notify";
 import { ListTitleSchema } from "@/utils/list-transfer/schema";
 import * as v from "valibot";
 

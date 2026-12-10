@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { type SubmitEvent, useState } from "react";
 import { Button, Radio, RadioGroup } from "@headlessui/react";
-import { toast } from "sonner";
+import { toast } from "@/utils/notify";
 import { trpc } from "@/utils/trpc";
 
 type SupportType = "help" | "feedback";

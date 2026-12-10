@@ -31,3 +31,7 @@ export const loadPoll = retryable(
   () => import("@/components/CreatePollButton"),
   urls.CreatePollButton
 );
+export const loadToaster = retryable(
+  () => import("@/components/Toaster"),
+  urls.Toaster
+);

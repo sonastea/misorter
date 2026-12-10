@@ -3,4 +3,5 @@ declare module "virtual:feature-urls" {
   export const ListExportDialog: string;
   export const Sort: string;
   export const CreatePollButton: string;
+  export const Toaster: string;
 }

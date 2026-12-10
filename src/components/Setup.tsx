@@ -24,7 +24,7 @@ import {
   saveSortProgress,
   sortProgressKey,
 } from "@/utils/sort-progress";
-import { toast } from "sonner";
+import { toast } from "@/utils/notify";
 
 /** Editable rows mounted at once; an imported 1,000-item list pages. */
 const EDITOR_PAGE = 50;
