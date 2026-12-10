@@ -54,7 +54,9 @@ const SupportForm = () => {
           setIsOpen(true);
         }}
       >
-        Help & Feedback
+        {/* On the narrowest phones only "Help" shows; the name stays
+            "Help & Feedback". */}
+        Help<span className="supportForm-labelTail"> & Feedback</span>
       </Button>
 
       {hasOpened && (

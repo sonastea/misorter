@@ -404,20 +404,6 @@ a:hover {
   box-sizing: border-box;
 }
 
-.toggle {
-  font-size: 1.5rem;
-  padding: 0.5rem 1rem;
-  position: absolute;
-  right: 0;
-  background: var(--color-bg-toggle);
-  border-radius: 50%;
-  width: var(--toggle-width);
-  border: none;
-  cursor: pointer;
-  transition: background 0.25s ease-in-out;
-  z-index: 999;
-}
-
 .featuredLists-discovery {
   position: absolute;
   top: 0;
@@ -557,12 +543,15 @@ html[data-theme="dark"] .featuredLists-flameOuter {
   }
 }
 
-/* Below 375px a tighter chip shows "Trending", so it clears Help. */
-@media (max-width: 23.375rem) {
+/* Below 385px the header pills sit closer to the screen edges. */
+@media (max-width: 24rem) {
   .featuredLists-discovery {
     padding-left: 0.25rem;
   }
+}
 
+/* Below 381px a tighter chip shows "Trending", so it clears Help. */
+@media (max-width: 23.75rem) {
   .featuredLists {
     gap: 0.25rem;
     padding: 0 0.625rem 0 0.5rem;
@@ -594,13 +583,171 @@ html[data-theme="dark"] .featuredLists-flameOuter {
   }
 }
 
-.toggle:focus-visible {
-  outline: none;
+/* The theme switch: a header pill like Trending and Help whose track shows
+   the sun (off, left) and moon (on, right). The thumb slides over the
+   current one and rolls its icon in. Only the thumb moves; the page's
+   colours change at once. */
+.themeSwitch-container {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 40; /* Below modal backdrops (50). */
+  display: flex;
+  align-items: center;
+  min-height: 3.75rem;
+  padding-right: 1rem;
 }
 
-.toggle:focus-visible .toggleIcon {
+.themeSwitch {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 4.5rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 999px;
+  background: var(--color-bg-secondary);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.15s ease;
+}
+
+html[data-theme="light"] .themeSwitch {
+  background: var(--color-bg-primary);
+  border-color: var(--color-hairline);
+}
+
+.themeSwitch:hover {
+  border-color: var(--color-text-secondary);
+}
+
+.themeSwitch:focus-visible {
   outline: 2px solid var(--color-accent-text);
-  outline-offset: -2px;
+  outline-offset: 2px;
+}
+
+.themeSwitch-trackIcon,
+.themeSwitch-thumbIcon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  overflow: visible;
+}
+
+/* The idle icons, centred on each end of the track. */
+.themeSwitch-trackIcon {
+  width: 1rem;
+  height: 1rem;
+  margin: -0.5rem 0 0 -0.5rem;
+  color: var(--color-text-secondary);
+  opacity: 0.7;
+}
+
+.themeSwitch-trackSun {
+  left: 1.3125rem;
+}
+
+.themeSwitch-trackMoon {
+  left: calc(100% - 1.3125rem);
+}
+
+.themeSwitch-thumb {
+  position: absolute;
+  top: 0.1875rem;
+  left: 0.1875rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--color-hairline);
+  border-radius: 50%;
+  background: var(--color-bg-secondary);
+  box-shadow: var(--shadow-card, var(--md-shadow-dp1));
+  transition: transform 0.24s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+html[data-theme="dark"] .themeSwitch-thumb {
+  border-color: var(--color-control-border);
+  background: var(--color-bg-tertiary);
+}
+
+/* Track (4.375rem inside the border) minus the insets and the thumb. */
+.themeSwitch[data-checked] .themeSwitch-thumb {
+  transform: translateX(1.75rem);
+}
+
+.themeSwitch-thumbIcon {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: -0.625rem 0 0 -0.625rem;
+  transition:
+    transform 0.24s cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 0.2s ease-out;
+}
+
+.themeSwitch-sun {
+  color: var(--color-amber-500);
+}
+
+.themeSwitch-moon {
+  color: var(--color-text-once);
+}
+
+/* The icons roll with the thumb: the sun turns away clockwise as the thumb
+   moves right, the moon turns in behind it, and back again. The outgoing
+   icon fades faster, so the two barely overlap. */
+.themeSwitch[data-checked] .themeSwitch-sun,
+.themeSwitch:not([data-checked]) .themeSwitch-moon {
+  opacity: 0;
+  transition:
+    transform 0.24s cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 0.1s ease-out;
+}
+
+.themeSwitch[data-checked] .themeSwitch-sun {
+  transform: rotate(90deg) scale(0.5);
+}
+
+.themeSwitch:not([data-checked]) .themeSwitch-moon {
+  transform: rotate(-90deg) scale(0.5);
+}
+
+@media (max-width: 600px) {
+  .themeSwitch-container {
+    min-height: 3.25rem;
+    padding-right: 0.5rem;
+  }
+}
+
+@media (max-width: 24rem) {
+  .themeSwitch-container {
+    padding-right: 0.25rem;
+  }
+}
+
+/* Matches the specificity of the checked and unchecked icon rules. */
+@media (prefers-reduced-motion: reduce) {
+  .themeSwitch-thumb,
+  .themeSwitch[data-checked] .themeSwitch-thumbIcon,
+  .themeSwitch:not([data-checked]) .themeSwitch-thumbIcon {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  html[data-theme] .themeSwitch-thumb {
+    forced-color-adjust: none;
+    border-color: ButtonText;
+    background: ButtonText;
+  }
+
+  .themeSwitch-thumbIcon {
+    color: ButtonFace;
+  }
+
+  .themeSwitch-trackIcon {
+    color: ButtonText;
+    opacity: 1;
+  }
 }
 
 .featuredLists-callout button:focus-visible {
@@ -671,30 +818,8 @@ html[data-theme="dark"] .featuredLists-callout .home-start:hover {
   background: var(--color-bg-tertiary);
 }
 
-.toggleIcon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  flex-shrink: 0;
-  border-radius: 50%;
-  transition: background 0.25s ease-in-out;
-  padding: 0.25rem;
-}
-
-.group:hover .toggle,
-.group:hover .toggleIcon {
-  background: var(--color-bg-icon);
-}
-
 html[data-theme="dark"] a {
   color: #057af9;
-}
-
-html[data-theme="dark"] .group:hover .toggle,
-html[data-theme="dark"] .group:hover .toggleIcon {
-  background: var(--color-bg-secondary);
 }
 
 html[data-theme] [data-sonner-toaster],
@@ -840,16 +965,6 @@ html[data-theme="dark"] {
   --md-shadow-dp2:
     0 3px 4px 0 rgba(0, 0, 0, 0.14), 0 3px 3px -2px rgba(0, 0, 0, 0.12),
     0 1px 8px 0 rgba(0, 0, 0, 0.2);
-}
-
-@supports (-webkit-touch-callout: none) {
-  .toggle {
-    background: none !important;
-  }
-
-  .toggleIcon {
-    background: none !important;
-  }
 }
 
 /* ConfirmModal styles */
@@ -2318,7 +2433,8 @@ html[data-theme="dark"] .notice-banner {
    home content (the 45rem results table). */
 .supportForm-container {
   position: absolute;
-  right: 4.75rem;
+  /* The theme switch's 1rem inset and 4.5rem width, then a 0.5rem gap. */
+  right: 6rem;
   z-index: 40; /* Below modal backdrops (50). */
   display: flex;
   align-items: center;
@@ -2671,10 +2787,6 @@ html[data-theme="light"] .supportForm-trigger {
 }
 
 @media (max-width: 600px) {
-  .toggle {
-    padding: 0.25rem 0.5rem;
-  }
-
   .confirmModal-title {
     font-size: 1.25rem;
   }
@@ -2703,12 +2815,12 @@ html[data-theme="light"] .supportForm-trigger {
   }
 
   .supportForm-container {
-    right: 3.75rem;
+    right: 5.5rem;
     min-height: 3.25rem;
   }
 
   .supportForm-trigger {
-    padding: 0.5rem 0.875rem;
+    padding: 0.5rem 0.75rem;
   }
 
   .supportForm-panelContainer {
@@ -2721,6 +2833,25 @@ html[data-theme="light"] .supportForm-trigger {
   .supportForm-panel {
     width: 100%;
     max-width: 24rem;
+  }
+}
+
+@media (max-width: 24rem) {
+  .supportForm-container {
+    right: 5.25rem;
+  }
+}
+
+/* Below 341px only "Help" shows, so it clears Trending and the theme
+   switch; the name stays "Help & Feedback". */
+@media (max-width: 21.25rem) {
+  .supportForm-labelTail {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

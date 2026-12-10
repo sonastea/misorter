@@ -145,17 +145,10 @@ html[data-theme="dark"] .adminDashboard-shell {
   display: inline-flex;
 }
 
-.adminDashboard-themeToggle .toggle {
+.adminDashboard-themeToggle .themeSwitch-container {
   position: static;
-  right: auto;
-  width: auto;
-  min-width: var(--admin-hit);
   min-height: var(--admin-hit);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.55rem;
-  padding: 0.35rem 0.55rem;
+  padding: 0;
   z-index: auto;
 }
 
