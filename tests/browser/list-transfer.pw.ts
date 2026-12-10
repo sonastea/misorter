@@ -1240,3 +1240,54 @@ test("the preview pager keeps focus and announces pages; removing a page's only 
     page.getByRole("button", { name: "Remove item 49", exact: true })
   ).toBeFocused();
 });
+
+test("a stale preview keeps readable text in both themes", async ({ page }) => {
+  await sourceRoutes(page);
+  await page.goto("/");
+  await preview(page, "Old", ["Old 1", "Old 2"]);
+  const first = page.getByRole("textbox", { name: /^Item 1 / });
+  await expect(first).toHaveValue("Old 1");
+  // A source that can't be read leaves the last preview up, disabled.
+  await page.getByLabel("Paste list").fill("{ not json");
+  await expect(
+    page.getByText("Showing the last list that could be read.", {
+      exact: false,
+    })
+  ).toBeVisible();
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(
+      (value) => document.documentElement.setAttribute("data-theme", value),
+      theme
+    );
+    const { opacity, color, secondary } = await first.evaluate((element) => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--color-text-secondary)";
+      element.closest("section")!.append(probe);
+      const secondary = getComputedStyle(probe).color;
+      probe.remove();
+      let opacity = 1;
+      for (let node: Element | null = element; node; node = node.parentElement)
+        opacity *= Number(getComputedStyle(node).opacity);
+      return { opacity, color: getComputedStyle(element).color, secondary };
+    });
+    expect(opacity).toBe(1);
+    expect(color).toBe(secondary);
+  }
+});
+
+test("CSV notes are announced from a status region around the list", async ({
+  page,
+}) => {
+  await sourceRoutes(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Import list", exact: true }).click();
+  await page.getByLabel("List file").setInputFiles({
+    name: "songs.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("value,notes\nAlpha,one\nBravo,two\n"),
+  });
+  const notes = page.locator(".import-notices");
+  await expect(notes).toContainText("Unused columns");
+  await expect(notes).not.toHaveAttribute("role", "status");
+  await expect(notes.locator("xpath=..")).toHaveAttribute("role", "status");
+});

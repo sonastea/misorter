@@ -415,8 +415,20 @@ html[data-theme="dark"] .import-alert {
     transform: translateY(4px);
   }
 }
-.import-review[data-stale] > :not(.import-note) {
-  opacity: 0.5;
+/* A preview that no longer matches the source: its controls are disabled
+   and its text turns secondary (still at least 4.5:1, unlike fading), and
+   the note above it says why. */
+.import-review[data-stale] .import-title,
+.import-review[data-stale] .import-itemText,
+.import-review[data-stale] .import-rule {
+  color: var(--color-text-secondary);
+  /* Safari fades disabled fields on its own. */
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+}
+.import-review[data-stale] > .import-note {
+  border-left: 3px solid var(--color-control-border);
+  color: var(--color-text-primary);
 }
 .import-titleField {
   display: flex;

@@ -881,16 +881,19 @@ export default function ListImportDialog({
                     )}
                   </span>
                 </p>
-                {issues.some((issue) => issue.severity === "info") && (
-                  <ul className="import-notices" role="status">
-                    {withContentKeys(
-                      issues.filter((issue) => issue.severity === "info"),
-                      (issue) => JSON.stringify(issue)
-                    ).map(({ key, item: issue }) => (
-                      <li key={key}>{issue.message}</li>
-                    ))}
-                  </ul>
-                )}
+                {/* The status region stays mounted, so new notes are announced. */}
+                <div role="status">
+                  {issues.some((issue) => issue.severity === "info") && (
+                    <ul className="import-notices">
+                      {withContentKeys(
+                        issues.filter((issue) => issue.severity === "info"),
+                        (issue) => JSON.stringify(issue)
+                      ).map(({ key, item: issue }) => (
+                        <li key={key}>{issue.message}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
 
                 <ol ref={itemsRef} className="import-items" start={start + 1}>
                   {preview.items
