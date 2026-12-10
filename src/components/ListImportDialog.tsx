@@ -15,12 +15,12 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { withContentKeys } from "@/utils/react-keys";
 import {
-  parseList,
   type AdapterOptions,
   type ImportFormat,
   type TransferFormat,
   type AdapterResult,
 } from "@/utils/list-transfer/adapters";
+import { parseListOffMainThread } from "@/utils/list-transfer/parse-client";
 import { combineDrafts, type ImportMode } from "@/utils/list-transfer/draft";
 import {
   loadSortProgress,
@@ -28,6 +28,7 @@ import {
   type SortProgress,
 } from "@/utils/sort-progress";
 import {
+  type DraftResult,
   type ImportIssue,
   type ListDraft,
   LIST_TRANSFER_LIMITS,
@@ -134,6 +135,12 @@ export default function ListImportDialog({
   const [editingText, setEditingText] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<ListDraft>();
+  // Validation computed with the parse (in the worker for large CSV),
+  // reused while the preview is still exactly that draft.
+  const [parsed, setParsed] = useState<{
+    draft: ListDraft;
+    validation: DraftResult;
+  }>();
   // The last good preview stays on screen when a re-read fails, but it no
   // longer matches the source, so it can't be imported.
   const [stale, setStale] = useState(false);
@@ -199,7 +206,7 @@ export default function ListImportDialog({
           ? new Uint8Array(await from.file.arrayBuffer())
           : from.text;
       if (request !== revisionRef.current) return;
-      const result = await parseList(input, {
+      const { result, validation } = await parseListOffMainThread(input, {
         ...parseOptions,
         filename: "file" in from ? from.file.name : undefined,
       });
@@ -236,6 +243,7 @@ export default function ListImportDialog({
         }
       );
       setPreview(result.draft);
+      setParsed(validation && { draft: result.draft, validation });
       setRecords(result.records || items.map((_, index) => index));
       setPage(0);
     } catch {
@@ -321,7 +329,12 @@ export default function ListImportDialog({
       issue.severity === "error" &&
       !(mode === "append" && issue.code === "csv_titles")
   );
-  const imported = useMemo(() => preview && validateDraft(preview), [preview]);
+  const imported = useMemo(
+    () =>
+      preview &&
+      (parsed?.draft === preview ? parsed.validation : validateDraft(preview)),
+    [preview, parsed]
+  );
   const combined = useMemo(() => {
     if (!preview) return undefined;
     // Successful strict validation guarantees the same canonical title/value shape.

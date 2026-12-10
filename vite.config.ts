@@ -22,6 +22,8 @@ export default defineConfig({
       },
     },
   },
+  // The list parser worker loads csv-parse on demand, which needs ES output.
+  worker: { format: "es" },
   plugins: [
     featureUrls(),
     homepagePreload(),
