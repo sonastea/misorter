@@ -20,7 +20,7 @@ import {
   useState,
 } from "react";
 
-/** Where "Try it now" stands with the chosen list. */
+/** Where "Open selected list" stands with the chosen list. */
 type Opening = "loading" | "failed" | "missing";
 
 const describe = ({ itemCount, preview }: FeaturedPreview) =>
@@ -198,7 +198,7 @@ const FeaturedLists = ({
               </div>
             </div>
             {lists?.length === 0 && (
-              <p role="status">
+              <p className="featuredLists-empty" role="status">
                 No trending lists yet. Refresh to check again.
               </p>
             )}
@@ -294,7 +294,7 @@ const FeaturedLists = ({
                     ? "Try again"
                     : confirming
                       ? "Replace my list"
-                      : "Try it now"}
+                      : "Open selected list"}
               </button>
               {confirming && !loading && (
                 <button

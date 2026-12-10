@@ -52,7 +52,7 @@ type IndexSearch = {
 
 // Featured lists arrive as previews. The full list loads through the same
 // `listing.get` query the page uses for ?list=, so a prefetch (on hover, focus
-// or selection) is what "Try it now" then reads, and the cache entry is
+// or selection) is what "Open selected list" then reads, and the cache entry is
 // already there when the URL changes.
 const featuredListQuery = (label: string) => ({
   ...trpc.listing.get.queryOptions({ label }),

@@ -241,7 +241,7 @@ test("featured owner completes pending open, refreshes empty data and applies on
   ).toBeVisible();
   await page.getByRole("button", { name: "Refresh featured lists" }).click();
   await page.getByRole("radio", { name: /Chosen/ }).click();
-  await page.getByRole("button", { name: "Try it now" }).click();
+  await page.getByRole("button", { name: "Open selected list" }).click();
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "First"
   );

@@ -888,19 +888,23 @@ html[data-theme="dark"] .confirmModal-itemList {
   z-index: 999;
 }
 
+/* The header and the open action stay put; only the lists scroll. */
 .featuredLists-panel {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--color-bg-quaternary);
   background: var(--color-bg-primary);
   border-radius: 0.5rem;
   width: 75%;
   max-width: 30rem;
   max-height: calc(100dvh - 2rem);
-  overflow-y: auto;
+  overflow: hidden;
   box-shadow: var(--md-shadow-dp1);
   z-index: 999;
 }
 
 .featuredLists-header {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
@@ -945,7 +949,14 @@ html[data-theme="dark"] .confirmModal-itemList {
 }
 
 .featuredLists-buttonContainer {
+  flex: none;
   padding: 1rem;
+  border-top: 1px solid var(--color-bg-tertiary);
+}
+
+.featuredLists-empty {
+  padding: 1rem 1rem 0;
+  color: var(--color-text-secondary);
 }
 
 .featuredLists-status {
@@ -991,9 +1002,13 @@ html[data-theme="dark"] .featuredLists-keep:hover {
 }
 
 .featuredLists-listContainer {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  padding: 1rem;
+  padding: 0.5rem 1rem 1rem;
 }
 
 .featuredLists-try {
@@ -2222,12 +2237,10 @@ html[data-theme="light"] .supportForm-trigger {
   content: "✓ " / "";
 }
 
+/* Room for the selection check is kept, so choosing doesn't rewrap. */
 .featuredLists-option {
   min-inline-size: 0;
   overflow-wrap: anywhere;
-}
-
-.featuredLists-option[data-checked] {
   padding-right: 2.5rem;
 }
 

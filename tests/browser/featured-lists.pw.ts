@@ -68,7 +68,9 @@ const openDialog = async (page: Page) => {
   await expect(page.getByRole("radio", { name: /Chosen/ })).toBeVisible();
 };
 const tryIt = (page: Page) =>
-  page.getByRole("button", { name: /Try it now|Try again|Loading list/ });
+  page.getByRole("button", {
+    name: /Open selected list|Try again|Loading list/,
+  });
 
 test("previews show the item count and first items; trying one loads it whole", async ({
   page,
@@ -93,7 +95,7 @@ test("previews show the item count and first items; trying one loads it whole", 
   expect(api.reads).toEqual(["chosen"]);
 });
 
-test("hovering a preview loads the full list, which Try it now reuses", async ({
+test("hovering a preview loads the full list, which Open selected list reuses", async ({
   page,
 }) => {
   const api = await featuredApi(page, { chosen });
@@ -115,7 +117,7 @@ test("hovering a preview loads the full list, which Try it now reuses", async ({
   await expect
     .poll(() => api.visits)
     .toEqual([{ label: "chosen", source: "FEATURED" }]);
-  // "Try it now" and the new URL reused the hover's load.
+  // "Open selected list" and the new URL reused the hover's load.
   expect(api.reads).toEqual(["chosen"]);
 });
 
@@ -207,7 +209,7 @@ test("opening a trending list over an edited draft asks first, and Keep my list 
   expect(api.visits).toEqual([]);
 
   await page.getByRole("button", { name: "Keep my list" }).click();
-  await expect(tryIt(page)).toHaveText("Try it now");
+  await expect(tryIt(page)).toHaveText("Open selected list");
   await expect(tryIt(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
@@ -278,4 +280,49 @@ test("an unbroken trending title wraps instead of scrolling the dialog sideways"
       () => document.documentElement.scrollWidth <= window.innerWidth
     )
   ).toBe(true);
+});
+
+test("the dialog's header and open action stay on screen while the lists scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const many = Array.from({ length: 14 }, (_, index) => ({
+    label: `list-${index}`,
+    title: `Trending list number ${index + 1}`,
+    itemCount: 30,
+    preview: ["First item preview", "Second item preview"],
+  }));
+  await page.route("**/trpc/**", async (route) => {
+    const url = new URL(route.request().url());
+    const names = url.pathname.split("/trpc/")[1].split(",");
+    if (names.includes("listing.get")) return route.abort();
+    const results = names.map((name) => ({
+      result: {
+        data: { json: name === "listing.getFeatured" ? many : null },
+      },
+    }));
+    await route.fulfill({
+      json: url.searchParams.has("batch") ? results : results[0],
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: /trending lists/i }).click();
+  const last = page.getByRole("radio", { name: /Trending list number 14/ });
+  await last.scrollIntoViewIfNeeded();
+  // After the dialog's opening scale transition.
+  await page.waitForTimeout(400);
+  const box = await last.boundingBox();
+  await last.click();
+  // Selecting doesn't rewrap the option.
+  expect((await last.boundingBox())?.height).toBe(box?.height);
+  await expect(tryIt(page)).toHaveText("Open selected list");
+  await expect(tryIt(page)).toBeInViewport({ ratio: 1 });
+  await expect(
+    page.getByRole("button", { name: "Close featured lists modal" })
+  ).toBeInViewport({ ratio: 1 });
+
+  await tryIt(page).click();
+  await expect(tryIt(page)).toHaveText("Try again");
+  await expect(tryIt(page)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
 });
