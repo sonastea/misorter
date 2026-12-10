@@ -68,24 +68,31 @@ for (const size of [10, 1000])
     await page
       .getByRole("button", { name: "Import list", exact: true })
       .click();
+    await samples(page);
+    // Typed or pasted text previews on its own after a short pause.
     await page
       .getByLabel("Paste list")
       .fill(JSON.stringify({ format: "misorter-list", version: 1, ...draft }));
-    await samples(page);
-    await page
-      .getByRole("button", { name: "Preview list", exact: true })
-      .click();
     await expect(
-      page.getByRole("button", { name: /^Use imported list/ })
+      page.getByRole("button", { name: /^Import [\d,]+ items?$/ })
     ).toBeEnabled();
     observations.preview = summarize(await samples(page));
     if (size === 1000) {
+      // The editor behind the dialog pages its own items too.
       await page
+        .getByRole("dialog")
         .getByRole("button", { name: "Next items", exact: true })
         .click();
       observations.pagination = summarize(await samples(page));
     }
-    await page.getByLabel("Import format").selectOption("text");
+    await page
+      .getByRole("radiogroup", { name: "Import format" })
+      .getByRole("radio", { name: "Text", exact: true })
+      .click();
+    // Read as text, the one-line JSON document is a single item.
+    await expect(
+      page.getByRole("button", { name: "Import 1 item", exact: true })
+    ).toBeVisible();
     observations.sourceOption = summarize(await samples(page));
     await page
       .getByRole("textbox", { name: /^Item \d+ / })
