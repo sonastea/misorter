@@ -9,7 +9,8 @@ import { storeRefreshed } from "@/utils/cache-refresh";
 /**
  * Cron-driven re-ranking of the featured-list pool (every 6 hours, see
  * `triggers` in wrangler.jsonc), so homepage visitors read it from KV and
- * never wait on the ranking query. The request path still re-ranks on a miss
+ * never wait on the ranking query. The pool holds each list's preview, so a
+ * warm `getFeatured` is this one KV read. The request path still re-ranks on a miss
  * (for example right after a list is deleted), so a stopped cron only costs
  * speed.
  *

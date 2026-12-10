@@ -246,7 +246,8 @@ test("general tips and featured discovery get separate visits", async ({
                   {
                     label: "popular",
                     title: "Popular",
-                    items: [{ value: "One" }, { value: "Two" }],
+                    itemCount: 2,
+                    preview: ["One", "Two"],
                   },
                 ]
               : null,

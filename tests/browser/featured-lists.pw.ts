@@ -1,0 +1,160 @@
+import { expect, test, type Page } from "@playwright/test";
+
+type List = { label: string; title: string; items: { value: string }[] };
+// What `listing.get` does for a label: answer, answer null (deleted), fail
+// at the network, or wait for the test to release it.
+type GetBehavior = List | null | "fail" | Promise<List>;
+
+const chosen: List = {
+  label: "chosen",
+  title: "Chosen",
+  items: ["Alpha", "Beta", "Gamma"].map((value) => ({ value })),
+};
+const previews = [
+  {
+    label: "chosen",
+    title: "Chosen",
+    itemCount: 3,
+    preview: ["Alpha", "Beta"],
+  },
+  { label: "other", title: "Other", itemCount: 1, preview: ["Solo"] },
+];
+
+async function featuredApi(page: Page, gets: Record<string, GetBehavior>) {
+  const reads: string[] = [];
+  const visits: { label: string; source: string }[] = [];
+  await page.route("**/trpc/**", async (route) => {
+    const url = new URL(route.request().url());
+    const names = url.pathname.split("/trpc/")[1].split(",");
+    if (names.includes("listing.createVisit")) {
+      const input = route.request().postDataJSON() as Record<
+        string,
+        { json: { label: string; source: string } }
+      >;
+      visits.push(input["0"].json);
+    }
+    let list: List | null = null;
+    if (names.includes("listing.get")) {
+      const { json } = JSON.parse(url.searchParams.get("input") ?? "{}") as {
+        json: { label: string };
+      };
+      reads.push(json.label);
+      const behavior = gets[json.label];
+      if (behavior === "fail") return route.abort();
+      list = behavior instanceof Promise ? await behavior : (behavior ?? null);
+    }
+    const results = names.map((name) => ({
+      result: {
+        data: {
+          json:
+            name === "listing.getFeatured"
+              ? previews
+              : name === "listing.get"
+                ? list
+                : null,
+        },
+      },
+    }));
+    await route.fulfill({
+      json: url.searchParams.has("batch") ? results : results[0],
+    });
+  });
+  return { reads, visits };
+}
+
+const openDialog = async (page: Page) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /trending lists/i }).click();
+  await expect(page.getByRole("radio", { name: /Chosen/ })).toBeVisible();
+};
+const tryIt = (page: Page) =>
+  page.getByRole("button", { name: /Try it now|Try again|Loading list/ });
+
+test("previews show the item count and first items; trying one loads it whole", async ({
+  page,
+}) => {
+  const api = await featuredApi(page, { chosen });
+  await openDialog(page);
+  const option = page.getByRole("radio", { name: /Chosen/ });
+  await expect(option).toContainText("3 items · Alpha · Beta");
+  await option.click();
+  await tryIt(page).click();
+
+  // The whole list, including items the preview left out.
+  for (const [index, value] of ["Alpha", "Beta", "Gamma"].entries())
+    await expect(
+      page.getByLabel(`Edit item ${index + 1}`, { exact: true })
+    ).toHaveValue(value);
+  await expect(page).toHaveURL(/list=chosen/);
+  await expect
+    .poll(() => api.visits)
+    .toEqual([{ label: "chosen", source: "FEATURED" }]);
+  // The new URL reused the load (it seeded the page's list query).
+  expect(api.reads).toEqual(["chosen"]);
+});
+
+test("a list that fails to load can be retried, and its visit waits for it", async ({
+  page,
+}) => {
+  const gets: Record<string, GetBehavior> = { chosen: "fail" };
+  const api = await featuredApi(page, gets);
+  await openDialog(page);
+  await page.getByRole("radio", { name: /Chosen/ }).click();
+  await tryIt(page).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "This list didn’t load. Check your connection and try again."
+  );
+  await expect(tryIt(page)).toHaveText("Try again");
+  expect(api.visits).toEqual([]);
+
+  gets.chosen = chosen;
+  await tryIt(page).click();
+  await expect(page.getByLabel("Edit item 3", { exact: true })).toHaveValue(
+    "Gamma"
+  );
+  await expect
+    .poll(() => api.visits)
+    .toEqual([{ label: "chosen", source: "FEATURED" }]);
+});
+
+test("a list deleted after the previews loaded is removed with a notice", async ({
+  page,
+}) => {
+  const api = await featuredApi(page, { chosen: null });
+  await openDialog(page);
+  await page.getByRole("radio", { name: /Chosen/ }).click();
+  await tryIt(page).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "That list was just deleted. Choose another one."
+  );
+  await expect(page.getByRole("radio", { name: /Chosen/ })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: /Other/ })).toBeVisible();
+  await expect(tryIt(page)).toBeDisabled();
+  await expect(page).not.toHaveURL(/list=/);
+  expect(api.visits).toEqual([]);
+});
+
+test("closing the dialog while a list loads drops the late result", async ({
+  page,
+}) => {
+  let release!: (list: List) => void;
+  const api = await featuredApi(page, {
+    chosen: new Promise<List>((resolve) => {
+      release = resolve;
+    }),
+  });
+  await openDialog(page);
+  await page.getByRole("radio", { name: /Chosen/ }).click();
+  await tryIt(page).click();
+  await expect(tryIt(page)).toHaveText("Loading list…");
+  await expect(tryIt(page)).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("radio", { name: /Chosen/ })).toHaveCount(0);
+  release(chosen);
+  await expect.poll(() => api.reads.length).toBeGreaterThan(0);
+  // Give a late apply the chance to happen before checking it didn't.
+  await page.waitForTimeout(300);
+  await expect(page).not.toHaveURL(/list=/);
+  await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveCount(0);
+  expect(api.visits).toEqual([]);
+});

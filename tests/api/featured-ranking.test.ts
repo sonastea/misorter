@@ -82,22 +82,45 @@ test("the pool holds 40 distinct lists and fills unvisited ones in label order",
   expect(ranked).not.toContain("L45");
 });
 
-test("rows come back with the cached candidate shape", async () => {
+test("each pooled list carries a bounded preview of its first items", async () => {
   sqlite
     .query(
-      "INSERT INTO Listing (id, label, title, createdAt, updatedAt) VALUES (7, 'x', 'Seven', ?, ?)"
+      "INSERT INTO Listing (id, label, title, createdAt, updatedAt, itemCount) VALUES (7, 'x', 'Seven', 0, 0, 9)"
     )
-    .run(NOW - DAY, NOW);
+    .run();
+  const values = [
+    "short",
+    "y".repeat(60), // exactly the limit: kept whole
+    "z".repeat(61), // one over: cut
+    "😀".repeat(70), // astral characters count as one each
+    `${"w".repeat(59)} tail`, // a cut never ends in a space
+    "six",
+    "seven",
+    "eight",
+    "nine",
+  ];
+  for (const value of values)
+    sqlite
+      .query("INSERT INTO Item (value, listingLabel) VALUES (?, 'x')")
+      .run(value);
+  addList("empty");
   visit("x", 0);
 
   expect(await queryFeaturedCandidates(db, NOW)).toEqual([
     {
-      id: 7,
       label: "x",
       title: "Seven",
-      createdAt: new Date(NOW - DAY),
-      updatedAt: new Date(NOW),
+      itemCount: 9,
+      preview: [
+        "short",
+        "y".repeat(60),
+        `${"z".repeat(60)}…`,
+        `${"😀".repeat(60)}…`,
+        `${"w".repeat(59)}…`,
+        "six",
+      ],
     },
+    { label: "empty", title: "Title empty", itemCount: 0, preview: [] },
   ]);
 });
 

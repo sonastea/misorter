@@ -49,6 +49,16 @@ type IndexSearch = {
   state?: string;
 };
 
+// Featured lists arrive as previews. The chosen list loads through the same
+// `listing.get` query the page uses for ?list=, so the cache entry is already
+// there when the URL changes.
+const featuredListQuery = (label: string) => ({
+  ...trpc.listing.get.queryOptions({ label }),
+  retry: false,
+});
+const loadFeaturedList = (label: string) =>
+  queryClient.fetchQuery(featuredListQuery(label));
+
 export const Route = createFileRoute("/")({
   component: Home,
   validateSearch: (search: Record<string, unknown>): IndexSearch => ({
@@ -448,6 +458,7 @@ function Home() {
           setSelectedList={setSelectedList}
           title="Trending Lists"
           updateList={selectFeaturedList}
+          loadList={loadFeaturedList}
         />
       </div>
     </>

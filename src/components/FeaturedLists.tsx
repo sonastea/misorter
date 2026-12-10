@@ -9,9 +9,17 @@ import {
   Transition,
   TransitionChild,
 } from "@headlessui/react";
-import { List } from "@router/listing";
+import type { FeaturedPreview, List } from "@router/listing";
 import { useNavigate } from "@tanstack/react-router";
-import { Dispatch, Fragment, SetStateAction } from "react";
+import { Dispatch, Fragment, SetStateAction, useRef, useState } from "react";
+
+/** Where "Try it now" stands with the chosen list. */
+type Opening = "loading" | "failed" | "missing";
+
+const describe = ({ itemCount, preview }: FeaturedPreview) =>
+  [`${itemCount} ${itemCount === 1 ? "item" : "items"}`, ...preview].join(
+    " · "
+  );
 
 const FeaturedLists = ({
   data,
@@ -24,8 +32,9 @@ const FeaturedLists = ({
   setSelectedList,
   title,
   updateList,
+  loadList,
 }: {
-  data: List[] | undefined;
+  data: FeaturedPreview[] | undefined;
   isLoading: boolean;
   isFetching: boolean;
   onRefresh: () => void;
@@ -35,8 +44,55 @@ const FeaturedLists = ({
   setSelectedList: Dispatch<SetStateAction<string>>;
   title: string;
   updateList: (data: List) => void;
+  /** The full list, or null if it no longer exists. */
+  loadList: (label: string) => Promise<List | null>;
 }) => {
   const navigate = useNavigate();
+  const [opening, setOpening] = useState<Opening | null>(null);
+  // Lists deleted since the previews were ranked, found on choosing one.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
+  // Bumped whenever a pending load stops mattering (new choice, closing).
+  const requestRef = useRef(0);
+  const lists = data?.filter((list) => !removed.has(list.label));
+  const loading = opening === "loading";
+
+  const close = () => {
+    requestRef.current++;
+    setOpening(null);
+    toggleOpen();
+  };
+
+  const choose = (label: string) => {
+    requestRef.current++;
+    setOpening(null);
+    setSelectedList(label);
+  };
+
+  const tryList = async () => {
+    const label = selectedList;
+    if (!lists?.some((list) => list.label === label)) return;
+    const request = ++requestRef.current;
+    setOpening("loading");
+    let list: List | null;
+    try {
+      list = await loadList(label);
+    } catch {
+      if (requestRef.current === request) setOpening("failed");
+      return;
+    }
+    if (requestRef.current !== request) return;
+    if (!list) {
+      setRemoved((previous) => new Set(previous).add(label));
+      setSelectedList("");
+      setOpening("missing");
+      return;
+    }
+    setOpening(null);
+    // Records the FEATURED visit, now that the list has loaded.
+    updateList(list);
+    toggleOpen();
+    void navigate({ to: "/", search: { list: label } });
+  };
 
   return (
     <Transition
@@ -58,11 +114,7 @@ const FeaturedLists = ({
         leaveFrom="transform scale-100 opacity-100"
         leaveTo="transform motion-safe:scale-95 opacity-0"
       >
-        <Dialog
-          open={open}
-          onClose={toggleOpen}
-          className="featuredLists-dialog"
-        >
+        <Dialog open={open} onClose={close} className="featuredLists-dialog">
           <DialogBackdrop
             className="fixed inset-0 bg-white/30 dark:bg-black/30 z-50"
             aria-label="hidden"
@@ -98,7 +150,7 @@ const FeaturedLists = ({
                   <span className="sr-only">Refresh featured lists</span>
                 </button>
                 <button
-                  onClick={toggleOpen}
+                  onClick={close}
                   type="button"
                   className="featuredLists-close ui-focus-visible:ring-once-hover dark:ui-focus-visible:ring-once ui-focus-visible:ring-2 focus:outline-hidden"
                 >
@@ -120,7 +172,7 @@ const FeaturedLists = ({
                 </button>
               </div>
             </div>
-            {data?.length === 0 && (
+            {lists?.length === 0 && (
               <p role="status">
                 No trending lists yet. Refresh to check again.
               </p>
@@ -128,7 +180,7 @@ const FeaturedLists = ({
             <RadioGroup
               className="featuredLists-listContainer"
               value={selectedList}
-              onChange={setSelectedList}
+              onChange={choose}
             >
               {isLoading ? (
                 <svg
@@ -152,7 +204,7 @@ const FeaturedLists = ({
                   />
                 </svg>
               ) : (
-                data?.map((list) => (
+                lists?.map((list) => (
                   <Radio
                     key={list.label}
                     value={list.label}
@@ -168,30 +220,39 @@ const FeaturedLists = ({
                   >
                     {list.title}
                     <Description className="text-[0.8125rem] text-light-text-secondary dark:text-dark-text-primary/85 line-clamp-2">
-                      {list.items.map((item) => item.value).join(" · ")}
+                      {describe(list)}
                     </Description>
                   </Radio>
                 ))
               )}
             </RadioGroup>
             <div className="featuredLists-buttonContainer">
+              {opening === "failed" && (
+                <p className="featuredLists-status" role="alert">
+                  This list didn&rsquo;t load. Check your connection and try
+                  again.
+                </p>
+              )}
+              {opening === "missing" && (
+                <p className="featuredLists-status" role="alert">
+                  That list was just deleted. Choose another one.
+                </p>
+              )}
               <button
-                onClick={() => {
-                  const list = data?.find(
-                    (list) => list.label === selectedList
-                  );
-                  if (!list) return;
-                  updateList(list);
-                  toggleOpen();
-                  navigate({ to: "/", search: { list: selectedList } });
-                }}
+                onClick={() => void tryList()}
                 className="featuredLists-try ui-focus-visible:ring-light-text-primary dark:ui-focus-visible:ring-dark-text-primary ui-focus-visible:ring-2 focus:outline-hidden"
+                aria-busy={loading}
                 disabled={
                   isLoading ||
-                  !data?.some((list) => list.label === selectedList)
+                  loading ||
+                  !lists?.some((list) => list.label === selectedList)
                 }
               >
-                Try it now
+                {loading
+                  ? "Loading list…"
+                  : opening === "failed"
+                    ? "Try again"
+                    : "Try it now"}
               </button>
             </div>
           </DialogPanel>

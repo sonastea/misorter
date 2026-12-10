@@ -108,22 +108,30 @@ export type List = {
   }[];
 };
 
-type FeaturedCandidate = {
-  id: number;
+/**
+ * A featured list as the homepage's dialog shows it: enough for the 2-line
+ * preview, not the whole list. Choosing one loads it with `get`.
+ */
+export type FeaturedPreview = {
   label: string;
   title: string;
-  createdAt: Date;
-  updatedAt: Date;
+  itemCount: number;
+  /** The first FEATURED_PREVIEW_ITEMS items, each cut to
+   * FEATURED_PREVIEW_CHARS code points (an ellipsis marks a cut). */
+  preview: string[];
 };
 
-type FeaturedList = FeaturedCandidate & {
-  items: { value: string }[];
-  visits: never[];
-};
+const FEATURED_PREVIEW_ITEMS = 6;
+const FEATURED_PREVIEW_CHARS = 60;
 
-// Outside the `list:` namespace, and colons never occur in labels, so this
-// can't collide with a list key in either format.
-export const FEATURED_CANDIDATES_KEY = "featured:candidates";
+// The ranked pool with previews. Outside the `list:` namespace, and colons
+// never occur in labels, so this can't collide with a list key in either
+// format. v2 holds FeaturedPreview entries.
+export const FEATURED_CANDIDATES_KEY = "featured:v2:candidates";
+// The v1 pool (bare candidates; the request read each list from KV). Not
+// read any more, but an older Worker version may still serve and refill it
+// during a rollout, so deletes drop it too until it has expired.
+const LEGACY_FEATURED_CANDIDATES_KEY = "featured:candidates";
 // The cron (src/server/refresh.ts) re-ranks every 6 hours; this outlives one
 // missed run. A delete drops the key, and the next request re-ranks.
 export const FEATURED_CANDIDATES_TTL = 12 * 60 * 60; // seconds
@@ -141,11 +149,10 @@ const CachedListSchema = v.object({
 
 const CachedCandidatesSchema = v.array(
   v.object({
-    id: v.number(),
     label: v.string(),
     title: v.string(),
-    createdAt: v.pipe(v.string(), v.isoTimestamp(), v.toDate()),
-    updatedAt: v.pipe(v.string(), v.isoTimestamp(), v.toDate()),
+    itemCount: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    preview: v.pipe(v.array(v.string()), v.maxLength(FEATURED_PREVIEW_ITEMS)),
   })
 );
 
@@ -168,7 +175,8 @@ const parseCachedList = (cached: unknown, label: string): List | null => {
   return result.success && result.output.label === label ? result.output : null;
 };
 
-const parseCandidates = (cached: unknown): FeaturedCandidate[] | null => {
+/** A cached pool, if it has this version's shape; anything else re-ranks. */
+const parseCandidates = (cached: unknown): FeaturedPreview[] | null => {
   if (cached == null) return null;
   const result = v.safeParse(CachedCandidatesSchema, decodeCached(cached));
   return result.success ? result.output : null;
@@ -186,11 +194,20 @@ const sample = <T>(source: T[], count: number): T[] => {
 };
 
 type CandidateRow = {
-  id: number;
   label: string;
   title: string;
-  createdAt: number;
-  updatedAt: number;
+  itemCount: number;
+  /** JSON array of the first items, each cut to one code point past the
+   * preview length, so a cut can be told from an exact fit. */
+  preview: string;
+};
+
+/** Cuts a preview item to FEATURED_PREVIEW_CHARS code points. */
+const previewText = (value: string) => {
+  const codePoints = Array.from(value);
+  return codePoints.length > FEATURED_PREVIEW_CHARS
+    ? `${codePoints.slice(0, FEATURED_PREVIEW_CHARS).join("").trimEnd()}…`
+    : value;
 };
 
 /**
@@ -206,11 +223,16 @@ type CandidateRow = {
  * `INDEXED BY` is required: left alone, SQLite groups through
  * Visit_listingLabel_idx and scans every visit. The index is declared in
  * src/db/schema.ts; renaming it there makes this query fail loudly.
+ *
+ * Each pooled list carries its preview (title, item count from the Listing
+ * counter, and the first few items, cut short), read only after the pool is
+ * cut: at most CANDIDATE_POOL_SIZE x FEATURED_PREVIEW_ITEMS item rows, via
+ * Item_listingLabel_idx. SQLite's substr counts code points, as the cut does.
  */
 export const queryFeaturedCandidates = async (
   db: DbClient,
   now = Date.now()
-): Promise<FeaturedCandidate[]> => {
+): Promise<FeaturedPreview[]> => {
   const since = now - DAYS_AGO * 24 * 60 * 60 * 1000;
   const rows = (await db.all(sql`
     WITH recent AS (
@@ -224,35 +246,48 @@ export const queryFeaturedCandidates = async (
       GROUP BY ${visits.listingLabel}
       ORDER BY visitCount DESC
       LIMIT ${CANDIDATE_POOL_SIZE}
-    )
-    SELECT id, label, title, createdAt, updatedAt FROM (
-      SELECT l.id, l.label, l.title, l.createdAt, l.updatedAt,
-        r.visitCount AS visitCount, 0 AS filler
-      FROM recent r JOIN ${listings} l ON l.label = r.listingLabel
-      UNION ALL
+    ),
+    ranked AS (
       SELECT * FROM (
-        SELECT id, label, title, createdAt, updatedAt, 0, 1
-        FROM ${listings}
-        WHERE label NOT IN (SELECT listingLabel FROM recent)
-        ORDER BY label
-        LIMIT ${CANDIDATE_POOL_SIZE}
+        SELECT l.label, l.title, l.itemCount,
+          r.visitCount AS visitCount, 0 AS filler
+        FROM recent r JOIN ${listings} l ON l.label = r.listingLabel
+        UNION ALL
+        SELECT * FROM (
+          SELECT label, title, itemCount, 0, 1
+          FROM ${listings}
+          WHERE label NOT IN (SELECT listingLabel FROM recent)
+          ORDER BY label
+          LIMIT ${CANDIDATE_POOL_SIZE}
+        )
       )
+      ORDER BY filler, visitCount DESC, label
+      LIMIT ${CANDIDATE_POOL_SIZE}
     )
+    SELECT label, title, itemCount,
+      (SELECT json_group_array(value) FROM (
+        SELECT substr(${items.value}, 1, ${FEATURED_PREVIEW_CHARS + 1}) AS value
+        FROM ${items}
+        WHERE ${items.listingLabel} = ranked.label
+        ORDER BY ${items.id}
+        LIMIT ${FEATURED_PREVIEW_ITEMS}
+      )) AS preview
+    FROM ranked
     ORDER BY filler, visitCount DESC, label
-    LIMIT ${CANDIDATE_POOL_SIZE}
   `)) as CandidateRow[];
 
   return rows.map((row) => ({
-    ...row,
-    createdAt: new Date(row.createdAt),
-    updatedAt: new Date(row.updatedAt),
+    label: row.label,
+    title: row.title,
+    itemCount: row.itemCount,
+    preview: (JSON.parse(row.preview) as string[]).map(previewText),
   }));
 };
 
 const loadFeaturedCandidates = async (
   db: DbClient,
   ctx: { waitUntil: (promise: Promise<unknown>) => void }
-): Promise<FeaturedCandidate[]> => {
+): Promise<FeaturedPreview[]> => {
   const candidates = await queryFeaturedCandidates(db);
 
   ctx.waitUntil(
@@ -271,7 +306,11 @@ const loadFeaturedCandidates = async (
  * these lists. Labels must be validated (ListLabelSchema) by the caller.
  */
 const invalidateListCaches = async (labels: string[], context: string) => {
-  const keys = [...labels.flatMap(allListCacheKeys), FEATURED_CANDIDATES_KEY];
+  const keys = [
+    ...labels.flatMap(allListCacheKeys),
+    FEATURED_CANDIDATES_KEY,
+    LEGACY_FEATURED_CANDIDATES_KEY,
+  ];
   const drop = () =>
     getCache()
       .del(...keys)
@@ -324,7 +363,7 @@ type FoundList = {
 
 /**
  * Raw SQL through `db.run`, which returns D1's result metadata; Drizzle's
- * relational queries (used by findLists) return rows only.
+ * relational queries return rows only.
  */
 const findList = async (db: DbClient, label: string): Promise<FoundList> => {
   const { results, meta } = await db.run(sql`
@@ -348,18 +387,6 @@ const findList = async (db: DbClient, label: string): Promise<FoundList> => {
     servedByPrimary: meta.served_by_primary === true,
   };
 };
-
-const findLists = (db: DbClient, labels: string[]): Promise<List[]> =>
-  db.query.listings.findMany({
-    where: { label: { in: labels } },
-    columns: { label: true, title: true },
-    with: {
-      items: {
-        columns: { value: true },
-        orderBy: { id: "asc" },
-      },
-    },
-  });
 
 /**
  * KV fills read the primary: list entries live for days, so they must not
@@ -476,58 +503,27 @@ export const listingRouter = router({
 
       return list;
     }),
-  getFeatured: publicProcedure.query(async ({ ctx }) => {
-    const cache = getCache();
-    // A warm cache answers without touching D1. The cron in
-    // src/server/refresh.ts keeps the candidate pool warm.
-    const candidates =
-      parseCandidates(
-        await cache.get(FEATURED_CANDIDATES_KEY).catch((e) => {
-          console.error("Cache get error on featured candidates:", e);
-          return null;
-        })
-      ) ?? (await loadFeaturedCandidates(getDb(), ctx));
+  getFeatured: publicProcedure.query(
+    async ({ ctx }): Promise<FeaturedPreview[]> => {
+      // A warm cache answers with one KV read and no D1: the pool already
+      // holds each list's preview. The cron in src/server/refresh.ts keeps
+      // it warm. The full list loads with `get` once one is chosen.
+      const candidates =
+        parseCandidates(
+          await getCache()
+            .get(FEATURED_CANDIDATES_KEY)
+            .catch((e) => {
+              console.error("Cache get error on featured candidates:", e);
+              return null;
+            })
+        ) ?? (await loadFeaturedCandidates(getDb(), ctx));
 
-    if (candidates.length === 0) return [];
+      if (candidates.length === 0) return [];
 
-    // Always show the top list first, then a fresh random pick of the rest.
-    const selected = [
-      candidates[0],
-      ...sample(candidates.slice(1), TOP_K_LISTS - 1),
-    ];
-    const labels = selected.map(({ label }) => label);
-
-    // Reuse the per-list cache that `get` maintains for the items.
-    const cachedLists = await cache
-      .getMany(labels.map(listCacheKey))
-      .catch((e) => {
-        console.error("Cache bulk get error on featured lists:", e);
-        return labels.map(() => null);
-      });
-    const listsByLabel = new Map<string, List>();
-    cachedLists.forEach((cached, index) => {
-      const list = parseCachedList(cached, labels[index]);
-      if (list) listsByLabel.set(labels[index], list);
-    });
-
-    const missing = labels.filter((label) => !listsByLabel.has(label));
-    if (missing.length > 0) {
-      // From the primary, since these fill KV (see cacheList). A list the
-      // pool names but D1 no longer has (deleted since the pool was ranked)
-      // is left out rather than cached or shown as empty.
-      for (const list of await findLists(getDb(), missing)) {
-        listsByLabel.set(list.label, list);
-        ctx.waitUntil(cacheList(listCacheKey(list.label), list));
-      }
+      // Always show the top list first, then a fresh random pick of the rest.
+      return [candidates[0], ...sample(candidates.slice(1), TOP_K_LISTS - 1)];
     }
-
-    return selected.flatMap((candidate): FeaturedList[] => {
-      const list = listsByLabel.get(candidate.label);
-      return list
-        ? [{ ...candidate, title: list.title, items: list.items, visits: [] }]
-        : [];
-    });
-  }),
+  ),
   create: publicProcedure
     .input(CreateListInputSchema)
     .mutation(async ({ input }) => {

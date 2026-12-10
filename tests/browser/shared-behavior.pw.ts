@@ -215,10 +215,17 @@ test("featured owner completes pending open, refreshes empty data and applies on
                     {
                       label: "featured",
                       title: "Chosen",
-                      items: [{ value: "First" }, { value: "Second" }],
+                      itemCount: 2,
+                      preview: ["First", "Second"],
                     },
                   ]
-              : null,
+              : name === "listing.get"
+                ? {
+                    label: "featured",
+                    title: "Chosen",
+                    items: [{ value: "First" }, { value: "Second" }],
+                  }
+                : null,
         },
       },
     }));

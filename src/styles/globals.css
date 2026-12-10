@@ -1700,6 +1700,15 @@ html[data-theme="dark"] .confirmModal-itemList {
   padding: 1rem;
 }
 
+.featuredLists-status {
+  color: var(--color-red-700);
+  margin-bottom: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  text-align: center;
+}
+
 .featuredLists-listContainer {
   display: flex;
   flex-direction: column;
@@ -1741,6 +1750,10 @@ html[data-theme="dark"] .featuredLists-panel {
 
 html[data-theme="dark"] .featuredLists-close:hover {
   background: var(--color-bg-tertiary);
+}
+
+html[data-theme="dark"] .featuredLists-status {
+  color: var(--color-red-400);
 }
 
 html[data-theme="dark"] .featuredLists-try {

@@ -197,14 +197,15 @@ test("search matches labels, titles and item values, newest first", async () => 
   expect(labels(byLabel)).toEqual(["alpha00000000000"]);
 });
 
-test("featured lists missing from KV load items per list in insertion order", async () => {
+test("featured lists come as previews in insertion order, most visited first", async () => {
   const featured = await caller().getFeatured();
   const alpha = featured.find(({ label }) => label === "alpha00000000000");
-  expect(alpha?.items).toEqual([
-    { value: "a1" },
-    { value: "a2" },
-    { value: "a3" },
-  ]);
+  expect(alpha).toEqual({
+    label: "alpha00000000000",
+    title: "Oldest",
+    itemCount: 3,
+    preview: ["a1", "a2", "a3"],
+  });
   expect(featured[0].label).toBe("alpha00000000000"); // most visited first
 });
 
@@ -284,6 +285,7 @@ test("deletes drop both list key formats and the featured pool, found or not", a
     listCacheKey(label),
     label, // the pre-namespace key, which older Worker versions read
     FEATURED_CANDIDATES_KEY,
+    "featured:candidates", // the v1 pool, which older Worker versions read
   ];
   // The second drop of each follows REPLICA_LAG_GRACE_MS later.
   expect(deletedKeys).toEqual([

@@ -140,7 +140,7 @@ test("cached notices still honor start and expiry times per request", async () =
 test("the cron re-ranks featured lists into KV and leaves notices alone", async () => {
   const at = Date.UTC(2030, 0, 1, 6);
   candidateRows = [
-    { id: 1, label: "top", title: "Top", createdAt: 0, updatedAt: at },
+    { label: "top", title: "Top", itemCount: 2, preview: '["A","B"]' },
   ];
 
   await refreshEdgeCaches(at);
@@ -149,7 +149,7 @@ test("the cron re-ranks featured lists into KV and leaves notices alone", async 
   expect(cacheSet).toHaveBeenCalledTimes(1);
   expect(cacheSet).toHaveBeenCalledWith(
     FEATURED_CANDIDATES_KEY,
-    [expect.objectContaining({ label: "top", createdAt: new Date(0) })],
+    [{ label: "top", title: "Top", itemCount: 2, preview: ["A", "B"] }],
     expect.any(Number),
     { refreshedAt: at }
   );

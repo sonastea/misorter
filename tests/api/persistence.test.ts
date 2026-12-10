@@ -14,7 +14,6 @@ let storedList: List | undefined;
 let replicaList: () => List | undefined;
 // D1's meta.served_by_primary for a read through the replica session.
 let replicaServedByPrimary: boolean | undefined;
-let storedLists: List[];
 let cacheWrite: Promise<void>;
 const background: Promise<unknown>[] = [];
 // Inserts resolve to D1's run() result: no rows, only `meta.changes`.
@@ -44,7 +43,9 @@ const d1Result = (list: List | undefined, servedByPrimary?: boolean) => ({
   meta: { served_by_primary: servedByPrimary },
 });
 const primaryRun = mock(async () => d1Result(storedList, true));
-const findMany = mock(async () => storedLists);
+// The featured ranking query (raw SQL through db.all).
+let rankedRows: unknown[] = [];
+const rankAll = mock(async () => rankedRows);
 const replicaRun = mock(async () =>
   d1Result(replicaList(), replicaServedByPrimary)
 );
@@ -58,7 +59,7 @@ const getDb = mock(() => ({
     throw new Error("Unexpected insertion table");
   },
   run: primaryRun,
-  query: { listings: { findMany } },
+  all: rankAll,
 }));
 const cacheGet = mock(async (_label: string): Promise<unknown> => null);
 const cacheSet = mock(
@@ -77,7 +78,7 @@ mock.module("../../src/utils/cache", () => ({
     getMany: cacheGetMany,
   }),
 }));
-const { listingRouter, listCacheKey } =
+const { listingRouter, listCacheKey, FEATURED_CANDIDATES_KEY } =
   await import("../../src/backend/router/listing");
 const caller = listingRouter.createCaller({
   req: new Request("http://localhost/trpc"),
@@ -92,7 +93,7 @@ beforeEach(() => {
     insertListing,
     insertItems,
     primaryRun,
-    findMany,
+    rankAll,
     replicaRun,
     getReadDb,
     getDb,
@@ -105,7 +106,7 @@ beforeEach(() => {
   itemChanges = undefined;
   insertFailure = undefined;
   storedList = undefined;
-  storedLists = [];
+  rankedRows = [];
   replicaList = () => storedList;
   replicaServedByPrimary = false;
   cacheWrite = Promise.resolve();
@@ -260,34 +261,52 @@ test("a list missing on a lagging replica is confirmed on the primary", async ()
   );
 });
 
-test("warm featured caches answer without D1, keeping the top list first", async () => {
-  const candidates = Array.from({ length: 8 }, (_, i) => ({
-    id: i + 1,
+test("warm featured previews come from one KV read, keeping the top list first", async () => {
+  const pool = Array.from({ length: 8 }, (_, i) => ({
     label: `list${i}`.padEnd(16, "0"),
-    title: `Stale ${i}`,
-    createdAt: new Date(0).toISOString(),
-    updatedAt: new Date(0).toISOString(),
+    title: `Title ${i}`,
+    itemCount: i + 2,
+    preview: [`First ${i}`, `Second ${i}`],
   }));
-  cacheGet.mockImplementationOnce(async () => candidates);
-  cacheGetMany.mockImplementationOnce(async (keys: string[]) =>
-    keys
-      .map((key) => key.slice(listCacheKey("").length))
-      .map((label) => ({
-        label,
-        title: `Fresh ${label}`,
-        items: [{ value: label }],
-      }))
-  );
+  cacheGet.mockImplementationOnce(async () => pool);
   const featured = await caller.getFeatured();
+  expect(cacheGet.mock.calls).toEqual([[FEATURED_CANDIDATES_KEY]]);
+  expect(cacheGetMany).not.toHaveBeenCalled();
   expect(getDb).not.toHaveBeenCalled();
+  expect(getReadDb).not.toHaveBeenCalled();
   expect(featured).toHaveLength(5);
-  expect(featured[0].label).toBe("list000000000000");
+  expect(featured[0]).toEqual(pool[0]);
   expect(new Set(featured.map(({ label }) => label)).size).toBe(5);
-  for (const list of featured) {
-    expect(list.title).toBe(`Fresh ${list.label}`);
-    expect(list.items).toEqual([{ value: list.label }]);
-    expect(list.createdAt).toBeInstanceOf(Date);
-  }
+  for (const list of featured) expect(pool).toContainEqual(list);
+});
+
+test("a pool in an older shape is re-ranked from the primary and replaced", async () => {
+  // The v1 pool: candidates without previews.
+  cacheGet.mockImplementationOnce(async () => [
+    {
+      id: 1,
+      label: "old0000000000000",
+      title: "Old",
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+    },
+  ]);
+  rankedRows = [
+    { label: "new0000000000000", title: "New", itemCount: 1, preview: '["A"]' },
+  ];
+  const fresh = {
+    label: "new0000000000000",
+    title: "New",
+    itemCount: 1,
+    preview: ["A"],
+  };
+  await expect(caller.getFeatured()).resolves.toEqual([fresh]);
+  await Promise.all(background);
+  expect(cacheSet).toHaveBeenCalledWith(
+    FEATURED_CANDIDATES_KEY,
+    [fresh],
+    expect.any(Number)
+  );
 });
 
 test("legacy values remain readable and export identifies incompatibility without truncating", async () => {
@@ -390,52 +409,6 @@ test("a cached list under another label is not served", async () => {
   } finally {
     log.mockRestore();
   }
-});
-
-test("featured lists missing from KV are read whole from the primary", async () => {
-  const candidate = (label: string) => ({
-    id: 1,
-    label,
-    title: `Ranked ${label}`,
-    createdAt: new Date(0).toISOString(),
-    updatedAt: new Date(0).toISOString(),
-  });
-  const [full, empty, deleted, cached] = [
-    "full000000000000",
-    "empty00000000000",
-    "deleted000000000",
-    "cached0000000000",
-  ];
-  cacheGet.mockImplementationOnce(async () =>
-    [full, empty, deleted, cached].map(candidate)
-  );
-  const cachedList = { label: cached, title: "From KV", items: [] };
-  cacheGetMany.mockImplementationOnce(async (keys: string[]) =>
-    keys.map((key) => (key === listCacheKey(cached) ? cachedList : null))
-  );
-  storedLists = [
-    { label: full, title: "Full", items: [{ value: "1" }, { value: "2" }] },
-    { label: empty, title: "Empty", items: [] },
-  ];
-
-  const featured = await caller.getFeatured();
-  await Promise.all(background);
-
-  // Only the primary is asked, once, and only for the lists KV lacked.
-  expect(getReadDb).not.toHaveBeenCalled();
-  expect(findMany).toHaveBeenCalledTimes(1);
-  expect(featured[0]).toMatchObject({ label: full, title: "Full" });
-  expect(
-    Object.fromEntries(featured.map((list) => [list.label, list.items]))
-  ).toEqual({
-    [full]: [{ value: "1" }, { value: "2" }],
-    [empty]: [],
-    [cached]: [],
-  });
-  // A list the pool names but D1 lacks is neither shown nor cached as empty.
-  expect(cacheSet.mock.calls.map(([key]) => key).sort()).toEqual(
-    [listCacheKey(empty), listCacheKey(full)].sort()
-  );
 });
 
 test("large lists are written in chunks and returned whole, in input order", async () => {
