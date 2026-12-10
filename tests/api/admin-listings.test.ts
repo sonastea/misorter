@@ -12,6 +12,9 @@ const migrationsDir = join(import.meta.dir, "../../migrations");
 let sqlite: Database;
 let db: ReturnType<typeof drizzle<typeof schema.relations>>;
 const batches: number[] = [];
+// Statements run outside a batch: each one is a D1 round trip of its own.
+let loneQueries = 0;
+let inBatch = false;
 const background: Promise<unknown>[] = [];
 const deletedKeys: string[][] = [];
 
@@ -77,7 +80,15 @@ beforeEach(() => {
   for (const file of readdirSync(migrationsDir).sort())
     if (file.endsWith(".sql"))
       sqlite.exec(readFileSync(join(migrationsDir, file), "utf8"));
-  db = drizzle({ client: sqlite, relations: schema.relations });
+  db = drizzle({
+    client: sqlite,
+    relations: schema.relations,
+    logger: {
+      logQuery: () => {
+        if (!inBatch) loneQueries++;
+      },
+    },
+  });
   // Drizzle's Bun SQLite driver has no batch(); D1's runs the statements in
   // order in one round trip, which this mirrors (minus the transaction).
   batches.length = 0;
@@ -86,9 +97,14 @@ beforeEach(() => {
   Object.assign(db, {
     batch: async (queries: PromiseLike<unknown>[]) => {
       batches.push(queries.length);
-      const results: unknown[] = [];
-      for (const query of queries) results.push(await query);
-      return results;
+      inBatch = true;
+      try {
+        const results: unknown[] = [];
+        for (const query of queries) results.push(await query);
+        return results;
+      } finally {
+        inBatch = false;
+      }
     },
   });
 
@@ -158,12 +174,14 @@ test("filters keep the order and count only matching lists", async () => {
   expect(visited.totalCount).toBe(2);
 });
 
-test("browsing uses one batch; search fetches items in a second trip", async () => {
+test("browsing and search each take one D1 round trip", async () => {
+  loneQueries = 0;
   await caller().getAllPaginated({ filter: "has-items" });
-  expect(batches).toEqual([3]); // page, count and items together
+  expect(batches).toEqual([2]); // the page (with items) and the count
   batches.length = 0;
   const love = await caller().getAllPaginated({ query: "love" });
-  expect(batches).toEqual([2]); // page and count; items follow separately
+  expect(batches).toEqual([2]);
+  expect(loneQueries).toBe(0);
   expect(love.listings[0].items.map(({ value }) => value)).toEqual([
     "love song",
     "d2",

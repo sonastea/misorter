@@ -15,7 +15,6 @@ import {
   sql,
   type SQLWrapper,
 } from "drizzle-orm";
-import type { SQLiteSelect } from "drizzle-orm/sqlite-core";
 import type { D1Result } from "@cloudflare/workers-types/index.ts";
 import { customAlphabet } from "nanoid";
 import * as v from "valibot";
@@ -663,86 +662,52 @@ export const listingRouter = router({
         : undefined;
 
       const where = and(whereClause, filterClause);
-      // Newest first. Same order as createdAt DESC: both are assigned once at
-      // insert and never change (verified identical on production), but id
-      // is the primary key, so SQLite walks it and stops after the page
-      // instead of scanning and sorting every list.
-      const pageOf = <T extends SQLiteSelect>(query: T) =>
-        query
-          .where(where)
-          .orderBy(desc(listings.id))
-          .limit(input.limit)
-          .offset(input.offset);
-      const pageQuery = pageOf(
-        db
-          .select({
-            id: listings.id,
-            label: listings.label,
-            title: listings.title,
-            createdAt: listings.createdAt,
-            updatedAt: listings.updatedAt,
-            itemCount: listings.itemCount,
-            visitCount: listings.visitCount,
-          })
-          .from(listings)
-          .$dynamic()
-      );
+      // Pages are newest first. Same order as createdAt DESC: both are
+      // assigned once at insert and never change (verified identical on
+      // production), but id is the primary key, so SQLite walks it and stops
+      // after the page instead of scanning and sorting every list.
+      //
+      // Each row carries its items as JSON, in id order (a correlated
+      // subquery walking Item_listingLabel_idx). Page and count go in one
+      // batch: one D1 round trip, read as one consistent snapshot, for both
+      // browsing and search. Searches used to need a second trip for items,
+      // and browsing re-read the page to select them.
+      const pageItems = sql<string>`(
+        SELECT json_group_array(json_object('id', id, 'value', value)) FROM (
+          SELECT ${items.id} AS id, ${items.value} AS value FROM ${items}
+          WHERE ${items.listingLabel} = ${listings.label}
+          ORDER BY ${items.id}
+        )
+      )`;
+      const pageQuery = db
+        .select({
+          id: listings.id,
+          label: listings.label,
+          title: listings.title,
+          createdAt: listings.createdAt,
+          updatedAt: listings.updatedAt,
+          itemCount: listings.itemCount,
+          visitCount: listings.visitCount,
+          items: pageItems,
+        })
+        .from(listings)
+        .where(where)
+        .orderBy(desc(listings.id))
+        .limit(input.limit)
+        .offset(input.offset);
       const countQuery = db
         .select({ count: count() })
         .from(listings)
         .where(where);
-      const itemsQuery = (labels: string[] | SQLWrapper) =>
-        db
-          .select({
-            id: items.id,
-            value: items.value,
-            listingLabel: items.listingLabel,
-          })
-          .from(items)
-          .where(inArray(items.listingLabel, labels))
-          // Grouped per list below; index order avoids a full sort.
-          .orderBy(items.listingLabel, items.id);
 
-      // One D1 round trip (a batch, read as one consistent snapshot) instead
-      // of two in a row. Items select the page's lists with a subquery, which
-      // re-reads the page (about 50 rows). A search page is expensive to
-      // repeat (it scans item values), so searches fetch items in a second
-      // trip using the labels the first one returned.
-      let listingsResult: Awaited<typeof pageQuery>;
-      let countResult: Awaited<typeof countQuery>;
-      let allItems: Awaited<ReturnType<typeof itemsQuery>>;
-      if (searchQuery) {
-        [listingsResult, countResult] = await db.batch([pageQuery, countQuery]);
-        allItems = listingsResult.length
-          ? await itemsQuery(listingsResult.map((l) => l.label))
-          : [];
-      } else {
-        const pageLabels = pageOf(
-          db.select({ label: listings.label }).from(listings).$dynamic()
-        );
-        [listingsResult, countResult, allItems] = await db.batch([
-          pageQuery,
-          countQuery,
-          itemsQuery(pageLabels),
-        ]);
-      }
-      const totalCountResult = countResult[0]?.count ?? 0;
-
-      const itemsByLabel = allItems.reduce(
-        (acc, item) => {
-          if (!acc[item.listingLabel]) acc[item.listingLabel] = [];
-          acc[item.listingLabel].push({ id: item.id, value: item.value });
-          return acc;
-        },
-        {} as Record<string, { id: number; value: string }[]>
-      );
+      const [page, [counted]] = await db.batch([pageQuery, countQuery]);
 
       return {
-        listings: listingsResult.map((listing) => ({
+        listings: page.map((listing) => ({
           ...listing,
-          items: itemsByLabel[listing.label] || [],
+          items: JSON.parse(listing.items) as { id: number; value: string }[],
         })),
-        totalCount: totalCountResult,
+        totalCount: counted?.count ?? 0,
       };
     }),
   delete: protectedProcedure
