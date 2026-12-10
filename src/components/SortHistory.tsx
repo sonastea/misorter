@@ -1,10 +1,20 @@
 import { Button } from "@headlessui/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  memo,
+  type RefObject,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { HistoryStep } from "@/utils/sort-engine";
 import type { Decision } from "@/utils/sort-progress";
 
 /** Rows rendered on each side of "now" before "Show more" is needed. */
 const PAGE = 100;
+/** Rows mounted at most, however far the list is expanded. */
+const MAX_ROWS = 300;
 
 const picked: Record<Decision, (step: HistoryStep) => string> = {
   left: ({ left }) => `You picked ${left}.`,
@@ -19,6 +29,78 @@ const middle: Record<Decision, string> = {
   both: "Both",
   none: "No opinion",
 };
+
+type RowProps = {
+  step: HistoryStep;
+  index: number;
+  done: boolean;
+  latest: boolean;
+  /** The "Now" divider's text when it sits on this row. */
+  now?: string;
+  nowRef: RefObject<HTMLElement | null>;
+  onJump: (step: number) => void;
+};
+
+const NowMarker = ({
+  label,
+  nowRef,
+}: {
+  label: string;
+  nowRef: RefObject<HTMLElement | null>;
+}) => (
+  <span ref={nowRef} className="sort-historyNow" aria-current="step">
+    {label}
+  </span>
+);
+
+// Rows never move between renders (moving a node drops its focus), so the
+// "Now" divider lives inside the row it precedes. Only the rows whose
+// state changes re-render when the cursor moves or a choice is added.
+const HistoryRow = memo(function HistoryRow({
+  step,
+  index,
+  done,
+  latest,
+  now,
+  nowRef,
+  onJump,
+}: RowProps) {
+  const n = index + 1;
+  return (
+    <li
+      className="sort-historyItem"
+      data-state={done ? "done" : "redo"}
+      data-latest={latest || undefined}
+    >
+      {now !== undefined && <NowMarker label={now} nowRef={nowRef} />}
+      <Button
+        type="button"
+        className="sort-historyStep"
+        onClick={() => onJump(index)}
+        aria-label={`Battle ${n}: ${step.left} versus ${step.right}. ${picked[step.decision](step)} ${done ? "Go back to this battle." : "Redo up to this battle."}`}
+      >
+        <span className="sort-historyNum">{n}</span>
+        <span
+          className="sort-historyItemName"
+          data-picked={step.decision === "left" || undefined}
+          title={step.left}
+        >
+          {step.left}
+        </span>
+        <span className="sort-historyVerdict" data-decision={step.decision}>
+          {middle[step.decision]}
+        </span>
+        <span
+          className="sort-historyItemName"
+          data-picked={step.decision === "right" || undefined}
+          title={step.right}
+        >
+          {step.right}
+        </span>
+      </Button>
+    </li>
+  );
+});
 
 /**
  * Every battle so far, like a chess move list. Rows before "now" are done;
@@ -41,15 +123,27 @@ const SortHistory = ({
 }) => {
   const listRef = useRef<HTMLOListElement>(null);
   const nowRef = useRef<HTMLElement>(null);
-  const [before, setBefore] = useState(PAGE);
-  const [after, setAfter] = useState(PAGE);
-  const first = Math.max(0, current - before);
-  const last = Math.min(steps.length, current + after);
-  const ties = steps
-    .slice(0, current)
-    .filter(
-      ({ decision }) => decision === "both" || decision === "none"
-    ).length;
+  // Stable for the memoized rows; always calls the latest handler.
+  const onJumpRef = useRef(onJump);
+  useLayoutEffect(() => {
+    onJumpRef.current = onJump;
+  });
+  const jump = useCallback((step: number) => onJumpRef.current(step), []);
+  // The window of rows shown, as offsets around "now". Showing more on one
+  // side gives up rows on the other once MAX_ROWS are shown.
+  const [range, setRange] = useState({ before: PAGE, after: PAGE });
+  const first = Math.min(steps.length, Math.max(0, current - range.before));
+  const last = Math.max(first, Math.min(steps.length, current + range.after));
+  // Ties before each position, so moving "now" doesn't recount the log.
+  const tiesBefore = useMemo(() => {
+    const counts = new Uint32Array(steps.length + 1);
+    steps.forEach(({ decision }, index) => {
+      counts[index + 1] =
+        counts[index] + (decision === "both" || decision === "none" ? 1 : 0);
+    });
+    return counts;
+  }, [steps]);
+  const ties = tiesBefore[Math.min(current, steps.length)];
 
   // Keep "now" in view inside the list without scrolling the page.
   useLayoutEffect(() => {
@@ -63,54 +157,22 @@ const SortHistory = ({
     }
   }, [current, steps.length]);
 
-  const nowMarker = (
-    <span ref={nowRef} className="sort-historyNow" aria-current="step">
-      {finished && current === steps.length ? "Finished" : "Now"}
-    </span>
-  );
-
-  // Rows never move between renders (moving a node drops its focus), so the
-  // "Now" divider lives inside the row it precedes.
-  const row = (index: number) => {
-    const step = steps[index];
-    const done = index < current;
-    const n = index + 1;
-    return (
-      <li
+  const nowLabel = finished && current === steps.length ? "Finished" : "Now";
+  const rows = [];
+  for (let index = first; index < last; index++) {
+    rows.push(
+      <HistoryRow
         key={index}
-        className="sort-historyItem"
-        data-state={done ? "done" : "redo"}
-        data-latest={index === current - 1 || undefined}
-      >
-        {index === current && nowMarker}
-        <Button
-          type="button"
-          className="sort-historyStep"
-          onClick={() => onJump(index)}
-          aria-label={`Battle ${n}: ${step.left} versus ${step.right}. ${picked[step.decision](step)} ${done ? "Go back to this battle." : "Redo up to this battle."}`}
-        >
-          <span className="sort-historyNum">{n}</span>
-          <span
-            className="sort-historyItemName"
-            data-picked={step.decision === "left" || undefined}
-            title={step.left}
-          >
-            {step.left}
-          </span>
-          <span className="sort-historyVerdict" data-decision={step.decision}>
-            {middle[step.decision]}
-          </span>
-          <span
-            className="sort-historyItemName"
-            data-picked={step.decision === "right" || undefined}
-            title={step.right}
-          >
-            {step.right}
-          </span>
-        </Button>
-      </li>
+        step={steps[index]}
+        index={index}
+        done={index < current}
+        latest={index === current - 1}
+        now={index === current ? nowLabel : undefined}
+        nowRef={nowRef}
+        onJump={jump}
+      />
     );
-  };
+  }
 
   return (
     <section id={id} className="sort-history" aria-label="Sort history">
@@ -125,16 +187,36 @@ const SortHistory = ({
         <ol ref={listRef} className="sort-historyList">
           {first > 0 && (
             <li className="sort-historyMore">
-              <Button type="button" onClick={() => setBefore((n) => n + PAGE)}>
+              <Button
+                type="button"
+                onClick={() =>
+                  setRange(({ before, after }) => ({
+                    before: before + PAGE,
+                    after: Math.min(after, MAX_ROWS - before - PAGE),
+                  }))
+                }
+              >
                 Show earlier battles
               </Button>
             </li>
           )}
-          {Array.from({ length: last - first }, (_, i) => row(first + i))}
-          {current === steps.length && <li>{nowMarker}</li>}
+          {rows}
+          {current === steps.length && last === steps.length && (
+            <li>
+              <NowMarker label={nowLabel} nowRef={nowRef} />
+            </li>
+          )}
           {last < steps.length && (
             <li className="sort-historyMore">
-              <Button type="button" onClick={() => setAfter((n) => n + PAGE)}>
+              <Button
+                type="button"
+                onClick={() =>
+                  setRange(({ before, after }) => ({
+                    before: Math.min(before, MAX_ROWS - after - PAGE),
+                    after: after + PAGE,
+                  }))
+                }
+              >
                 Show later battles
               </Button>
             </li>

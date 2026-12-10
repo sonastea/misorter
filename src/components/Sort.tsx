@@ -41,6 +41,7 @@ import {
   advance,
   rankResults,
   replay,
+  type HistoryStep,
   type ResultRow,
   viewOf,
 } from "@/utils/sort-engine";
@@ -282,10 +283,19 @@ const SortSession = ({
   }, [decisions, redo, progressKey, view.num, view.percent, view.finished]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = useId();
-  const history = useMemo(
-    () => (historyOpen ? buildHistory(ogList, [...decisions, ...redo]) : []),
-    [historyOpen, ogList, decisions, redo]
+  // The pair shown and the choice made at every step of the log (applied
+  // and redo), recorded as choices are made. Entries keep their identity
+  // across undo and redo, so history rows don't re-render. A resumed log
+  // is replayed once, when history is first opened.
+  const [log, setLog] = useState<readonly HistoryStep[] | null>(() =>
+    start.decisions.length + start.redo.length === 0 ? [] : null
   );
+  const toggleHistory = () => {
+    if (!historyOpen && log === null) {
+      setLog(buildHistory(ogList, [...decisions, ...redo]));
+    }
+    setHistoryOpen(!historyOpen);
+  };
   const [tipsOpen, setTipsOpen] = useState(false);
   const headerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<HTMLDivElement>(null);
@@ -313,7 +323,14 @@ const SortSession = ({
     const finished = advance(eng, decisionFlags[decision]);
     setDecisions((prev) => [...prev, decision]);
     // Repeating the next redo step keeps the rest; anything else replaces it.
+    const sameAsRedo = redo[0] === decision;
     setRedo((prev) => (prev[0] === decision ? prev.slice(1) : []));
+    if (log && !sameAsRedo) {
+      setLog([
+        ...log.slice(0, decisions.length),
+        { left: option1, right: option2, decision },
+      ]);
+    }
     setView(viewOf(eng, ogList, [...decisions, decision]));
     if (finished) {
       setShowResults(true);
@@ -431,7 +448,7 @@ const SortSession = ({
 
     if (key === "h" && !command) {
       event.preventDefault();
-      setHistoryOpen((open) => !open);
+      toggleHistory();
       return;
     }
 
@@ -645,7 +662,7 @@ const SortSession = ({
             aria-keyshortcuts="H"
             aria-expanded={historyOpen}
             aria-controls={historyOpen ? historyId : undefined}
-            onClick={() => setHistoryOpen((open) => !open)}
+            onClick={toggleHistory}
           >
             <svg
               className="sort-step-icon"
@@ -671,7 +688,7 @@ const SortSession = ({
         {historyOpen && (
           <SortHistory
             id={historyId}
-            steps={history}
+            steps={log ?? []}
             current={decisions.length}
             finished={finishedSort}
             onJump={jumpTo}

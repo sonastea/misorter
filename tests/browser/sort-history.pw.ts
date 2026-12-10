@@ -182,3 +182,71 @@ test("long histories show 100 battles either side of now", async ({ page }) => {
   await later.click();
   await expect(step(page, 120)).toBeVisible();
 });
+
+test("a resumed sort lists its earlier battles and branches correctly", async ({
+  page,
+}) => {
+  await startSharedList(page);
+  await page.keyboard.press("d");
+  await page.keyboard.press("w");
+  await expect(header(page)).toContainText("Battle #3");
+  await page.reload();
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(header(page)).toBeFocused();
+
+  // Chosen while history is closed, then read back from the saved log.
+  await page.keyboard.press("z");
+  await expect(header(page)).toContainText("Battle #2");
+  await page.keyboard.press("h");
+  await expect(panel(page)).toContainText("1 battle · 1 to redo");
+  await expect(step(page, 1)).toHaveAccessibleName(
+    "Battle 1: Gamma versus Delta. You picked Delta. Go back to this battle."
+  );
+  await expect(step(page, 2)).toHaveAccessibleName(
+    "Battle 2: Alpha versus Beta. You liked both. Redo up to this battle."
+  );
+
+  // A different pick replaces the redo line with the new battle.
+  await page.keyboard.press("a");
+  await expect(panel(page)).toContainText("2 battles");
+  await expect(panel(page)).not.toContainText("to redo");
+  await expect(step(page, 2)).toHaveAccessibleName(
+    "Battle 2: Alpha versus Beta. You picked Alpha. Go back to this battle."
+  );
+  await expect(step(page, 3)).toHaveCount(0);
+  await page.keyboard.press("s");
+  await expect(step(page, 3)).toHaveAccessibleName(
+    /^Battle 3: .+ No opinion\./
+  );
+});
+
+test("expanding a long history keeps at most 300 battles mounted", async ({
+  page,
+}) => {
+  const items = Array.from({ length: 80 }, (_, i) => ({ value: `Item ${i}` }));
+  await startSharedList(page, { ...source, items });
+  for (let i = 0; i < 330; i++) await page.keyboard.press(i % 3 ? "a" : "d");
+  await expect(header(page)).toContainText("Battle #331");
+
+  await historyToggle(page).click();
+  const steps = panel(page).getByRole("button", { name: /^Battle \d+:/ });
+  const earlier = page.getByRole("button", { name: "Show earlier battles" });
+  const later = page.getByRole("button", { name: "Show later battles" });
+  await expect(steps).toHaveCount(100);
+  await earlier.click();
+  await earlier.click();
+  await expect(steps).toHaveCount(300);
+  await expect(step(page, 31)).toBeVisible();
+  // Further back, the latest battles give way.
+  await earlier.click();
+  await expect(steps).toHaveCount(230);
+  await expect(step(page, 1)).toBeVisible();
+  await expect(step(page, 231)).toHaveCount(0);
+  await expect(earlier).toHaveCount(0);
+  await expect(panel(page).locator("[aria-current=step]")).toHaveCount(0);
+  await later.click();
+  await expect(later).toHaveCount(0);
+  await expect(steps).toHaveCount(300);
+  await expect(step(page, 330)).toBeVisible();
+  await expect(panel(page).locator("[aria-current=step]")).toHaveText("Now");
+});
