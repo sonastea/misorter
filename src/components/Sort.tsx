@@ -3,6 +3,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -34,6 +35,7 @@ import {
   subscribeSortProgress,
 } from "@/utils/sort-progress";
 import SortHistory from "@/components/SortHistory";
+import SortFullItems from "@/components/SortFullItems";
 import SortShortcutTips, {
   rememberSortShortcutTipsDismissal,
   setSortShortcutsEnabled,
@@ -415,6 +417,26 @@ const SortSession = ({
   const choiceButtonsRef = useRef<
     Partial<Record<Decision, HTMLButtonElement | null>>
   >({});
+  // Cards show the start of a long item (bounded height, so the other
+  // choices stay in reach); the full text opens in a dialog.
+  const labelsRef = useRef<Partial<Record<Decision, HTMLElement | null>>>({});
+  const [clamped, setClamped] = useState({ left: false, right: false });
+  const [fullItemsOpen, setFullItemsOpen] = useState(false);
+  useLayoutEffect(() => {
+    const { left, right } = labelsRef.current;
+    const cut = (label: HTMLElement | null | undefined) =>
+      !!label && label.scrollHeight > label.clientHeight + 1;
+    const measure = () => {
+      const next = { left: cut(left), right: cut(right) };
+      setClamped((prev) =>
+        prev.left === next.left && prev.right === next.right ? prev : next
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const label of [left, right]) if (label) observer.observe(label);
+    return () => observer.disconnect();
+  }, [option1, option2]);
   useEffect(() => headerRef.current?.focus(), []);
 
   const choose = (decision: Decision) => {
@@ -714,6 +736,11 @@ const SortSession = ({
             type="button"
             className={className}
             disabled={finishedSort}
+            data-clamped={
+              (decision === "left" || decision === "right") && clamped[decision]
+                ? ""
+                : undefined
+            }
             data-sort-keys
             aria-keyshortcuts={
               shortcutsOn ? `Arrow${arrow} ${letter}` : undefined
@@ -724,6 +751,9 @@ const SortSession = ({
             }
           >
             <span
+              ref={(label: HTMLElement | null) => {
+                labelsRef.current[decision] = label;
+              }}
               className="sort-choiceLabel"
               id={
                 decision === "left"
@@ -840,7 +870,39 @@ const SortSession = ({
               H
             </kbd>
           </Button>
+          {(clamped.left || clamped.right) && !finishedSort && (
+            <Button
+              className="sort-step"
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setFullItemsOpen(true)}
+            >
+              <svg
+                className="sort-step-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M4 6h16M4 10h16M4 14h16M4 18h9"
+                />
+              </svg>
+              Show full items
+            </Button>
+          )}
         </div>
+        {fullItemsOpen && (
+          <SortFullItems
+            left={option1}
+            right={option2}
+            onClose={() => setFullItemsOpen(false)}
+          />
+        )}
         {hintOpen && shortcutsOn && !finishedSort && (
           <SortShortcutHint onDismiss={dismissHint} />
         )}

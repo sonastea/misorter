@@ -478,3 +478,66 @@ test("touch screens get no key hints or keyboard tips", async ({ browser }) => {
   await expect(tips(page)).toHaveCount(0);
   await context.close();
 });
+
+test("long items keep the cards short, and their full text is a button away", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Two valid 2,000-character items of 1,000 lines each.
+  const tall = "x\n".repeat(999);
+  const [left, right] = [`${tall}1`, `${tall}2`];
+  await startSorting(page, ["placeholder", "items"]);
+  // Newlines need an import; the add box keeps one line.
+  await page.getByRole("button", { name: "← Back", exact: true }).click();
+  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await page.getByRole("button", { name: "Import list", exact: true }).click();
+  await page.getByLabel("Paste list").fill(
+    JSON.stringify({
+      format: "misorter-list",
+      version: 1,
+      title: "Tall",
+      items: [{ value: left }, { value: right }],
+    })
+  );
+  await page.getByRole("button", { name: "Import 2 items" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.locator(".sort-gridHeader")).toBeFocused();
+  for (const selector of [".sort-leftField", ".sort-rightField"]) {
+    const card = await page.locator(selector).boundingBox();
+    expect(card!.height).toBeLessThan(250);
+  }
+  // Every choice stays on the first screen.
+  for (const name of ["Both", "No opinion"]) {
+    const box = await page
+      .getByRole("button", { name, exact: true })
+      .boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+  }
+  // The cards still carry their whole item as their name.
+  await expect(page.locator(".sort-leftField")).toHaveAccessibleName(/^x x x/);
+
+  const more = page.getByRole("button", { name: "Show full items" });
+  await more.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "This battle" });
+  await expect(
+    dialog.getByRole("region", { name: "Left item" }).locator("p")
+  ).toHaveJSProperty("textContent", left);
+  await expect(
+    dialog.getByRole("region", { name: "Right item" }).locator("p")
+  ).toHaveJSProperty("textContent", right);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(more).toBeFocused();
+
+  await page.locator(".sort-gridHeader").focus();
+  await page.keyboard.press("a");
+  await expect(page.locator(".sort-gridHeader")).toContainText("100% sorted");
+});
+
+test("short items show no full-text button", async ({ page }) => {
+  await startSorting(page);
+  await expect(
+    page.getByRole("button", { name: "Show full items" })
+  ).toHaveCount(0);
+});
