@@ -28,7 +28,13 @@ type Status =
  * or press), so the results never wait on it, and a failed load (offline)
  * stays inside this control, ready to retry.
  */
-const DownloadAsPngButton = ({ rows }: { rows: readonly ResultRow[] }) => {
+const DownloadAsPngButton = ({
+  rows,
+  title,
+}: {
+  rows: readonly ResultRow[];
+  title: string;
+}) => {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const busyRef = useRef(false);
 
@@ -53,11 +59,14 @@ const DownloadAsPngButton = ({ rows }: { rows: readonly ResultRow[] }) => {
       return;
     }
     try {
-      const pages = await module.downloadResultsPng(rows, (done, total) =>
-        setStatus({
-          kind: "busy",
-          progress: Math.floor((done * 100) / total),
-        })
+      const pages = await module.downloadResultsPng(
+        rows,
+        title,
+        (done, total) =>
+          setStatus({
+            kind: "busy",
+            progress: Math.floor((done * 100) / total),
+          })
       );
       setStatus({ kind: "idle" });
       if (pages > 1) {

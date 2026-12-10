@@ -869,6 +869,7 @@ const SortSession = ({
 
       {finishedSort && results && (
         <Results
+          title={title}
           rows={results}
           showResults={showResults}
           onToggleResults={() => setShowResults((prev) => !prev)}
@@ -879,10 +880,12 @@ const SortSession = ({
 };
 
 const Results = ({
+  title,
   rows,
   showResults,
   onToggleResults,
 }: {
+  title: string;
   rows: ResultRow[];
   showResults: boolean;
   onToggleResults: () => void;
@@ -933,7 +936,7 @@ const Results = ({
               onPage={setPage}
             />
           </div>
-          <DownloadAsPng rows={rows} />
+          <DownloadAsPng rows={rows} title={title} />
         </>
       )}
     </div>
