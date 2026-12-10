@@ -45,6 +45,8 @@ interface SetupProps {
   getItemDraft: () => string;
   onItemDraftChange: (value: string) => void;
   setEditTitle: (x: boolean) => void;
+  /** A draft already checked on import; Start reuses it while unchanged. */
+  validatedDraft?: { title: string; list: ListItem[] };
 }
 
 const AddItemInput = memo(function AddItemInput({
@@ -172,6 +174,7 @@ const Setup = ({
   getItemDraft,
   onItemDraftChange,
   setEditTitle,
+  validatedDraft,
 }: SetupProps) => {
   const [importOpen, setImportOpen] = useState(false);
   const [exportDraft, setExportDraft] = useState<ListDraft>();
@@ -216,6 +219,9 @@ const Setup = ({
     (module: Awaited<ReturnType<typeof loadSort>>, resume: boolean) => void
   >(() => {});
   const resumeRequestRef = useRef(false);
+  // The last title/list pair that passed, so Start and its post-download
+  // preflight don't validate an unchanged 1,000-item draft twice.
+  const lastValidRef = useRef<{ title: string; list: ListItem[] }>(undefined);
   const progressId = useId();
   // Read fresh on mount, so returning from a sort shows its latest save.
   // Hashing is skipped entirely while nothing is saved.
@@ -241,15 +247,17 @@ const Setup = ({
     }
 
     // fetched a list and it's the same list
-    if (!getListOnce || initialListSize !== list.length) {
-      const result = v.safeParse(CreateListSchema, currentDraft);
-      if (!result.success) {
-        setValidationError(
-          result.issues.map((issue) => issue.message).join(" ")
-        );
-        return false;
-      }
+    if (getListOnce && initialListSize === list.length) return true;
+    // Same draft identity as one already validated: nothing changed.
+    for (const valid of [lastValidRef.current, validatedDraft]) {
+      if (valid?.list === list && valid.title === title) return true;
     }
+    const result = v.safeParse(CreateListSchema, currentDraft);
+    if (!result.success) {
+      setValidationError(result.issues.map((issue) => issue.message).join(" "));
+      return false;
+    }
+    lastValidRef.current = { title, list };
     return true;
   };
   // Read the latest editor state after a delayed download, then repeat preflight.

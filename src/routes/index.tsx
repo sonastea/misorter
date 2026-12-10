@@ -97,6 +97,12 @@ function Home() {
   const [getListOnce, setGetListOnce] = useState<boolean>(false);
   const [initialListSize, setInitialListSize] = useState<number>(-1);
   const [currentListData, setCurrentListData] = useState<Partial<List>>({});
+  // An applied import was validated as a whole; Start can reuse that while
+  // the title and list keep the identities set here.
+  const [validatedDraft, setValidatedDraft] = useState<{
+    title: string;
+    list: ListItem[];
+  }>();
   const detachedLabelRef = useRef<string | undefined>(undefined);
 
   const focusTitleRef = useRef(false);
@@ -298,7 +304,9 @@ function Home() {
     if (!result.success) return;
     // Block the old response immediately, before the router commits its search update.
     detachedLabelRef.current = listLabel;
-    setList(importedItems(list, imported, mode));
+    const nextList = importedItems(list, imported, mode);
+    setList(nextList);
+    setValidatedDraft({ title: result.draft.title, list: nextList });
     setTitle(result.draft.title);
     setOldTitle(result.draft.title);
     onItemDraftChange("");
@@ -415,6 +423,7 @@ function Home() {
                 getItemDraft,
                 onItemDraftChange,
                 setEditTitle,
+                validatedDraft,
               }}
             />
           )}
