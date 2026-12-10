@@ -292,10 +292,14 @@ test("Start cancellation has no persistence and delayed Start revalidates curren
       .getByRole("button", { name: "Add item to the list", exact: true })
       .click();
   }
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await page.getByRole("button", { name: "Cancel sorting" }).click();
   expect(writes).toEqual([]);
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await page.getByLabel("Edit item 1", { exact: true }).fill(" ");
   gate.release();
   await expect(page.getByRole("alert")).toContainText("nonblank");
@@ -340,7 +344,9 @@ test("failed sorting and export chunks retry without losing the running session"
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Zulu"
   );
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await expect(page.getByRole("alert")).toContainText("Could not load sorting");
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Zulu"
@@ -387,7 +393,9 @@ test("a feature stylesheet that failed to load is fetched again before the featu
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Zulu"
   );
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await expect(page.getByRole("alert")).toContainText("Could not load sorting");
   await page.getByRole("button", { name: "Retry sorting" }).click();
   const container = page.locator(".sort-container");
@@ -408,7 +416,9 @@ async function startSort(page: Page, values: string[]) {
       .getByRole("button", { name: "Add item to the list", exact: true })
       .click();
   }
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
 }
 
 test("anonymous Start never requests the Twitch poll chunk", async ({
@@ -555,7 +565,9 @@ test("a departed setup ignores its load and returning starts a fresh session wit
   );
   await expect.poll(() => writes.length).toBe(1);
   await page.getByRole("button", { name: "Import list", exact: true }).click();
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await expect(
     page.getByRole("button", { name: "Export input list", exact: true })
   ).toBeVisible();

@@ -33,7 +33,9 @@ async function startSharedList(page: Page, list = source) {
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     list.items[0].value
   );
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await expect(header(page)).toBeFocused();
 }
 

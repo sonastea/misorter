@@ -361,7 +361,9 @@ test("Twitch sign-in warns before leaving an active ranking", async ({
   page,
 }) => {
   await page.goto("/?list=source");
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Sign in through twitch to create polls" })
     .click();

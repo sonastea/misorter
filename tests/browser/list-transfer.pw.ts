@@ -98,7 +98,9 @@ test("manual edits use creation preflight and title saves preserve whitespace", 
   await preview(page, "Draft", ["Zulu", "Alpha"]);
   await applyButton(page).click();
   await page.getByLabel("Edit item 1", { exact: true }).fill(" ");
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await expect(
     page.getByText("Enter a nonblank value.", { exact: true })
   ).toBeVisible();
@@ -114,7 +116,9 @@ test("manual edits use creation preflight and title saves preserve whitespace", 
   await page.getByRole("button", { name: "Save title" }).click();
   const exported = await exportList(page);
   expect(exported.document.title).toBe("  Exact 🎵  ");
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await expect(page).toHaveURL(/list=fresh/);
   expect(creates).toHaveLength(1);
   expect(creates[0]).toContain("  Exact 🎵  ");
@@ -489,7 +493,9 @@ test("loaded route cancels safely, rejects malformed input and detaches same-len
     (request) =>
       request.method() === "POST" && request.url().includes("listing.create")
   );
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   const payload = (await creation).postDataJSON() as Record<
     string,
     { json: unknown }
@@ -621,7 +627,9 @@ test("exports during and after sorting retain input order rather than ranking", 
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Zulu"
   );
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   expect((await exportList(page, true)).document.items).toEqual([
     { value: "Zulu" },
     { value: "Alpha" },
@@ -659,7 +667,9 @@ test("sort utilities stay reachable on mobile in both themes", async ({
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Zulu"
   );
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   const actions = page.getByRole("group", { name: "List actions" });
   const poll = actions.getByRole("button", { name: "Create a twitch poll" });
   const share = actions.getByRole("button", {
@@ -928,7 +938,9 @@ test("title edits stay local and fork on start, and dialog focus stays contained
   const creating = page.waitForRequest((request) =>
     request.url().includes("listing.create?")
   );
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   expect((await creating).postData()).toContain("Saving title");
   await expect(page.locator(".sort-gridHeader")).toContainText("Battle #1");
   await expect(

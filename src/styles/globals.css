@@ -1899,6 +1899,14 @@ svg.home-removeItem {
   height: 1.75em;
 }
 
+.home-startNote {
+  max-width: 28rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
 .home-count {
   margin: 0;
   color: var(--color-text-secondary);
@@ -2019,8 +2027,11 @@ html[data-theme="dark"] .home-removeItem:hover {
   color: hsl(0, 72%, 65%);
 }
 
+/* The same silhouettes as light: Start/Resume filled pink, Start over
+   outlined. */
 html[data-theme="dark"] .home-reset {
   background: var(--color-bg-primary);
+  border-color: var(--color-control-border);
 }
 
 html[data-theme="dark"] .home-reset:hover {
@@ -2028,11 +2039,14 @@ html[data-theme="dark"] .home-reset:hover {
 }
 
 html[data-theme="dark"] .home-start {
-  color: var(--color-text-once-dark);
+  color: var(--color-bg-primary);
+  background: var(--color-bg-once-dark-faded-hover);
+  border-color: var(--color-bg-once-dark-faded-hover);
 }
 
 html[data-theme="dark"] .home-start:hover {
-  background: var(--color-bg-secondary);
+  background: var(--color-bg-once-dark-hover);
+  border-color: var(--color-bg-once-dark-hover);
 }
 
 /* Keyboard shortcut hints; only shown where a hardware keyboard is likely. */

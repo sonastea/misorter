@@ -150,3 +150,39 @@ test("a shared list replaces its skeleton without moving the page", async ({
     )
   ).toBe(false);
 });
+
+test("Start ranking says what starting does, and is filled in both themes", async ({
+  page,
+}) => {
+  await api(page);
+  await page.addInitScript(() =>
+    localStorage.setItem("misorter:usage-tips-dismissed:v1", "true")
+  );
+  await page.goto("/");
+  await addItems(page, ["Alpha", "Bravo"]);
+  const start = page.getByRole("button", {
+    name: "Start ranking",
+    exact: true,
+  });
+  await expect(start).toHaveAccessibleDescription(
+    "Starting creates a shareable link to this list. Your choices stay on this device."
+  );
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(
+      (value) => document.documentElement.setAttribute("data-theme", value),
+      theme
+    );
+    await expect(start).toHaveCSS("background-color", /rgb\(255, (95|127)/);
+  }
+});
+
+test("first-visit tips name the actual choice buttons", async ({ page }) => {
+  await api(page);
+  await page.goto("/");
+  const tips = page.getByRole("complementary", { name: "Quick tips" });
+  await expect(tips).toContainText("then choose Start ranking.");
+  await expect(tips).toContainText(
+    "Use Both and No opinion sparingly for more precise rankings."
+  );
+  await expect(tips).not.toContainText("Tie");
+});

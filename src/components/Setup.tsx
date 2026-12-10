@@ -248,6 +248,7 @@ const Setup = ({
   const lastValidRef = useRef<{ title: string; list: ListItem[] }>(undefined);
   const progressId = useId();
   const clearedId = useId();
+  const startNoteId = useId();
   // Read fresh on mount, so returning from a sort shows its latest save.
   // Hashing is skipped entirely while nothing is saved.
   const savedProgress = useMemo(
@@ -257,6 +258,13 @@ const Setup = ({
         : null,
     [list]
   );
+  // Start makes a share link, except for an unchanged shared list, which
+  // already has one.
+  const createsLink =
+    !savedProgress &&
+    list.length >= 2 &&
+    !validationError &&
+    !(getListOnce && initialListSize === list.length);
   const openImport = () => {
     void importer.request(() => setImportOpen(true));
   };
@@ -480,6 +488,12 @@ const Setup = ({
             {validationError}
           </p>
         )}
+        {createsLink && (
+          <p className="home-hint home-startNote" id={startNoteId}>
+            Starting creates a shareable link to this list. Your choices stay on
+            this device.
+          </p>
+        )}
         {savedProgress && (
           <p className="home-progress" id={progressId}>
             {savedProgress.finished
@@ -502,10 +516,12 @@ const Setup = ({
             onClick={() => start(!!savedProgress)}
             aria-disabled={sorter.loading}
             aria-busy={sorter.loading}
-            aria-describedby={savedProgress ? progressId : undefined}
+            aria-describedby={
+              savedProgress ? progressId : createsLink ? startNoteId : undefined
+            }
           >
             {!savedProgress
-              ? "Start"
+              ? "Start ranking"
               : savedProgress.finished
                 ? "View results"
                 : "Resume"}

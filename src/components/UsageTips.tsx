@@ -40,7 +40,7 @@ const usageTips: UsageTip[] = [
   {
     id: "items",
     title: "Add and rank",
-    description: "Add at least two items, then choose Start.",
+    description: "Add at least two items, then choose Start ranking.",
   },
   {
     id: "choices",

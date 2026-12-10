@@ -69,7 +69,7 @@ test("the editor pages long lists and keeps focus, edits and actions in reach", 
   const status = pager.getByRole("status");
   await expect(editors).toHaveCount(50);
   await expect(status).toHaveText("1–50 of 120");
-  await expect(button(page, "Start")).toBeVisible();
+  await expect(button(page, "Start ranking")).toBeVisible();
   await expect(button(page, "Clear list")).toBeVisible();
 
   await pager.getByRole("button", { name: "Next items" }).click();
@@ -218,7 +218,7 @@ test("on a phone, paging and Start stay on screen and Next shows the new page's 
   await importList(page, values(320));
 
   const pager = page.getByRole("navigation", { name: "Pages of items" });
-  const start = button(page, "Start");
+  const start = button(page, "Start ranking");
   // Deep in the first page, the action bar is still in reach.
   await page.getByLabel("Edit item 30", { exact: true }).focus();
   await expect(start).toBeInViewport();
