@@ -590,3 +590,136 @@ frequencies changed in the same way; small-list timing differences are noise.
 - ESLint, changed-file Prettier, production build, analysis build, and worker
   dry-run are checked. Existing Vite native-config/circular-plugin notices and
   Wrangler's unspecified-environment warning do not fail their builds.
+
+## 11. Follow-up (2026-12-09): large lists, sort interaction and asset delivery
+
+A lab profiling audit (local Chromium, 4x CPU throttle) found costs that scale
+with list size, repeated work during sorting, and avoidable asset churn. They
+were addressed on three stacked branches from `cc9bc3d`, each fast-forwardable
+onto the previous one:
+
+| Branch                  | Findings | Summary                                                                                                                                                                  |
+| ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `perf/large-lists`      | a–c      | Editor pages 50 rows, results page 100 rows, PNG export drawn from the ranking in bounded pages (one PNG, or a ZIP of pages)                                             |
+| `perf/sort-interaction` | d–i      | Reused validation, no redundant replay, idempotent tips flag, compositor-only press feedback, per-list progress keys, incremental history, CSV worker, remembered notice |
+| `perf/asset-delivery`   | j–o      | Immutable fingerprinted assets, stable vendor chunks, lazy toaster, shared-list preload, feature stylesheets, test fixes                                                 |
+
+### Environment and method
+
+macOS, Bun **1.3.14**, Node **24.20.0**, Vite **8.4.1** (Rolldown **1.3.4**),
+React/React DOM **19.3.1**, router **1.170.46**, React Query **5.108.4**,
+Headless UI **2.2.10**, Sonner **2.0.8**, html-to-image **1.11.13**, csv-parse
+**7.0.3**, TypeScript **6.0.3**, Tailwind **4.3.5**, Playwright **1.65.2**
+(bundled Chromium). `bun.lock` SHA-256
+`a3a6736d821550e2ff4ecfc49b70bfd1d7fb2a46a83088cef834063fc155d460`; no
+dependencies were added.
+
+Bundle figures use `bun run build:analysis` and `bun scripts/measure-bundle.ts`
+as in section 10 (decimal kB, gzip level 9 per file). Runtime figures are
+observations from scratch Playwright scripts against `vite preview` of each
+build, with CDP CPU throttling at 4x and tRPC fulfilled at the network
+boundary. They are not CI thresholds. Two to three runs per side; ranges are
+shown where runs differed.
+
+### Emitted assets
+
+| Required asset group           | Before JS gzip kB | After JS gzip kB | Before CSS min/gzip kB | After CSS min/gzip kB |
+| ------------------------------ | ----------------: | ---------------: | ---------------------: | --------------------: |
+| Homepage                       |           170.531 |          163.256 |        83.956 / 15.094 |       54.662 / 10.628 |
+| Direct login                   |           149.046 |          123.425 |        83.956 / 15.094 |       54.662 / 10.628 |
+| Direct dashboard               |           168.647 |          160.335 |       126.295 / 22.177 |       97.001 / 17.711 |
+| Import, additional to homepage |             7.478 |            7.928 |                  0 / 0 |        12.011 / 2.706 |
+| Export, additional to homepage |             2.712 |            2.726 |                  0 / 0 |                 0 / 0 |
+| Sort, additional to homepage   |             7.447 |            7.919 |                  0 / 0 |        19.346 / 3.998 |
+| All emitted app assets         |           236.415 |          261.114 |       126.295 / 22.177 |      128.358 / 24.415 |
+
+Homepage JS after each branch: 170.955 (`perf/large-lists`), 171.545
+(`perf/sort-interaction`) and 163.256 kB gzip. The final saving comes from
+loading Sonner on the first toast (its chunk is 9.4 kB gzip). Total JS grows
+mainly by the CSV worker (17.4 kB worker plus its own csv-parse chunk;
+valibot and the parser are duplicated in the worker graph). Total CSS grows
+by about 2.2 kB gzip because the three stylesheets compress separately and
+selector lists shared by the editor and a feature are split by owner.
+
+### Long-term caching
+
+`public/_headers` keeps the preview `noindex` rule. At build time,
+`scripts/immutable-headers-plugin.ts` appends
+`Cache-Control: public, max-age=31536000, immutable` for each file emitted into
+`dist/assets/` by name (28 rules, guarded below Cloudflare's 100-rule limit).
+A `/assets/*` wildcard was rejected after checking `wrangler dev`: a browser
+navigation to a missing `/assets/…` URL is answered with `index.html` by
+single-page-application handling, and the wildcard made that HTML immutable.
+Verified locally: emitted JS/CSS (including the parse worker) are immutable;
+a script fetch of a missing chunk gets the Worker's plain 404 with no
+`_headers` rules; HTML, `manifest.json` and fonts keep
+`public, max-age=0, must-revalidate`.
+
+Rolldown code-splitting groups now separate React, TanStack Router, the
+TanStack Query/tRPC stack, the feature loaders with their URL module, and the
+retry helper. JavaScript rehashed by a throwaway one-line copy edit (reverted),
+compared by file name before and after the edit:
+
+| Throwaway edit                     | Before, gzip kB changed | After, gzip kB changed |
+| ---------------------------------- | ----------------------: | ---------------------: |
+| Hint text in `Setup.tsx`           |                   111.6 |                   22.5 |
+| History button title in `Sort.tsx` |                   216.0 |                   31.0 |
+
+The import graph has no chunk cycles; vendor chunks import only the Rolldown
+runtime and React. Static dependencies of every deferred feature stay in the
+startup graph, so the cache-busted entry retry still suffices. Feature
+stylesheets bypass that retry, so `src/utils/retry-import.ts` records failed
+stylesheet links and requests them again at a fresh URL first.
+
+### Runtime observations (4x CPU throttle)
+
+| Interaction                                            | Before                                               | After                                                          |
+| ------------------------------------------------------ | ---------------------------------------------------- | -------------------------------------------------------------- |
+| Apply a 1,000-item import, to next paint               | 457–622 ms, longest task 316–410 ms                  | 124–146 ms, longest task ≤ 56 ms                               |
+| View results of a finished 1,000-item sort             | 382–404 ms                                           | 198–200 ms                                                     |
+| Re-expand those results                                | 130–147 ms                                           | 72–89 ms                                                       |
+| PNG export of 1,000 results                            | 12.9–13.2 s, one 7.7–7.9 s task, one 330x16384 image | 15.7–15.9 s, longest task 1.3 s, ZIP of ten 1344 px wide pages |
+| Storage written per battle, ten 1,000-item sorts saved | 28,039 bytes                                         | 2,596 bytes                                                    |
+| A choice with history open, 2,500 battles (median)     | 32 ms                                                | 22 ms                                                          |
+| Undo at 2,500 battles (median)                         | 31–33 ms                                             | 26 ms                                                          |
+| Preview a 1 MiB CSV: main-thread tasks                 | 147–149 ms and 72–77 ms                              | one 60–80 ms task (preview render)                             |
+| Preview a 1 MiB CSV: to first row                      | 313–315 ms                                           | 194–240 ms                                                     |
+
+The PNG export trades total time for responsiveness and legibility: each page
+is cloned and encoded separately (fonts are embedded once), and the browser
+stays responsive between pages. A late site notice at 390 px measured
+**0.093 CLS** before; with the device's remembered notice it is **0**. A
+device's first sight of a new notice can still shift the page once.
+
+For `/?list=<label>`, the inline head script starts the exact `listing.get`
+GET as a fetch preload. It begins at ~130 ms instead of ~560 ms after
+navigation, and the app's fetch consumes it: one request, no unused-preload
+warning. With 100 ms emulated RTT the editor showed at 572–596 ms over HTTP/2,
+against 611–755 ms at `cc9bc3d`. Over `vite preview`'s plain HTTP/1.1 it
+showed ~90 ms later than before, because the extra startup chunks queue
+behind six connections; production is served over HTTP/2 and HTTP/3.
+
+### Checks
+
+- `bun test`: 142 tests. `bunx tsc --noEmit` for the app, `tests/list-transfer`,
+  `tests/browser` and `tests/utils` pass. `tests/api` reports eight errors
+  (`bun:sqlite`, `import.meta.dir`) in files this work did not touch.
+- `bun run lint`, Prettier on changed files, `bun run build`,
+  `bun run build:analysis`, `bun run build:profile` and
+  `wrangler deploy --dry-run` pass.
+- Development browser suite: 99 passed, 1 skipped. Production preview with
+  every browser test: 118 passed, 1 skipped. In both runs the one failure is
+  `admin-dashboard.pw.ts` › signing out, which expects port 3000; these runs
+  used other ports.
+- New browser coverage: `large-lists`, `csv-worker`, `notice-banner`,
+  `lazy-toasts`, `shared-list-preload.production`, a failed feature stylesheet
+  in `efficiency.production`, press feedback and tips storage in
+  `sort-keyboard`, legacy progress migration in `sort-resume`, resumed and
+  bounded history in `sort-history`. Unit coverage: the ZIP writer, per-list
+  progress storage and migration, and the `_headers` plugin.
+- `tests/profiling/transfer.pw.ts` follows the redesigned import dialog again
+  (`bun run build:profile && bun run test:profile`).
+- Computed styles on the sort screen, history, keyboard tips, results and
+  import dialog matched before and after the stylesheet split (1,592
+  elements, light and dark, 1280 and 390 px), apart from mid-animation
+  samples of the tips callout.
