@@ -392,6 +392,7 @@ const SortSession = ({
   };
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = useId();
+  const tieNoteId = useId();
   // The pair shown and the choice made at every step of the log (applied
   // and redo), recorded as choices are made. Entries keep their identity
   // across undo and redo, so history rows don't re-render. A resumed log
@@ -729,6 +730,14 @@ const SortSession = ({
             calloutRef={tipsCalloutRef}
           />
         </div>
+        {!finishedSort && (
+          <p className="sort-prompt">
+            <span className="sort-promptQuestion">Which do you prefer?</span>{" "}
+            <span className="sort-promptNote" id={tieNoteId}>
+              Both and No opinion each count as a tie.
+            </span>
+          </p>
+        )}
         {choiceButtons.map(({ decision, className, arrow, letter }) => (
           <Button
             key={decision}
@@ -744,6 +753,9 @@ const SortSession = ({
                 : undefined
             }
             data-sort-keys
+            aria-describedby={
+              decision === "both" || decision === "none" ? tieNoteId : undefined
+            }
             aria-keyshortcuts={
               shortcutsOn ? `Arrow${arrow} ${letter}` : undefined
             }

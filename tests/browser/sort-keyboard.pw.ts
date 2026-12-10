@@ -544,3 +544,15 @@ test("short items show no full-text button", async ({ page }) => {
     page.getByRole("button", { name: "Show full items" })
   ).toHaveCount(0);
 });
+
+test("each battle asks its question and says what the tie buttons do", async ({
+  page,
+}) => {
+  await startSorting(page);
+  await expect(page.getByText("Which do you prefer?")).toBeVisible();
+  for (const name of ["Both", "No opinion"]) {
+    await expect(
+      page.getByRole("button", { name, exact: true })
+    ).toHaveAccessibleDescription("Both and No opinion each count as a tie.");
+  }
+});
