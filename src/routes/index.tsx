@@ -67,7 +67,8 @@ const loadFeaturedList = (label: string) =>
 export const Route = createFileRoute("/")({
   component: Home,
   validateSearch: (search: Record<string, unknown>): IndexSearch => ({
-    list: search.list as string | undefined,
+    // A string as written (the router's parseSearch keeps it raw).
+    list: typeof search.list === "string" ? search.list : undefined,
     code: search.code as string | undefined,
     state: search.state as string | undefined,
   }),

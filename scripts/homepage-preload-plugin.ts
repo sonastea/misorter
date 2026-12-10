@@ -1,4 +1,5 @@
 import type { Plugin } from "vite";
+import { listParam } from "../src/utils/list-param";
 
 /**
  * Discover hashed route chunks at build time without eagerly importing the
@@ -68,18 +69,12 @@ export function homepagePreload(): Plugin {
  * `listing.get({ label })` (superjson input, see src/utils/trpc.ts), as a
  * fetch preload: same URL, CORS mode and same-origin credentials as the
  * app's fetch, so Chromium hands the response to it and React Query still
- * owns the data. Only labels the router passes through unchanged qualify:
- * TanStack Router turns numbers, booleans and JSON-looking values into
- * other types (router-core searchParams/qss), which wouldn't match.
+ * owns the data. The label is read by the app's own `listParam` (its source
+ * is inlined), so the preload asks for exactly what the page will.
  */
 function sharedListPreload(api: string) {
-  return `const lists = new URLSearchParams(location.search).getAll("list");
-  const label = lists.length === 1 ? lists[0] : "";
-  let exact = label !== "" && label !== "true" && label !== "false" && !(+label * 0 === 0 && +label + "" === label);
-  if (exact && /^(?:\\s|["[{\\d-]|fa|nu|tr)/.test(label)) {
-    try { JSON.parse(label); exact = false; } catch {}
-  }
-  if (exact) {
+  return `const label = (${listParam.toString()})(new URLSearchParams(location.search).getAll("list"));
+  if (label !== undefined) {
     const link = document.createElement("link");
     link.rel = "preload";
     link.as = "fetch";

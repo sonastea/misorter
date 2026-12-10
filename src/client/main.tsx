@@ -7,6 +7,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { queryClient } from "@utils/trpc";
 import { routeTree } from "@/routeTree.gen";
+import { parseSearch, stringifySearch } from "@/utils/search-params";
 import "@/styles/globals.css";
 
 export function createRouter() {
@@ -15,6 +16,9 @@ export function createRouter() {
     context: {
       queryClient,
     },
+    // Keeps `?list=` labels as written (see src/utils/list-param.ts).
+    parseSearch,
+    stringifySearch,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
   });
