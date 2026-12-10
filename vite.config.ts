@@ -22,6 +22,13 @@ export default defineConfig({
               priority: 40,
             },
             {
+              // Shared by the loaders and the toast wrapper; stable code that
+              // shouldn't travel with the loaders' changing URLs.
+              name: "retry-import",
+              test: /(?:\/utils\/retry-import\.ts|^\0vite\/preload-helper\.js)$/,
+              priority: 36,
+            },
+            {
               // The feature loaders name every feature chunk by its hashed URL
               // (dynamic imports and the retry URLs), so they change with any
               // feature. Kept apart in a tiny chunk, that churn doesn't

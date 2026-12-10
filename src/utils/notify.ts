@@ -5,7 +5,11 @@
  * fallback shows and announces the message instead, and the next message
  * tries loading again.
  */
-import { loadToaster } from "@/utils/feature-loaders";
+import toasterUrl from "virtual:feature-urls/Toaster";
+import { retryable } from "@/utils/retry-import";
+
+// Its own URL module: the shared one changes with every feature chunk.
+const loadToaster = retryable(() => import("@/components/Toaster"), toasterUrl);
 
 export type NotifyKind = "success" | "error" | "warning";
 type Message = { kind: NotifyKind; text: string };

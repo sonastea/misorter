@@ -1,7 +1,12 @@
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
 
-/** Emit the same chunks as the explicit imports, exposing their URLs for native-import retry. */
+/**
+ * Emit the same chunks as the explicit imports, exposing their URLs for
+ * native-import retry: `virtual:feature-urls` for the feature loaders, and
+ * `virtual:feature-urls/<Name>` for a loader that needs only its own URL
+ * (so its importers don't change whenever another feature does).
+ */
 export function featureUrls(): Plugin {
   let build = false;
   let root = "";
@@ -12,25 +17,30 @@ export function featureUrls(): Plugin {
       root = config.root;
     },
     resolveId(id) {
-      if (id === "virtual:feature-urls") return "\0virtual:feature-urls";
+      if (
+        id === "virtual:feature-urls" ||
+        id.startsWith("virtual:feature-urls/")
+      )
+        return `\0${id}`;
     },
     load(id) {
-      if (id !== "\0virtual:feature-urls") return;
-      return [
-        "ListImportDialog",
-        "ListExportDialog",
-        "Sort",
-        "CreatePollButton",
-        "Toaster",
-      ]
-        .map((name) => {
-          const source = `/src/components/${name}.tsx`;
-          const value = build
-            ? `import.meta.ROLLUP_FILE_URL_${this.emitFile({ type: "chunk", id: resolve(root, source.slice(1)) })}`
-            : JSON.stringify(source);
-          return `export const ${name} = ${value};`;
-        })
-        .join("\n");
+      const url = (name: string) => {
+        const source = `/src/components/${name}.tsx`;
+        return build
+          ? `import.meta.ROLLUP_FILE_URL_${this.emitFile({ type: "chunk", id: resolve(root, source.slice(1)) })}`
+          : JSON.stringify(source);
+      };
+      if (id === "\0virtual:feature-urls")
+        return [
+          "ListImportDialog",
+          "ListExportDialog",
+          "Sort",
+          "CreatePollButton",
+        ]
+          .map((name) => `export const ${name} = ${url(name)};`)
+          .join("\n");
+      const single = /^\0virtual:feature-urls\/(\w+)$/.exec(id)?.[1];
+      if (single === "Toaster") return `export default ${url(single)};`;
     },
   };
 }
