@@ -309,26 +309,57 @@ const deleteListings = async (
   return deleted;
 };
 
-// One query for the lists and their items (a JSON subquery per list, walking
-// Item_listingLabel_idx in id order), so a list either comes back whole or
-// not at all: an empty list is never confused with a missing one.
-const listColumns = {
-  columns: { label: true, title: true },
-  with: {
-    items: {
-      columns: { value: true },
-      orderBy: { id: "asc" },
-    },
-  },
-} as const;
+// Lists are read with their items in one query (a JSON subquery per list,
+// walking Item_listingLabel_idx in id order), so a list either comes back
+// whole or not at all: an empty list is never confused with a missing one.
 
-const findList = (db: DbClient, label: string): Promise<List | undefined> =>
-  db.query.listings.findFirst({ where: { label }, ...listColumns });
+type FoundList = {
+  list: List | undefined;
+  /**
+   * D1's `meta.served_by_primary`: true when the primary answered, even
+   * through a replica session. Anything else (false, or absent on an older
+   * runtime) means it may have been a lagging replica.
+   */
+  servedByPrimary: boolean;
+};
+
+/**
+ * Raw SQL through `db.run`, which returns D1's result metadata; Drizzle's
+ * relational queries (used by findLists) return rows only.
+ */
+const findList = async (db: DbClient, label: string): Promise<FoundList> => {
+  const { results, meta } = await db.run(sql`
+    SELECT ${listings.label} AS label, ${listings.title} AS title,
+      (SELECT json_group_array(value) FROM (
+        SELECT ${items.value} AS value FROM ${items}
+        WHERE ${items.listingLabel} = ${listings.label}
+        ORDER BY ${items.id}
+      )) AS items
+    FROM ${listings}
+    WHERE ${listings.label} = ${label}
+  `);
+  const row = results[0] as
+    { label: string; title: string; items: string } | undefined;
+  return {
+    list: row && {
+      label: row.label,
+      title: row.title,
+      items: (JSON.parse(row.items) as string[]).map((value) => ({ value })),
+    },
+    servedByPrimary: meta.served_by_primary === true,
+  };
+};
 
 const findLists = (db: DbClient, labels: string[]): Promise<List[]> =>
   db.query.listings.findMany({
     where: { label: { in: labels } },
-    ...listColumns,
+    columns: { label: true, title: true },
+    with: {
+      items: {
+        columns: { value: true },
+        orderBy: { id: "asc" },
+      },
+    },
   });
 
 /**
@@ -343,7 +374,7 @@ const cacheList = (key: string, list: List) =>
     });
 
 const refillListCache = async (key: string, label: string) => {
-  const list = await findList(getDb(), label);
+  const { list } = await findList(getDb(), label);
   if (list) await cacheList(key, list);
 };
 
@@ -415,18 +446,20 @@ export const listingRouter = router({
         // the background, so the response doesn't wait on it). A replica may
         // also briefly lag the primary. Misses are rare (bad links or a list
         // created moments ago), so confirm one on the primary before
-        // reporting the list as missing.
-        const fromReplica = await findList(getReadDb(), input.label);
-        const fromPrimary = fromReplica
-          ? undefined
-          : await findList(getDb(), input.label);
-        list = fromReplica ?? fromPrimary ?? null;
+        // reporting the list as missing, unless the primary already
+        // answered (always, without read replication).
+        let found = await findList(getReadDb(), input.label);
+        if (!found.list && !found.servedByPrimary) {
+          found = await findList(getDb(), input.label);
+          found.servedByPrimary = true;
+        }
+        list = found.list ?? null;
 
         // Either write overwrites an invalid entry. Deleting it separately
         // could land after, and wipe, this or another request's replacement.
-        if (fromPrimary) {
-          ctx.waitUntil(cacheList(key, fromPrimary));
-        } else if (fromReplica) {
+        if (found.list && found.servedByPrimary) {
+          ctx.waitUntil(cacheList(key, found.list));
+        } else if (found.list) {
           ctx.waitUntil(
             refillListCache(key, input.label).catch((e) => {
               console.error("Cache refill error:", e);

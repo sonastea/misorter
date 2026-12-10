@@ -12,6 +12,8 @@ let insertFailure: Error | undefined;
 let storedList: List | undefined;
 // What a read replica returns; by default it has caught up with the primary.
 let replicaList: () => List | undefined;
+// D1's meta.served_by_primary for a read through the replica session.
+let replicaServedByPrimary: boolean | undefined;
 let storedLists: List[];
 let cacheWrite: Promise<void>;
 const background: Promise<unknown>[] = [];
@@ -27,12 +29,26 @@ const insertItems = mock(
     return { meta: { changes: itemChanges ?? rows.length } };
   }
 );
-const findFirst = mock(async () => storedList);
+// A single-list read is raw SQL through db.run, which resolves to D1's
+// result: rows (items as a JSON array) plus metadata.
+const d1Result = (list: List | undefined, servedByPrimary?: boolean) => ({
+  results: list
+    ? [
+        {
+          label: list.label,
+          title: list.title,
+          items: JSON.stringify(list.items.map(({ value }) => value)),
+        },
+      ]
+    : [],
+  meta: { served_by_primary: servedByPrimary },
+});
+const primaryRun = mock(async () => d1Result(storedList, true));
 const findMany = mock(async () => storedLists);
-const replicaFindFirst = mock(async () => replicaList());
-const getReadDb = mock(() => ({
-  query: { listings: { findFirst: replicaFindFirst } },
-}));
+const replicaRun = mock(async () =>
+  d1Result(replicaList(), replicaServedByPrimary)
+);
+const getReadDb = mock(() => ({ run: replicaRun }));
 const getDb = mock(() => ({
   // Statements are built eagerly by the mocks, so a batch just awaits them.
   batch: async (queries: Promise<unknown>[]) => Promise.all(queries),
@@ -41,7 +57,8 @@ const getDb = mock(() => ({
     if (table === items) return { values: insertItems };
     throw new Error("Unexpected insertion table");
   },
-  query: { listings: { findFirst, findMany } },
+  run: primaryRun,
+  query: { listings: { findMany } },
 }));
 const cacheGet = mock(async (_label: string): Promise<unknown> => null);
 const cacheSet = mock(
@@ -74,9 +91,9 @@ beforeEach(() => {
   for (const boundary of [
     insertListing,
     insertItems,
-    findFirst,
+    primaryRun,
     findMany,
-    replicaFindFirst,
+    replicaRun,
     getReadDb,
     getDb,
     cacheGet,
@@ -90,6 +107,7 @@ beforeEach(() => {
   storedList = undefined;
   storedLists = [];
   replicaList = () => storedList;
+  replicaServedByPrimary = false;
   cacheWrite = Promise.resolve();
   background.length = 0;
 });
@@ -433,4 +451,31 @@ test("large lists are written in chunks and returned whole, in input order", asy
   expect(
     insertItems.mock.calls.flatMap(([rows]) => rows.map(({ value }) => value))
   ).toEqual(draft.items.map(({ value }) => value));
+});
+
+test("a miss the primary answered through the replica session is not re-checked", async () => {
+  const label = "absent0000000000";
+  replicaServedByPrimary = true;
+  await expect(caller.get({ label })).resolves.toBeNull();
+  expect(replicaRun).toHaveBeenCalledTimes(1);
+  expect(getDb).not.toHaveBeenCalled();
+
+  // Only an explicit true skips the confirmation.
+  replicaServedByPrimary = undefined;
+  await expect(caller.get({ label })).resolves.toBeNull();
+  expect(primaryRun).toHaveBeenCalledTimes(1);
+});
+
+test("a list the primary served through the replica session is cached as read", async () => {
+  const label = "direct0000000000";
+  storedList = { label, title: "Direct", items: [{ value: "1" }] };
+  replicaServedByPrimary = true;
+  await expect(caller.get({ label })).resolves.toEqual(storedList);
+  await Promise.all(background);
+  expect(getDb).not.toHaveBeenCalled();
+  expect(cacheSet).toHaveBeenCalledWith(
+    listCacheKey(label),
+    storedList,
+    expect.any(Number)
+  );
 });
