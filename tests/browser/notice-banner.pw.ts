@@ -1,0 +1,147 @@
+import { expect, test, type Page } from "@playwright/test";
+
+type Notice = {
+  id: number;
+  message: string;
+  type: "info" | "warning" | "error" | "success";
+  expiresAt: string | null;
+};
+
+const maintenance: Notice = {
+  id: 1,
+  message:
+    "Scheduled maintenance tonight from 10pm to 11pm UTC; sharing links may be briefly unavailable.",
+  type: "warning",
+  expiresAt: null,
+};
+
+/** Serves `state.notice`, holding notice requests until `state.release`. */
+async function api(page: Page, state: { notice: Notice | null; hold?: true }) {
+  const held: (() => void)[] = [];
+  await page.route("**/trpc/**", async (route) => {
+    const url = new URL(route.request().url());
+    const names = url.pathname.split("/trpc/")[1].split(",");
+    if (names.includes("notice.getActive") && state.hold) {
+      await new Promise<void>((resolve) => held.push(resolve));
+    }
+    const results = names.map((name) => ({
+      result: {
+        data: {
+          json:
+            name === "notice.getActive"
+              ? state.notice
+              : name === "listing.getFeatured"
+                ? []
+                : null,
+          ...(name === "notice.getActive" &&
+            state.notice?.expiresAt && {
+              meta: { values: { expiresAt: ["Date"] } },
+            }),
+        },
+      },
+    }));
+    await route.fulfill({
+      json: url.searchParams.has("batch") ? results : results[0],
+    });
+  });
+  return () => held.splice(0).forEach((release) => release());
+}
+
+const banner = (page: Page) => page.locator(".notice-banner");
+const stored = (page: Page) =>
+  page.evaluate(() => localStorage.getItem("misorter:notice:v1"));
+
+async function trackShifts(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { shifts: number };
+    w.shifts = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as unknown as {
+        value: number;
+        hadRecentInput: boolean;
+      }[]) {
+        if (!entry.hadRecentInput) w.shifts += entry.value;
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+}
+const shifts = (page: Page) =>
+  page.evaluate(() => (window as unknown as { shifts: number }).shifts);
+
+test("a remembered notice is on screen from the first paint, without a shift", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state: { notice: Notice | null; hold?: true } = {
+    notice: maintenance,
+  };
+  const release = await api(page, state);
+  await trackShifts(page);
+  await page.goto("/");
+  await expect(banner(page)).toContainText("Scheduled maintenance");
+  await expect.poll(() => stored(page)).not.toBeNull();
+
+  // The next visit: the request is slow, but the banner is already there.
+  state.hold = true;
+  await page.reload();
+  await expect(banner(page)).toContainText("Scheduled maintenance");
+  await expect(page.getByRole("button", { name: "Start" })).toBeVisible();
+  release();
+  await expect(banner(page)).toContainText("Scheduled maintenance");
+  await page.waitForTimeout(300);
+  expect(await shifts(page)).toBe(0);
+});
+
+test("a remembered notice goes once the server has none, or has expired", async ({
+  page,
+}) => {
+  const state: { notice: Notice | null } = { notice: maintenance };
+  await api(page, state);
+  await page.goto("/");
+  await expect(banner(page)).toBeVisible();
+  await expect.poll(() => stored(page)).not.toBeNull();
+
+  state.notice = null;
+  await page.reload();
+  await expect(banner(page)).toHaveCount(0);
+  await expect.poll(() => stored(page)).toBeNull();
+
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "misorter:notice:v1",
+      JSON.stringify({ message: "Old", type: "info", expiresAt: 1 })
+    )
+  );
+  state.notice = null;
+  await page.route("**/trpc/notice.getActive**", (route) => route.abort());
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Start" })).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+});
+
+test("a failed request keeps the remembered notice", async ({ page }) => {
+  await api(page, { notice: maintenance });
+  await page.goto("/");
+  await expect.poll(() => stored(page)).not.toBeNull();
+  await page.route("**/trpc/notice.getActive**", (route) => route.abort());
+  await page.reload();
+  await expect(banner(page)).toContainText("Scheduled maintenance");
+});
+
+test("long notices wrap on narrow screens and stay dismissible", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await api(page, {
+    notice: { ...maintenance, message: "Maintenance ".repeat(40).trim() },
+  });
+  await page.goto("/");
+  await expect(banner(page)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
+  ).toBe(true);
+  await page.getByRole("button", { name: "Dismiss notice" }).click();
+  await expect(banner(page)).toHaveCount(0);
+});
