@@ -100,3 +100,15 @@ test("signing out locally goes to the home page", async ({ page }) => {
   // Cloudflare Access's logout only exists in production.
   expect(visited).not.toContain("/cdn-cgi/access/logout");
 });
+
+test("the dark sign-in button keeps its own text colour, not the link blue", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+  await api(page, false);
+  await page.goto("/admin/dashboard");
+  const signIn = page.getByRole("link", { name: "Sign in" });
+  await expect(signIn).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(signIn).toHaveCSS("color", "rgb(255, 255, 255)");
+});

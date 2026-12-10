@@ -247,6 +247,12 @@ html[data-theme="dark"] .adminDashboard-signOut {
   --admin-cta-text: #fff;
 }
 
+/* The sign-in CTA is a link: outrank the global dark link colour, which
+   left blue text on magenta (1.56:1). */
+html[data-theme="dark"] a.adminAuth-submit {
+  color: var(--admin-cta-text);
+}
+
 .adminDashboard-signOut {
   margin-top: 0;
   width: auto;
