@@ -295,12 +295,19 @@ function Home() {
     [applyServerList]
   );
 
-  const applyImportedList = (imported: ListDraft, mode: ImportMode) => {
-    const result = combineDrafts(
-      { title, items: list.map(({ value }) => ({ value })) },
-      imported,
-      mode
-    );
+  const applyImportedList = (
+    imported: ListDraft,
+    mode: ImportMode,
+    combined?: ListDraft
+  ) => {
+    // The dialog validated the combined draft; don't validate 1,000 items again.
+    const result = combined
+      ? { success: true as const, draft: combined }
+      : combineDrafts(
+          { title, items: list.map(({ value }) => ({ value })) },
+          imported,
+          mode
+        );
     if (!result.success) return;
     // Block the old response immediately, before the router commits its search update.
     detachedLabelRef.current = listLabel;

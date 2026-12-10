@@ -119,11 +119,15 @@ export default function ListImportDialog({
   onClose,
 }: {
   current: ListDraft;
-  /** `progress` is passed only when it still fits the applied items. */
+  /**
+   * `progress` is passed only when it still fits the applied items.
+   * `combined` is the whole resulting draft, already validated.
+   */
   onApply: (
     draft: ListDraft,
     mode: ImportMode,
-    progress: SortProgress | undefined
+    progress: SortProgress | undefined,
+    combined: ListDraft
   ) => void;
   onClose: () => void;
 }) {
@@ -924,14 +928,15 @@ export default function ListImportDialog({
               className="transfer-button transfer-primary"
               disabled={!canApply}
               onClick={() => {
-                if (!canApply || !preview) return;
+                if (!canApply || !preview || !combined?.draft) return;
                 invalidate();
                 onApply(
                   preview,
                   mode,
                   progressFits && !keepLocal
                     ? fileProgress?.progress
-                    : undefined
+                    : undefined,
+                  combined.draft
                 );
               }}
             >

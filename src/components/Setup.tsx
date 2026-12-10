@@ -35,7 +35,8 @@ interface SetupProps {
     draft: ListDraft,
     resume: boolean
   ) => void;
-  onImport: (draft: ListDraft, mode: ImportMode) => void;
+  /** `combined`: the resulting draft, already validated by the dialog. */
+  onImport: (draft: ListDraft, mode: ImportMode, combined: ListDraft) => void;
   title: string;
   list: ListItem[];
   initialListSize: number;
@@ -433,7 +434,7 @@ const Setup = ({
         <ListImportDialog
           current={currentDraft}
           onClose={() => setImportOpen(false)}
-          onApply={(draft, mode, progress) => {
+          onApply={(draft, mode, progress, combined) => {
             // Saved before the list changes, so Resume appears with it.
             if (
               progress &&
@@ -445,7 +446,7 @@ const Setup = ({
               toast.error(
                 "The list was imported, but its sort progress couldn't be saved on this device."
               );
-            onImport(draft, mode);
+            onImport(draft, mode, combined);
             setInputVersion((version) => version + 1);
             setImportOpen(false);
             requestAnimationFrame(() => setupRef.current?.focus());
