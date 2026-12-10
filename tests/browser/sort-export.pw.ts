@@ -33,7 +33,9 @@ async function startSorting(page: Page) {
     await add.fill(item);
     await add.press("Enter");
   }
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await expect(page.locator(".sort-gridHeader")).toBeFocused();
 }
 

@@ -45,9 +45,13 @@ test("the dashboard loads its login check and data in one request", async ({
   await expect(page.getByText("No listings yet")).toBeVisible();
   await expect(page.getByText("> no activity yet")).toBeVisible();
 
-  expect(requests).toEqual([
-    ["listing.getAllPaginated", "activity.getRecent", "auth.getCurrentUser"],
+  expect(requests[0]).toEqual([
+    "listing.getAllPaginated",
+    "activity.getRecent",
+    "auth.getCurrentUser",
   ]);
+  // The trending refresh status loads on its own once the panel mounts.
+  expect(requests.slice(1)).toEqual([["listing.featuredStatus"]]);
 });
 
 test("without a session the dashboard offers sign-in and never loops", async ({
@@ -96,7 +100,7 @@ test("signing out locally goes to the home page", async ({ page }) => {
   await api(page, true);
   await page.goto("/admin/dashboard");
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(/127\.0\.0\.1:3000\/$/);
+  await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:\d+\/$/);
   // Cloudflare Access's logout only exists in production.
   expect(visited).not.toContain("/cdn-cgi/access/logout");
 });

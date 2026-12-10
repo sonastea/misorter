@@ -415,7 +415,9 @@ test("single-key shortcuts can be turned off, and stay off", async ({
   ).toBe("off");
   await page.getByRole("button", { name: "← Back", exact: true }).click();
   await page.getByRole("button", { name: "Back to list", exact: true }).click();
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await expect(header).toBeFocused();
   await page.keyboard.press("a");
   await expect(header).toContainText("Battle #1");
@@ -509,7 +511,9 @@ test("long items keep the cards short, and their full text is a button away", as
     })
   );
   await page.getByRole("button", { name: "Import 2 items" }).click();
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Start ranking", exact: true })
+    .click();
   await expect(page.locator(".sort-gridHeader")).toBeFocused();
   for (const selector of [".sort-leftField", ".sort-rightField"]) {
     const card = await page.locator(selector).boundingBox();

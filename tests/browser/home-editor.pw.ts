@@ -182,7 +182,7 @@ test("first-visit tips name the actual choice buttons", async ({ page }) => {
   const tips = page.getByRole("complementary", { name: "Quick tips" });
   await expect(tips).toContainText("then choose Start ranking.");
   await expect(tips).toContainText(
-    "Use Both and No opinion sparingly for more precise rankings."
+    "Use Both and No opinion (both ties) sparingly for more precise rankings."
   );
   await expect(tips).not.toContainText("Tie");
 });
