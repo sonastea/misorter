@@ -131,15 +131,22 @@ function parse(text: string | null): unknown {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object";
 
-function readEntry(key: string): StoredEntry | null {
+/** The stored text of a list's entry, or null when there is none. */
+function readRaw(key: string): string | null {
   try {
-    const entry = parse(localStorage.getItem(entryPrefix + key));
-    return isObject(entry) ? (entry as StoredEntry) : null;
+    return localStorage.getItem(entryPrefix + key);
   } catch {
     // Unavailable storage reads as nothing saved.
     return null;
   }
 }
+
+function parseEntry(raw: string | null): StoredEntry | null {
+  const entry = parse(raw);
+  return isObject(entry) ? (entry as StoredEntry) : null;
+}
+
+const readEntry = (key: string) => parseEntry(readRaw(key));
 
 /** Saved list keys, read from key names alone (no values parsed). */
 function savedKeys() {
@@ -204,16 +211,23 @@ export function hasSortProgress() {
   );
 }
 
-export function loadSortProgress(key: string): SortProgress | null {
-  const legacy = migrateLegacy();
-  const entry = readEntry(key) ?? legacy?.entries[key];
-  return entry ? decode(entry) : null;
+/** The newest readable checkpoint of the two, by when each was saved. */
+function newest(a: StoredEntry | null, b: StoredEntry | undefined) {
+  const first = a && decode(a);
+  const second = isObject(b) ? decode(b) : null;
+  if (!first || !second) return first ?? second;
+  return (b!.t ?? 0) > (a!.t ?? 0) ? second : first;
 }
 
-/** Returns false when storage is unavailable or full. */
-export function saveSortProgress(key: string, progress: SortProgress) {
-  migrateLegacy();
-  const entry: StoredEntry = {
+export function loadSortProgress(key: string): SortProgress | null {
+  const legacy = migrateLegacy();
+  // Normally only the per-list entry exists. When a migration couldn't
+  // write, the legacy copy may be the newer one.
+  return newest(readEntry(key), legacy?.entries[key]);
+}
+
+function toEntry(progress: SortProgress): StoredEntry {
+  return {
     d: encodeDecisions(progress.decisions),
     ...(progress.redo.length > 0 && { r: encodeDecisions(progress.redo) }),
     n: progress.battle,
@@ -221,22 +235,80 @@ export function saveSortProgress(key: string, progress: SortProgress) {
     f: progress.finished,
     t: Date.now(),
   };
+}
+
+const isQuotaError = (error: unknown) =>
+  error instanceof DOMException &&
+  (error.name === "QuotaExceededError" ||
+    // Older Firefox.
+    error.name === "NS_ERROR_DOM_QUOTA_REACHED");
+
+/** The other saved lists, oldest first. */
+function othersByAge(key: string) {
+  return savedKeys()
+    .filter((other) => other !== key)
+    .map((other) => ({ other, t: readEntry(other)?.t ?? 0 }))
+    .sort((a, b) => a.t - b.t)
+    .map(({ other }) => other);
+}
+
+/**
+ * Writes one list's entry. Older lists are pruned only after the write
+ * succeeds, so a failed write never costs a save. When storage is full, the
+ * oldest others make room and the write is tried once more; if that fails
+ * too, they are put back.
+ */
+function writeEntry(key: string, value: string) {
+  const name = entryPrefix + key;
   try {
-    // A list already saved only replaces itself. A new one first makes
-    // room: keep it plus the most recently saved others.
-    const others = savedKeys().filter((other) => other !== key);
-    if (others.length >= MAX_SAVED_SORTS && readEntry(key) === null) {
-      const stale = others
-        .map((other) => ({ other, t: readEntry(other)?.t ?? 0 }))
-        .sort((a, b) => b.t - a.t)
-        .slice(MAX_SAVED_SORTS - 1);
-      for (const { other } of stale) {
+    localStorage.setItem(name, value);
+  } catch (error) {
+    // Storage that refuses every write (blocked or disabled) gains nothing
+    // from removing saves, and couldn't take them back.
+    if (!isQuotaError(error)) return false;
+    const others = othersByAge(key);
+    const over = others.length - (MAX_SAVED_SORTS - 1);
+    // At the cap, the ones over it; otherwise the oldest, if any.
+    const evict = others.slice(0, Math.max(over, Math.min(1, others.length)));
+    if (evict.length === 0) return false;
+    const removed: [string, string][] = [];
+    try {
+      for (const other of evict) {
+        const raw = localStorage.getItem(entryPrefix + other);
+        if (raw === null) continue;
         localStorage.removeItem(entryPrefix + other);
+        removed.push([entryPrefix + other, raw]);
       }
+      localStorage.setItem(name, value);
+      return true;
+    } catch {
+      for (const [otherName, raw] of removed) {
+        try {
+          localStorage.setItem(otherName, raw);
+        } catch {
+          // Their space was just freed; there is nothing more to try.
+        }
+      }
+      return false;
     }
-    localStorage.setItem(entryPrefix + key, JSON.stringify(entry));
-    return true;
-  } catch {
-    return false;
   }
+  // Keep this list plus the most recently saved others.
+  try {
+    const others = othersByAge(key);
+    for (const other of others.slice(
+      0,
+      Math.max(0, others.length - (MAX_SAVED_SORTS - 1))
+    )) {
+      localStorage.removeItem(entryPrefix + other);
+    }
+  } catch {
+    // The save itself succeeded; pruning is retried on the next one.
+  }
+  return true;
+}
+
+/** Returns false when storage is unavailable or full. */
+export function saveSortProgress(key: string, progress: SortProgress) {
+  migrateLegacy();
+  return writeEntry(key, JSON.stringify(toEntry(progress)));
 }

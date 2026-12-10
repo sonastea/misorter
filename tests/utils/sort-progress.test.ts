@@ -216,3 +216,70 @@ test("saving reports failure when storage refuses writes", () => {
   storage.failWrites = true;
   expect(saveSortProgress(sortProgressKey(["a", "b"]), progress())).toBe(false);
 });
+
+test("a save that can't be written evicts nothing", () => {
+  const keys = Array.from({ length: MAX_SAVED_SORTS }, (_, i) =>
+    sortProgressKey([`kept ${i}`, "x"])
+  );
+  keys.forEach((key) => saveSortProgress(key, progress()));
+  storage.failWrites = true;
+  expect(saveSortProgress(sortProgressKey(["new", "x"]), progress())).toBe(
+    false
+  );
+  for (const key of keys) expect(loadSortProgress(key)).not.toBeNull();
+});
+
+test("when storage is full, the oldest save makes room once", () => {
+  const realNow = Date.now;
+  const keys = Array.from({ length: 3 }, (_, i) =>
+    sortProgressKey([`full ${i}`, "x"])
+  );
+  try {
+    keys.forEach((key, i) => {
+      Date.now = () => 1_000 + i;
+      saveSortProgress(key, progress());
+    });
+  } finally {
+    Date.now = realNow;
+  }
+  // Full until one entry is removed.
+  const setItem = storage.setItem.bind(storage);
+  let refusals = 1;
+  storage.setItem = (key, value) => {
+    if (refusals-- > 0) throw new DOMException("full", "QuotaExceededError");
+    setItem(key, value);
+  };
+  const fresh = sortProgressKey(["fresh", "x"]);
+  expect(saveSortProgress(fresh, progress())).toBe(true);
+  expect(loadSortProgress(fresh)).not.toBeNull();
+  expect(loadSortProgress(keys[0])).toBeNull();
+  expect(loadSortProgress(keys[1])).not.toBeNull();
+
+  // Still full after making room: what was removed is put back.
+  refusals = 2;
+  const before = new Map(storage.data);
+  expect(saveSortProgress(sortProgressKey(["more", "x"]), progress())).toBe(
+    false
+  );
+  expect(storage.data).toEqual(before);
+});
+
+test("a migration that can't write still reads the newest checkpoint", () => {
+  const key = sortProgressKey(["newer", "x"]);
+  storage.setItem(
+    entryKey(key),
+    JSON.stringify({ d: "l", n: 2, p: 10, f: false, t: 10 })
+  );
+  storage.setItem(
+    legacyKey,
+    JSON.stringify({
+      v: 1,
+      entries: { [key]: { d: "lrb", n: 4, p: 60, f: false, t: 20 } },
+    })
+  );
+  storage.failWrites = true;
+  expect(loadSortProgress(key)).toMatchObject({ battle: 4 });
+  storage.failWrites = false;
+  expect(loadSortProgress(key)).toMatchObject({ battle: 4 });
+  expect(storage.getItem(legacyKey)).toBeNull();
+});
