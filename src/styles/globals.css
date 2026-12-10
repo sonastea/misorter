@@ -2162,8 +2162,11 @@ html[data-theme="dark"] .notice-banner {
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-/* Help sits in the page header beside the theme toggle: it scrolls away
-   with the page and never floats over list controls. */
+/* Help sits in the page header beside the theme toggle on phones, tablets
+   and touch screens: it scrolls away with the page and never floats over
+   list controls. On wide desktop screens (see the 70rem rule below) the
+   same button floats at the bottom-right, in the margin beside the widest
+   home content (the 45rem results table). */
 .supportForm-container {
   position: absolute;
   right: 4.75rem;
@@ -2467,6 +2470,55 @@ html[data-theme="light"] .supportForm-trigger {
 
 .supportForm-panel-leave {
   transition: all 0.15s ease-in;
+}
+
+/* Wide screens with a mouse: Help floats at the bottom-right and stays
+   there while scrolling. At 70rem the margin beside the 45rem results
+   table (and the editor's 50vw column and sticky action bar) is wider than
+   the button plus its inset, so it never covers home content. The panel
+   opens above the button, right edges aligned. */
+@media (min-width: 70rem) and (pointer: fine) {
+  /* On :root because the panel renders in a portal, outside the button's
+     container. */
+  :root {
+    --supportForm-right: max(
+      1.25rem,
+      calc(env(safe-area-inset-right) + 0.75rem)
+    );
+    --supportForm-bottom: max(
+      1.25rem,
+      calc(env(safe-area-inset-bottom) + 0.75rem)
+    );
+  }
+
+  .supportForm-container {
+    position: fixed;
+    right: var(--supportForm-right);
+    bottom: var(--supportForm-bottom);
+    min-height: 0;
+  }
+
+  .supportForm-trigger {
+    box-shadow: var(--md-shadow-dp1);
+  }
+
+  .supportForm-panelContainer {
+    top: auto;
+    /* The container's 1rem padding sits between the panel and the edges. */
+    right: calc(var(--supportForm-right) - 1rem);
+    bottom: calc(var(--supportForm-bottom) + 2.75rem + 0.5rem - 1rem);
+    align-items: flex-end;
+  }
+
+  .supportForm-panel {
+    max-height: calc(100dvh - var(--supportForm-bottom) - 5.25rem);
+    transform-origin: bottom right;
+  }
+
+  .supportForm-panel-enterFrom,
+  .supportForm-panel-leaveTo {
+    transform: translateY(0.5rem) scale(0.95);
+  }
 }
 
 @media (max-width: 600px) {
