@@ -1,8 +1,13 @@
 import { publicProcedure, router } from "@/backend/trpc";
 import { getDb } from "@/db/client";
-import { supportSubmissions, supportSubmissionTypes } from "@/db/schema";
+import {
+  rateLimits,
+  supportSubmissions,
+  supportSubmissionTypes,
+} from "@/db/schema";
 import { createRateLimit, getRequestIp } from "@/utils/rate-limit";
 import { TRPCError } from "@trpc/server";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 // Hand-written rather than drizzle-orm/valibot's createInsertSchema, whose
@@ -91,34 +96,51 @@ export const supportRouter = router({
   submit: publicProcedure
     .input(SupportInputSchema)
     .mutation(async ({ input, ctx }) => {
-      const ip = getRequestIp(ctx.req);
-      const ratelimitResult = await supportRateLimit.limit(`support:ip:${ip}`);
+      const identifier = `support:ip:${getRequestIp(ctx.req)}`;
+      const db = getDb();
 
-      if (!ratelimitResult.success) {
+      // One D1 call: count the request, then save the submission only if
+      // the count admitted it (`changes() = 1`: the upsert wrote its row;
+      // a denied request writes nothing). The batch runs as one transaction.
+      const [admitted, [submission]] = await db.batch([
+        supportRateLimit.consume(db, identifier),
+        db
+          .insert(supportSubmissions)
+          .select(
+            db
+              .select({
+                type: sql<SubmissionEmailPayload["type"]>`${input.type}`.as(
+                  "type"
+                ),
+                topic: sql<string>`${input.topic}`.as("topic"),
+                message: sql<string>`${input.message}`.as("message"),
+                email: sql<string | null>`${input.email ?? null}`.as("email"),
+              })
+              .from(rateLimits)
+              .where(
+                and(
+                  eq(rateLimits.key, supportRateLimit.key(identifier)),
+                  sql`changes() = 1`
+                )
+              )
+          )
+          .returning({
+            id: supportSubmissions.id,
+            type: supportSubmissions.type,
+            topic: supportSubmissions.topic,
+            message: supportSubmissions.message,
+            email: supportSubmissions.email,
+            createdAt: supportSubmissions.createdAt,
+          }),
+      ]);
+
+      if (admitted.length === 0) {
         throw new TRPCError({
           code: "TOO_MANY_REQUESTS",
           message:
             "Too many support submissions. Please wait 3 minutes and try again.",
         });
       }
-
-      const db = getDb();
-      const [submission] = await db
-        .insert(supportSubmissions)
-        .values({
-          type: input.type,
-          topic: input.topic,
-          message: input.message,
-          email: input.email,
-        })
-        .returning({
-          id: supportSubmissions.id,
-          type: supportSubmissions.type,
-          topic: supportSubmissions.topic,
-          message: supportSubmissions.message,
-          email: supportSubmissions.email,
-          createdAt: supportSubmissions.createdAt,
-        });
 
       if (!submission) {
         throw new TRPCError({
