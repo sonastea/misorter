@@ -1,0 +1,11 @@
+[install]
+# Only resolve package versions published at least 3 days ago (in seconds).
+# Most malicious npm releases are caught and pulled within days, so this keeps
+# fresh compromises out of bun.lock, for manual updates and Renovate alike.
+# Renovate's minimumReleaseAge (.github/renovate.json5) must stay at least
+# this long, or it proposes versions `bun install` refuses to resolve.
+# To take a release early, add it to minimumReleaseAgeExcludes for that update.
+# Bun never resolves below a range's floor, so `bun update` fails while any
+# package.json floor (`^x.y.z`) is itself under 3 days old; wait it out.
+# `bun install --frozen-lockfile` and installs from bun.lock are unaffected.
+minimumReleaseAge = 259200

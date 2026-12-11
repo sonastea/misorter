@@ -1,0 +1,56 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:best-practices"],
+  // Keep `^` ranges and raise them to the new version, instead of the preset's
+  // pinning of devDependencies. bun.lock pins the exact versions either way.
+  ignorePresets: [":pinDevDependencies"],
+  rangeStrategy: "bump",
+  schedule: ["before 9am on monday"],
+  // Must be at least `minimumReleaseAge` in bunfig.toml, otherwise
+  // `bun install` refuses to resolve the version Renovate proposes.
+  // Security fixes skip this wait.
+  minimumReleaseAge: "3 days",
+  // A merge to master deploys to production (Workers Builds), so Renovate
+  // merges only after every check on the PR has passed (CI and the Workers
+  // Builds preview). Renovate checks that itself rather than handing the PR to
+  // GitHub auto-merge, which would merge with failing checks unless they are
+  // marked required in a ruleset.
+  platformAutomerge: false,
+  automergeType: "pr",
+  lockFileMaintenance: {
+    enabled: true,
+    automerge: true,
+    schedule: ["before 9am on monday"],
+  },
+  packageRules: [
+    {
+      // One weekly PR for every minor and patch update, merged once green.
+      matchUpdateTypes: ["minor", "patch", "pin", "digest"],
+      groupName: "non-major dependencies",
+      groupSlug: "all-minor-patch",
+      automerge: true,
+    },
+    {
+      // Majors only get a PR after approval on the Dependency Dashboard issue,
+      // and are never merged automatically.
+      matchUpdateTypes: ["major"],
+      dependencyDashboardApproval: true,
+      automerge: false,
+    },
+    {
+      // drizzle 1.0 ships under the `rc` dist-tag while npm's `latest` is
+      // still 0.x (see tests/deps/drizzle-version.test.ts). respectLatest off
+      // lets Renovate offer rc.N+1; ignoreUnstable (default) keeps it from
+      // jumping to a different prerelease line. drizzle-kit generates the
+      // D1 migrations, so these merge by hand.
+      matchPackageNames: ["drizzle-orm", "drizzle-kit"],
+      groupName: "drizzle",
+      respectLatest: false,
+      automerge: false,
+    },
+    {
+      matchManagers: ["github-actions"],
+      groupName: "github actions",
+    },
+  ],
+}

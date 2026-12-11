@@ -2,6 +2,7 @@
   "name": "misorter",
   "version": "3.2.0",
   "private": true,
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "test": "bun test && bun run test:browser",
     "test:list-transfer": "bun test tests/list-transfer",
@@ -21,6 +22,7 @@
     "deploy:preview": "bun run build && wrangler preview",
     "preview": "vite preview",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests/api && tsc --noEmit -p tests/browser && tsc --noEmit -p tests/deps && tsc --noEmit -p tests/list-transfer && tsc --noEmit -p tests/utils",
     "db:generate": "drizzle-kit generate && bun scripts/sync-d1-migrations.ts",
     "db:migrate:dev": "wrangler d1 migrations apply DB --remote --env dev",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",

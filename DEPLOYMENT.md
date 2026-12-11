@@ -370,6 +370,51 @@ bunx wrangler preview delete --name <name>
 
 ---
 
+## Dependency Updates
+
+[Renovate](https://docs.renovatebot.com/) (config in
+`.github/renovate.json5`) opens dependency PRs on Monday mornings, and
+`.github/workflows/ci.yml` runs lint, typecheck, unit tests, the Worker dry
+run and the browser tests on every PR.
+
+- **Minor and patch updates** arrive as one grouped PR and merge
+  automatically once every check passes. A merge to `master` deploys to
+  production, like any other push.
+- **Majors** wait for approval on the Dependency Dashboard issue and are
+  merged by hand.
+- **drizzle** (`rc` line) gets its own PR, merged by hand.
+- **Bun** is pinned by `packageManager` in `package.json`, which Workers
+  Builds, CI (`setup-bun`) and Renovate all read. After a Bun update merges,
+  match it locally with `bun upgrade` (or the installer with `bun-vX.Y.Z`).
+- **Release age**: nothing published in the last 3 days is proposed
+  (Renovate) or resolved (`minimumReleaseAge` in `bunfig.toml`, which also
+  covers manual `bun add`/`bun update`). Security fixes skip Renovate's wait.
+
+**Urgent patch** (a fix you need before it is 3 days old): update by hand,
+overriding the release age for that one command, then open a PR as usual so
+CI runs:
+
+```bash
+bun add wrangler@^4.173.1 --minimum-release-age=0
+```
+
+The override also covers the new version's own fresh dependencies. Until the
+release is 3 days old, a plain `bun update` fails on its range floor; wait
+it out. Turn on **Dependabot alerts** (Settings → Advanced Security; alerts
+only, not Dependabot PRs) to get emailed when a dependency has a known
+vulnerability.
+
+**One-time setup**: install the
+[Mend Renovate app](https://github.com/apps/renovate) on this repository
+only. The config is already committed, so it skips the onboarding PR and
+creates the Dependency Dashboard issue on its first run. Renovate merges
+its own PRs after checking every status, so no branch ruleset is required.
+If you later switch to GitHub auto-merge (`platformAutomerge: true`), add a
+ruleset on `master` that requires the CI checks first, or GitHub may merge
+PRs with failing tests.
+
+---
+
 ## Monitoring & Logs
 
 ```bash
