@@ -74,11 +74,11 @@
       allowedVersions: "<25",
     },
     {
-      // .node-version sets the local Node major, which runs only the tooling
-      // (vite, wrangler, playwright, drizzle-kit): CI runs on Bun and
-      // production on Workers. Renovate's node versioning only offers LTS
-      // majors, so a new major shows up once it reaches LTS, for approval
-      // like any major.
+      // .node-version sets the Node major for the tooling (vite, wrangler,
+      // playwright, drizzle-kit) locally and in Workers Builds, which reads
+      // the file for the production build. It doesn't change the Worker
+      // runtime. Renovate's node versioning only offers LTS majors, so a new
+      // major shows up once it reaches LTS, for approval like any major.
       matchDepNames: ["node"],
       matchUpdateTypes: ["major"],
       groupName: "node",

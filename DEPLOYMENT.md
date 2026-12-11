@@ -274,6 +274,14 @@ bun run build:worker
 - **Deploy command**: `bun run deploy:ci`
 - **Preview command**: `npx wrangler preview`
 - **Preview Builds**: enabled for non-production branches
+- **Build watch paths** (Settings → Build → Build watch paths): include `*`;
+  exclude files that never reach the Worker build, such as docs, `tests/*`,
+  the Playwright and ESLint configs, `drizzle/*`, dev-only scripts and
+  `.github/*` (CI workflow and Renovate config). A push that only touches
+  excluded paths skips the build and deploy. Keep build inputs included:
+  `package.json`, `bun.lock`, `bunfig.toml`, `wrangler.jsonc`, `migrations/`
+  and `.node-version`, which Workers Builds reads to choose the build's
+  Node.js version.
 
 Workers Builds names each Preview after its branch and comments the URL on
 GitHub pull requests.
