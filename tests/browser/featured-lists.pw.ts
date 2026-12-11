@@ -365,11 +365,14 @@ for (const width of [320, 390, 1440]) {
   });
 }
 
+// Only the flame's own animations: the button's border-colour transition on
+// hover is allowed with reduced motion and would otherwise be counted.
 const flameAnimations = (page: Page) =>
   page.evaluate(
     () =>
-      document.querySelector(".featuredLists")!.getAnimations({ subtree: true })
-        .length
+      document
+        .querySelector(".featuredLists-flame")!
+        .getAnimations({ subtree: true }).length
   );
 
 test("the flame flickers on the first few arrivals until trending lists are opened", async ({
@@ -409,4 +412,12 @@ test("the flame stays still with reduced motion", async ({ page }) => {
   await expect(trendingButton(page)).toHaveAttribute("data-invite", "true");
   await trendingButton(page).hover();
   expect(await flameAnimations(page)).toBe(0);
+  // The flicker runs once and ends, so counting running animations alone can
+  // miss it; the computed style shows whether any rule still applies one.
+  for (const part of [".featuredLists-flame", ".featuredLists-flameCore"]) {
+    await expect(page.locator(`.featuredLists ${part}`)).toHaveCSS(
+      "animation-name",
+      "none"
+    );
+  }
 });

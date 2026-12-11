@@ -567,11 +567,13 @@ html[data-theme="dark"] .featuredLists-flameOuter {
   }
 }
 
+/* Each selector matches the specificity of the rule it cancels, so the hover
+   flicker (`:hover:enabled`) stays off too. */
 @media (prefers-reduced-motion: reduce) {
-  .featuredLists .featuredLists-flame,
-  .featuredLists .featuredLists-flameCore,
-  .featuredLists:hover .featuredLists-flame,
-  .featuredLists:hover .featuredLists-flameCore {
+  .featuredLists[data-invite] .featuredLists-flame,
+  .featuredLists[data-invite] .featuredLists-flameCore,
+  .featuredLists:hover:enabled .featuredLists-flame,
+  .featuredLists:hover:enabled .featuredLists-flameCore {
     animation: none;
   }
 }
