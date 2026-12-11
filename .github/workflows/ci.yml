@@ -27,9 +27,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
       - run: bun run lint
-      - run: bun run typecheck
       - run: bun test
       - run: bun run build:worker
+      # After the build: the Vite router plugin generates src/routeTree.gen.ts
+      # (gitignored), which the route files' types depend on.
+      - run: bun run typecheck
 
   browser:
     name: Browser tests
