@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type FileChooser, type Page } from "@playwright/test";
 import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 
@@ -351,12 +351,17 @@ test("visible file picker opens and previews a selected JSON file", async ({
   page,
 }) => {
   await sourceRoutes(page);
+  // Listen before the page loads: with waitForEvent right before the key
+  // press, a slow runner could open the chooser before Playwright started
+  // intercepting it, so the event never arrived.
+  const chooserPromise = new Promise<FileChooser>((resolve) =>
+    page.once("filechooser", resolve)
+  );
   await page.goto("/");
   await page.getByRole("button", { name: "Import list", exact: true }).click();
   const picker = page.getByRole("button", { name: "Choose file" });
   await expect(picker).toBeVisible();
   await picker.focus();
-  const chooserPromise = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   const chooser = await chooserPromise;
   await chooser.setFiles({
