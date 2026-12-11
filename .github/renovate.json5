@@ -91,6 +91,16 @@
       rangeStrategy: "replace",
     },
     {
+      // html-to-image hasn't released since 1.11.13 (Feb 2025), so
+      // config:best-practices lists it as abandoned on the Dependency
+      // Dashboard. It still does the job for the PNG export
+      // (src/utils/results-png.ts: plain text, no images), so keep it, and
+      // keep taking any release it does ship. If it breaks or needs a fix,
+      // modern-screenshot is the closest replacement; remove this rule then.
+      matchPackageNames: ["html-to-image"],
+      abandonmentThreshold: null,
+    },
+    {
       matchManagers: ["github-actions"],
       groupName: "github actions",
     },
