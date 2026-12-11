@@ -46,7 +46,49 @@
       matchPackageNames: ["drizzle-orm", "drizzle-kit"],
       groupName: "drizzle",
       respectLatest: false,
+      // drizzle also publishes commit builds such as `1.0.0-rc.5-ab785fc`.
+      // Semver ranks the alphanumeric `5-ab785fc` above the numeric `6`, so
+      // Renovate treats them as newer than rc.6. Accept only plain rc.N
+      // releases and the final 1.x versions.
+      allowedVersions: "/^1\\.\\d+\\.\\d+(-rc\\.\\d+)?$/",
       automerge: false,
+    },
+    {
+      // typescript-eslint supports `typescript >=4.8.4 <6.1.0`, so TS 7 (the
+      // native port) can't be used yet. tests/deps/typescript-version.test.ts
+      // fails once a typescript-eslint update supports TS 7; remove this rule
+      // then.
+      matchPackageNames: ["typescript"],
+      allowedVersions: "<7",
+    },
+    {
+      // @types/node also types the Worker code (tsconfig `types: ["node"]`),
+      // so it follows the Node version Workers' compatibility layer reports,
+      // not the local Node. workerd only knows Node 22 and 24; the
+      // `nodejs_process_version_24` flag (default from compatibility_date
+      // 2026-11-24) reports v24.22.2. Raise this once workerd adds a newer
+      // major (look for a `nodejs_process_version_*` flag in workerd's
+      // src/workerd/io/compatibility-date.capnp) and compatibility_date
+      // reaches it.
+      matchPackageNames: ["@types/node"],
+      allowedVersions: "<25",
+    },
+    {
+      // .node-version sets the local Node major, which runs only the tooling
+      // (vite, wrangler, playwright, drizzle-kit): CI runs on Bun and
+      // production on Workers. Renovate's node versioning only offers LTS
+      // majors, so a new major shows up once it reaches LTS, for approval
+      // like any major.
+      matchDepNames: ["node"],
+      matchUpdateTypes: ["major"],
+      groupName: "node",
+    },
+    {
+      // Keep .node-version at a bare major (`24`), so the version manager takes
+      // the newest release of that line, instead of `bump` pinning it to the
+      // latest minor every week.
+      matchManagers: ["nodenv"],
+      rangeStrategy: "replace",
     },
     {
       matchManagers: ["github-actions"],
