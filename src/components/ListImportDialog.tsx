@@ -13,57 +13,27 @@ import {
   Select,
   Textarea,
 } from "@headlessui/react";
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ListPager from "@/components/ListPager";
 import { withContentKeys } from "@/utils/react-keys";
-import {
-  type AdapterOptions,
-  type ImportFormat,
-  type TransferFormat,
-  type AdapterResult,
-  ParserUnavailableError,
+import { useImportPreview } from "@/hooks/useImportPreview";
+import type {
+  ImportFormat,
+  TransferFormat,
 } from "@/utils/list-transfer/adapters";
+import type { SortProgress } from "@/utils/sort-progress";
 import {
-  parseListOffMainThread,
-  preloadCsvParser,
-} from "@/utils/list-transfer/parse-client";
-import { combineDrafts, type ImportMode } from "@/utils/list-transfer/draft";
-import {
-  loadSortProgress,
-  sortProgressKey,
-  type SortProgress,
-} from "@/utils/sort-progress";
-import {
-  type DraftResult,
-  type ImportIssue,
   type ListDraft,
-  LIST_TRANSFER_LIMITS,
   utf8ByteLength,
   validateDraft,
 } from "@/utils/list-transfer/schema";
+import { combineDrafts, type ImportMode } from "@/utils/list-transfer/draft";
 import "@/styles/import.css";
 
 const describe = (progress: SortProgress) =>
   progress.finished
     ? "finished"
     : `Battle #${progress.battle} · ${progress.percent}% sorted`;
-
-const repairableCodes = new Set([
-  "blank",
-  "nul",
-  "title_length",
-  "item_length",
-  "canonical_size",
-  "min_length",
-  "max_length",
-]);
 
 const formatNames: Record<TransferFormat, string> = {
   text: "Plain text",
@@ -77,8 +47,6 @@ const formatChoices: { value: ImportFormat; label: string }[] = [
   { value: "json", label: "JSON" },
 ];
 const PAGE = 50;
-/** Typing waits for a pause; paste, drop, files and options don't. */
-const TYPING_DELAY = 300;
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
@@ -88,31 +56,54 @@ const isMac =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad/.test(navigator.userAgent);
 
-type Source = { text: string } | { file: File };
-
 /** Fields where a paste edits the field instead of replacing the source. */
 const isTextEntry = (target: EventTarget) =>
   target instanceof HTMLElement &&
   (!!target.closest("textarea, select, [contenteditable]") ||
     (target instanceof HTMLInputElement &&
       !["file", "checkbox", "radio", "button"].includes(target.type)));
-type ParseOptions = Required<
-  Pick<AdapterOptions, "format" | "header" | "removeMarkers">
-> &
-  Pick<AdapterOptions, "itemColumn" | "titleColumn">;
 
-const icon = (path: string) => <Icon path={path} />;
 const icons = {
-  paste: icon(
-    "M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM9 12h6M9 16h4"
+  file: (
+    <Icon path="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" />
   ),
-  file: icon(
-    "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"
-  ),
-  text: icon("M4 6h16M4 10h16M4 14h10M4 18h7"),
-  close: icon(closePath),
-  drop: icon("M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"),
+  text: <Icon path="M4 6h16M4 10h16M4 14h10M4 18h7" />,
+  close: <Icon path={closePath} />,
+  drop: <Icon path="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14" />,
 };
+
+function ColumnSelect({
+  label,
+  columns,
+  value,
+  onChange,
+}: {
+  label: "Item column" | "Title column";
+  columns: string[];
+  value: number | null | undefined;
+  onChange: (column: number | undefined) => void;
+}) {
+  return (
+    <Field className="import-select">
+      <Label>{label}</Label>
+      <Select
+        value={value ?? ""}
+        onChange={({ target }) =>
+          onChange(target.value === "" ? undefined : Number(target.value))
+        }
+      >
+        <option value="">
+          {label === "Item column" ? "Choose a column" : "None"}
+        </option>
+        {columns.map((column, index) => (
+          <option key={column} value={index}>
+            {column}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
 
 export default function ListImportDialog({
   current,
@@ -132,54 +123,32 @@ export default function ListImportDialog({
   ) => void;
   onClose: () => void;
 }) {
-  const [source, setSource] = useState("");
-  const [file, setFile] = useState<File>();
+  const reader = useImportPreview();
+  const {
+    source,
+    options,
+    pending,
+    previewCurrent,
+    mapping,
+    issues,
+    preview,
+    validation,
+    records,
+    fileProgress,
+    page,
+    editPreview,
+    setOption,
+  } = reader;
+  const file = typeof source === "string" ? undefined : source;
+  const text = typeof source === "string" ? source : "";
   const [pasted, setPasted] = useState(false);
   // The text box stays open while someone types; paste, drop and files
   // fold it into the source chip.
   const [editingText, setEditingText] = useState(true);
   const [dragging, setDragging] = useState(false);
-  const [preview, setPreview] = useState<ListDraft>();
-  // Validation computed with the parse (in the worker for large CSV),
-  // reused while the preview is still exactly that draft.
-  const [parsed, setParsed] = useState<{
-    draft: ListDraft;
-    validation: DraftResult;
-  }>();
-  // The last good preview stays on screen when a re-read fails, but it no
-  // longer matches the source, so it can't be imported.
-  const [stale, setStale] = useState(false);
-  // The CSV reader itself didn't load: the connection, not the file.
-  const [readerFailed, setReaderFailed] = useState(false);
-  const [records, setRecords] = useState<number[]>([]);
-  const [issues, setIssues] = useState<ImportIssue[]>([]);
+  const parsedFormat = mapping?.format ?? "text";
   const [mode, setMode] = useState<ImportMode>("replace");
-  const [pending, setPending] = useState(false);
-  const [page, setPage] = useState(0);
-  const [options, setOptions] = useState<ParseOptions>({
-    format: "auto",
-    header: true,
-    removeMarkers: false,
-  });
-  const [parsedFormat, setParsedFormat] = useState<TransferFormat>("text");
-  const [mapping, setMapping] = useState<AdapterResult>();
-  // Sort progress from a version 2 file, and the items it was recorded on.
-  // Item edits replace the items array; title edits keep it.
-  const [fileProgress, setFileProgress] = useState<{
-    progress: SortProgress;
-    items: ListDraft["items"];
-    /** Progress this device already has for the same items, if different. */
-    local: SortProgress | null;
-  }>();
   const [keepLocal, setKeepLocal] = useState(false);
-  const revisionRef = useRef(0);
-  // Each source or option change is a new version; the preview belongs to
-  // the version that produced it, and is editable and importable only while
-  // that is still the current one.
-  const sourceVersionRef = useRef(0);
-  const [sourceVersion, setSourceVersion] = useState(0);
-  const [previewVersion, setPreviewVersion] = useState(0);
-  const timerRef = useRef<number>(undefined);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const itemsRef = useRef<HTMLOListElement>(null);
@@ -202,172 +171,25 @@ export default function ListImportDialog({
       itemsRef.current?.querySelectorAll<HTMLElement>(".import-itemRemove");
     (buttons?.[buttons.length - 1] ?? titleRef.current)?.focus();
   });
-  useEffect(
-    () => () => {
-      revisionRef.current++;
-      window.clearTimeout(timerRef.current);
-    },
-    []
-  );
-  useEffect(preloadCsvParser, []);
-
-  /** Drops any parse still waiting or running, e.g. after a preview edit. */
-  const invalidate = () => {
-    revisionRef.current++;
-    window.clearTimeout(timerRef.current);
-    setPending(false);
-  };
-
-  const parse = async (
-    request: number,
-    version: number,
-    from: Source,
-    parseOptions: ParseOptions
-  ) => {
-    try {
-      if ("file" in from && from.file.size > LIST_TRANSFER_LIMITS.maxBytes) {
-        setIssues([
-          {
-            severity: "error",
-            code: "input_size",
-            message: "Choose a file at most 1 MiB (1,048,576 bytes).",
-          },
-        ]);
-        setStale(true);
-        return;
-      }
-      const input =
-        "file" in from
-          ? new Uint8Array(await from.file.arrayBuffer())
-          : from.text;
-      if (request !== revisionRef.current) return;
-      const { result, validation } = await parseListOffMainThread(input, {
-        ...parseOptions,
-        filename: "file" in from ? from.file.name : undefined,
-      });
-      if (request !== revisionRef.current) return;
-      setMapping(result);
-      setIssues(
-        result.issues.filter(
-          (issue) =>
-            issue.code !== "duplicates" &&
-            (!result.draft || !repairableCodes.has(issue.code))
-        )
-      );
-      setParsedFormat(result.format);
-      if (!result.draft) {
-        setStale(true);
-        return;
-      }
-      setStale(false);
-      const progress = result.success ? result.progress : undefined;
-      const items = result.draft.items;
-      const local =
-        progress &&
-        loadSortProgress(sortProgressKey(items.map(({ value }) => value)));
-      setFileProgress(
-        progress && {
-          progress,
-          items,
-          local:
-            local &&
-            JSON.stringify([local.decisions, local.redo]) !==
-              JSON.stringify([progress.decisions, progress.redo])
-              ? local
-              : null,
-        }
-      );
-      setPreview(result.draft);
-      setPreviewVersion(version);
-      setParsed(validation && { draft: result.draft, validation });
-      setRecords(result.records || items.map((_, index) => index));
-      setPage(0);
-    } catch (cause) {
-      if (request !== revisionRef.current) return;
-      if (cause instanceof ParserUnavailableError) {
-        setIssues([]);
-        setReaderFailed(true);
-        setStale(true);
-        return;
-      }
-      setIssues([
-        {
-          severity: "error",
-          code: "file_read",
-          message:
-            "Could not read this file. Choose it again or paste its contents.",
-        },
-      ]);
-      setStale(true);
-    } finally {
-      if (request === revisionRef.current) setPending(false);
-    }
-  };
-
-  /** Re-previews `from`; any earlier parse, waiting or running, is dropped. */
-  const run = (from: Source | null, next: ParseOptions, delay = 0) => {
-    invalidate();
-    setReaderFailed(false);
-    const request = revisionRef.current;
-    const version = ++sourceVersionRef.current;
-    setSourceVersion(version);
-    if (!from || ("text" in from && from.text === "")) {
-      setPreview(undefined);
-      setStale(false);
-      setIssues([]);
-      setMapping(undefined);
-      setFileProgress(undefined);
-      return;
-    }
-    setPending(true);
-    timerRef.current = window.setTimeout(
-      () => void parse(request, version, from, next),
-      delay
-    );
-  };
-  const currentSource: Source | null = file ? { file } : { text: source };
-  // A new source starts with columns picked from its own headers.
-  const freshOptions = {
-    ...options,
-    itemColumn: undefined,
-    titleColumn: undefined,
-  };
-  const setOption = (change: Partial<ParseOptions>) => {
-    const next = { ...options, ...change };
-    setOptions(next);
-    run(currentSource, next);
-  };
-  const takeText = (text: string, typed: boolean) => {
+  const takeSource = (next: string | File, typed = false) => {
     // Typing into an empty box is the person's own text; a paste stays one.
-    setPasted(typed ? pasted && source !== "" : true);
-    setSource(text);
-    setFile(undefined);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-    setOptions(freshOptions);
-    // Folding the box away moves focus to the chip (the focus trap).
-    if (!typed) setEditingText(false);
-    run({ text }, freshOptions, typed ? TYPING_DELAY : 0);
-  };
-  const takeFile = (picked: File) => {
-    setFile(picked);
-    setSource("");
-    setEditingText(false);
-    setOptions(freshOptions);
-    run({ file: picked }, freshOptions);
+    if (typeof next === "string") {
+      setPasted(typed ? pasted && text !== "" : next !== "");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+    setEditingText(typed || next === "");
+    reader.changeSource(next, typed);
   };
   const clearSource = () => {
-    setSource("");
-    setFile(undefined);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-    setEditingText(true);
-    run(null, freshOptions);
+    takeSource("");
     requestAnimationFrame(() => sourceRef.current?.focus());
   };
   const close = () => {
-    invalidate();
+    reader.invalidate();
     onClose();
   };
 
+  const notices = issues.filter((issue) => issue.severity === "info");
   // Structural native errors cannot be repaired by editing a stripped candidate.
   const structuralIssues = issues.filter(
     (issue) =>
@@ -375,37 +197,36 @@ export default function ListImportDialog({
       !(mode === "append" && issue.code === "csv_titles")
   );
   const imported = useMemo(
+    () => validation ?? (preview && validateDraft(preview)),
+    [preview, validation]
+  );
+  const combined = useMemo(
     () =>
-      preview &&
-      (parsed?.draft === preview ? parsed.validation : validateDraft(preview)),
-    [preview, parsed]
+      mode === "append" && preview
+        ? combineDrafts(current, preview, mode)
+        : imported,
+    [current, preview, mode, imported]
   );
-  const combined = useMemo(() => {
-    if (!preview) return undefined;
-    // Successful strict validation guarantees the same canonical title/value shape.
-    if (mode === "replace" && imported?.success) return imported;
-    return combineDrafts(current, preview, mode);
-  }, [current, preview, mode, imported]);
-  const rowsToFix = new Set(
-    imported?.issues
-      .filter((issue) => issue.path?.[0] === "items" && issue.path.length > 2)
-      .map((issue) => issue.path?.[1])
+  // Index once instead of scanning all validation issues for each visible row.
+  const { rowErrors, listErrors, titleIssue } = useMemo(() => {
+    const rows = new Map<number, string[]>();
+    const listErrors = [];
+    let titleIssue;
+    for (const issue of imported?.issues ?? []) {
+      const [field, index] = issue.path ?? [];
+      if (field === "title") titleIssue ??= issue;
+      else if (field === "items" && typeof index === "number") {
+        const messages = rows.get(index);
+        if (messages) messages.push(issue.message);
+        else rows.set(index, [issue.message]);
+      } else listErrors.push(issue);
+    }
+    return { rowErrors: rows, listErrors, titleIssue };
+  }, [imported]);
+  // Append errors refer to the combined list, not the preview's row numbers.
+  const errors = structuralIssues.concat(
+    mode === "append" ? (combined?.issues ?? []) : listErrors
   );
-  // Row problems show on their rows; everything else is listed up top.
-  const errors = [
-    ...structuralIssues,
-    ...(combined?.issues.filter(
-      (issue) =>
-        !(
-          mode === "replace" &&
-          issue.path?.[0] === "items" &&
-          rowsToFix.has(issue.path[1])
-        ) && !(mode === "replace" && issue.path?.[0] === "title")
-    ) || []),
-  ];
-  // Not yet replaced by (or failed to be replaced by) a newer source.
-  const previewCurrent =
-    !!preview && previewVersion === sourceVersion && !pending && !stale;
   const canApply =
     previewCurrent && !!combined?.success && !structuralIssues.length;
   const previewItems = preview?.items;
@@ -422,10 +243,6 @@ export default function ListImportDialog({
     });
     return rows;
   }, [previewItems]);
-  const editPreview = (next: ListDraft) => {
-    invalidate();
-    setPreview(next);
-  };
   const removeRow = (index: number, button: HTMLElement) => {
     if (!preview) return;
     // A neighbouring row on this page takes focus before this one goes.
@@ -435,12 +252,14 @@ export default function ListImportDialog({
     )?.querySelector<HTMLElement>(".import-itemRemove");
     if (neighbour) neighbour.focus();
     else afterRenderRef.current = "removed";
-    editPreview({
-      ...preview,
-      items: preview.items.filter((_, i) => i !== index),
-    });
-    setRecords(records.filter((_, i) => i !== index));
-    setPage(
+    editPreview(
+      {
+        ...preview,
+        items: preview.items.filter((_, i) => i !== index),
+      },
+      records.filter((_, i) => i !== index)
+    );
+    reader.setPage(
       Math.min(
         page,
         Math.max(0, Math.ceil((preview.items.length - 1) / PAGE) - 1)
@@ -448,8 +267,7 @@ export default function ListImportDialog({
     );
   };
 
-  const hasSource = !!file || source !== "";
-  const showText = !file && (editingText || !hasSource);
+  const hasSource = source !== "";
   const start = page * PAGE;
   const sourceLabel = (index: number) =>
     parsedFormat === "json"
@@ -457,16 +275,11 @@ export default function ListImportDialog({
       : parsedFormat === "csv"
         ? `source record ${records[index]}`
         : `source line ${records[index]}`;
-  const titleIssue = imported?.issues.find(
-    (issue) => issue.path?.[0] === "title"
-  );
   const csvTitles = issues.some((issue) => issue.code === "csv_titles");
   const count = preview?.items.length ?? 0;
-  const applyLabel = !preview
-    ? "Import"
-    : mode === "append"
-      ? `Add ${plural(count, "item")}`
-      : `Import ${plural(count, "item")}`;
+  const applyLabel = preview
+    ? `${mode === "append" ? "Add" : "Import"} ${plural(count, "item")}`
+    : "Import";
 
   return (
     <Dialog open onClose={close} className="transfer-dialog">
@@ -489,7 +302,7 @@ export default function ListImportDialog({
           event.preventDefault();
           setDragging(false);
           const dropped = event.dataTransfer.files[0];
-          if (dropped) takeFile(dropped);
+          if (dropped) takeSource(dropped);
         }}
       >
         <DialogPanel
@@ -511,7 +324,7 @@ export default function ListImportDialog({
                 return;
             } else if (isTextEntry(target)) return;
             event.preventDefault();
-            takeText(text, false);
+            takeSource(text);
           }}
         >
           <header className="import-header">
@@ -534,7 +347,7 @@ export default function ListImportDialog({
                   accept=".json,.csv,.txt,application/json,text/csv,text/plain"
                   onChange={(event) => {
                     const picked = event.target.files?.[0];
-                    if (picked) takeFile(picked);
+                    if (picked) takeSource(picked);
                   }}
                 />
               </Field>
@@ -552,7 +365,7 @@ export default function ListImportDialog({
                       {pending
                         ? "Reading…"
                         : [
-                            fileSize(file ? file.size : utf8ByteLength(source)),
+                            fileSize(file ? file.size : utf8ByteLength(text)),
                             preview && formatNames[parsedFormat],
                           ]
                             .filter(Boolean)
@@ -595,7 +408,7 @@ export default function ListImportDialog({
                 key="zone"
                 className="import-zone"
                 data-empty={!hasSource || undefined}
-                hidden={!showText}
+                hidden={!editingText}
               >
                 <Textarea
                   ref={sourceRef}
@@ -608,8 +421,8 @@ export default function ListImportDialog({
                       ? undefined
                       : "Paste or type your list, one item per line"
                   }
-                  value={source}
-                  onChange={(event) => takeText(event.target.value, true)}
+                  value={text}
+                  onChange={(event) => takeSource(event.target.value, true)}
                 />
                 {preview && (
                   <div className="import-zoneBar import-zoneJump">
@@ -696,56 +509,24 @@ export default function ListImportDialog({
                       </Field>
                       {!!mapping?.columns?.length && (
                         <div className="import-columns">
-                          <Field className="import-select">
-                            <Label>Item column</Label>
-                            <Select
-                              value={
-                                options.itemColumn ?? mapping.itemColumn ?? ""
-                              }
-                              onChange={(event) =>
-                                setOption({
-                                  itemColumn:
-                                    event.target.value === ""
-                                      ? undefined
-                                      : Number(event.target.value),
-                                })
-                              }
-                            >
-                              <option value="">Choose a column</option>
-                              {mapping.columns.map((column, index) => (
-                                <option key={column} value={index}>
-                                  {column}
-                                </option>
-                              ))}
-                            </Select>
-                          </Field>
-                          <Field className="import-select">
-                            <Label>Title column</Label>
-                            <Select
-                              value={
-                                options.titleColumn === null
-                                  ? ""
-                                  : (options.titleColumn ??
-                                    mapping.titleColumn ??
-                                    "")
-                              }
-                              onChange={(event) =>
-                                setOption({
-                                  titleColumn:
-                                    event.target.value === ""
-                                      ? null
-                                      : Number(event.target.value),
-                                })
-                              }
-                            >
-                              <option value="">None</option>
-                              {mapping.columns.map((column, index) => (
-                                <option key={column} value={index}>
-                                  {column}
-                                </option>
-                              ))}
-                            </Select>
-                          </Field>
+                          <ColumnSelect
+                            label="Item column"
+                            columns={mapping.columns}
+                            value={options.itemColumn ?? mapping.itemColumn}
+                            onChange={(itemColumn) => setOption({ itemColumn })}
+                          />
+                          <ColumnSelect
+                            label="Title column"
+                            columns={mapping.columns}
+                            value={
+                              options.titleColumn === undefined
+                                ? mapping.titleColumn
+                                : options.titleColumn
+                            }
+                            onChange={(column) =>
+                              setOption({ titleColumn: column ?? null })
+                            }
+                          />
                         </div>
                       )}
                     </>
@@ -766,7 +547,7 @@ export default function ListImportDialog({
               )}
             </section>
 
-            {readerFailed && (
+            {reader.status === "reader-failed" && !pending && (
               <div className="import-alert" role="alert">
                 <p>
                   Couldn&rsquo;t load the CSV reader. Check your connection and
@@ -774,7 +555,7 @@ export default function ListImportDialog({
                 </p>
                 <Button
                   className="transfer-button import-retry"
-                  onClick={() => run(currentSource, options)}
+                  onClick={reader.retry}
                 >
                   Try again
                 </Button>
@@ -784,25 +565,25 @@ export default function ListImportDialog({
             {errors.length > 0 && (
               <div className="import-alert" role="alert">
                 <p>
-                  {preview && !stale
+                  {reader.status === "ready"
                     ? "Fix these before importing:"
                     : "This couldn't be read as a list:"}
                 </p>
                 <ul>
-                  {withContentKeys(errors, (issue) =>
-                    JSON.stringify(issue)
-                  ).map(({ key, item: issue }) => (
-                    <li key={key}>
-                      {issue.sourceRecord
-                        ? `Record ${issue.sourceRecord}: `
-                        : issue.sourceLine
-                          ? `Line ${issue.sourceLine}: `
-                          : issue.path?.length
-                            ? `${issue.path.join(".")}: `
-                            : ""}
-                      {issue.message}
-                    </li>
-                  ))}
+                  {withContentKeys(errors, JSON.stringify).map(
+                    ({ key, item: issue }) => (
+                      <li key={key}>
+                        {issue.sourceRecord
+                          ? `Record ${issue.sourceRecord}: `
+                          : issue.sourceLine
+                            ? `Line ${issue.sourceLine}: `
+                            : issue.path?.length
+                              ? `${issue.path.join(".")}: `
+                              : ""}
+                        {issue.message}
+                      </li>
+                    )
+                  )}
                 </ul>
               </div>
             )}
@@ -839,12 +620,9 @@ export default function ListImportDialog({
                       className="import-title"
                       value={preview.title}
                       aria-invalid={!!titleIssue}
-                      onChange={(event) => {
-                        setIssues(
-                          issues.filter((issue) => issue.code !== "csv_titles")
-                        );
-                        editPreview({ ...preview, title: event.target.value });
-                      }}
+                      onChange={(event) =>
+                        editPreview({ ...preview, title: event.target.value })
+                      }
                     />
                     {(titleIssue || csvTitles) && (
                       <Description className="import-fieldNote">
@@ -896,23 +674,22 @@ export default function ListImportDialog({
                     {plural(count, "item")}
                     {duplicateRows.size > 0 &&
                       ` · ${plural(duplicateRows.size, "duplicate")}`}
-                    {rowsToFix.size > 0 && (
+                    {rowErrors.size > 0 && (
                       <span className="import-ruleFix">
-                        {` · ${rowsToFix.size.toLocaleString()} to fix`}
+                        {` · ${rowErrors.size.toLocaleString()} to fix`}
                       </span>
                     )}
                   </span>
                 </p>
                 {/* The status region stays mounted, so new notes are announced. */}
                 <div role="status">
-                  {issues.some((issue) => issue.severity === "info") && (
+                  {notices.length > 0 && (
                     <ul className="import-notices">
-                      {withContentKeys(
-                        issues.filter((issue) => issue.severity === "info"),
-                        (issue) => JSON.stringify(issue)
-                      ).map(({ key, item: issue }) => (
-                        <li key={key}>{issue.message}</li>
-                      ))}
+                      {withContentKeys(notices, JSON.stringify).map(
+                        ({ key, item: issue }) => (
+                          <li key={key}>{issue.message}</li>
+                        )
+                      )}
                     </ul>
                   )}
                 </div>
@@ -922,19 +699,14 @@ export default function ListImportDialog({
                     .slice(start, start + PAGE)
                     .map((item, offset) => {
                       const index = start + offset;
-                      const rowIssues =
-                        imported?.issues.filter(
-                          (issue) =>
-                            issue.path?.[0] === "items" &&
-                            issue.path[1] === index
-                        ) || [];
+                      const rowIssues = rowErrors.get(index);
                       return (
                         <Field
                           as="li"
                           key={records[index]}
                           className="import-item"
                           disabled={!previewCurrent}
-                          data-invalid={rowIssues.length > 0 || undefined}
+                          data-invalid={rowIssues ? true : undefined}
                         >
                           <span className="import-itemNum" aria-hidden="true">
                             {index + 1}
@@ -947,7 +719,7 @@ export default function ListImportDialog({
                               4,
                               Math.max(1, item.value.split(/\r\n?|\n/).length)
                             )}
-                            aria-invalid={rowIssues.length > 0}
+                            aria-invalid={!!rowIssues}
                             onChange={(event) =>
                               editPreview({
                                 ...preview,
@@ -972,11 +744,9 @@ export default function ListImportDialog({
                           >
                             {icons.close}
                           </Button>
-                          {rowIssues.length > 0 && (
+                          {rowIssues && (
                             <Description className="import-itemError">
-                              {rowIssues
-                                .map((issue) => issue.message)
-                                .join(" ")}
+                              {rowIssues.join(" ")}
                             </Description>
                           )}
                         </Field>
@@ -990,7 +760,7 @@ export default function ListImportDialog({
                   count={count}
                   onPage={(next) => {
                     afterRenderRef.current = "paged";
-                    setPage(next);
+                    reader.setPage(next);
                   }}
                 />
               </section>
@@ -1021,7 +791,7 @@ export default function ListImportDialog({
               disabled={!canApply}
               onClick={() => {
                 if (!canApply || !preview || !combined?.draft) return;
-                invalidate();
+                reader.invalidate();
                 onApply(
                   preview,
                   mode,
