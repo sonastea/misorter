@@ -1,6 +1,8 @@
+import type { WorkerContext } from "@/backend/context";
+import { logActivity } from "@/backend/log-activity";
 import { protectedProcedure, publicProcedure, router } from "@/backend/trpc";
 import { DbClient, getDb } from "@/db/client";
-import { activityLogs, notices } from "@/db/schema";
+import { notices } from "@/db/schema";
 import { NOTICE_MESSAGE_MAX, noticeTypes } from "@/utils/notice";
 import { getCache } from "@/utils/cache";
 import { dropStaleWrite, storeRefreshed } from "@/utils/cache-refresh";
@@ -150,37 +152,17 @@ const currentNoticeId = (db: DbClient) =>
     .orderBy(...newestFirst)
     .limit(1)}`;
 
-type Background = { waitUntil: (promise: Promise<unknown>) => void };
-
 /**
  * After a change (or a removal that found nothing, in case KV still holds a
  * notice), write the primary's schedule to KV rather than only deleting the
  * key, which a lagging replica read could refill with the old notice.
  */
-const refreshNoticeCache = (ctx: Background, db: DbClient) =>
+const refreshNoticeCache = (ctx: WorkerContext, db: DbClient) =>
   ctx.waitUntil(
     refreshNoticeSchedule(db).catch((e) => {
       console.error("Cache refresh error on notice change:", e);
     })
   );
-
-/** Records a change that happened in the activity log. */
-const logNoticeChange = (
-  ctx: Background,
-  db: DbClient,
-  action: "notice_update" | "notice_delete",
-  details: string
-) => {
-  ctx.waitUntil(
-    db
-      .insert(activityLogs)
-      .values({ action, targetCount: 1, details })
-      .then(() => {})
-      .catch((e) => {
-        console.error("Failed to log notice activity:", e);
-      })
-  );
-};
 
 export const noticeRouter = router({
   getActive: publicProcedure.query(async ({ ctx }) => {
@@ -250,12 +232,10 @@ export const noticeRouter = router({
       }
 
       refreshNoticeCache(ctx, db);
-      logNoticeChange(
-        ctx,
-        db,
-        "notice_update",
-        `${existing?.count ? "Updated" : "Created"} ${saved.type} notice`
-      );
+      logActivity(ctx, db, {
+        action: "notice_update",
+        details: `${existing?.count ? "Updated" : "Created"} ${saved.type} notice`,
+      });
       return saved;
     }),
 
@@ -274,7 +254,10 @@ export const noticeRouter = router({
         message: "No notice to remove",
       });
     }
-    logNoticeChange(ctx, db, "notice_delete", "Removed site notice");
+    logActivity(ctx, db, {
+      action: "notice_delete",
+      details: "Removed site notice",
+    });
     return { success: true };
   }),
 });

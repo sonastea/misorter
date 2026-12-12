@@ -1,6 +1,8 @@
+import type { WorkerContext } from "@/backend/context";
+import { logActivity } from "@/backend/log-activity";
 import { publicProcedure, protectedProcedure, router } from "@/backend/trpc";
 import { DbClient, getDb, getReadDb } from "@/db/client";
-import { activityLogs, items, listings, visits } from "@/db/schema";
+import { items, listings, visits } from "@/db/schema";
 import { getCache } from "@/utils/cache";
 import { dropStaleWrite, storeRefreshed } from "@/utils/cache-refresh";
 import { delay } from "@/utils/delay";
@@ -382,7 +384,7 @@ export const storeFeaturedCandidates = async (
 
 const loadFeaturedCandidates = async (
   db: DbClient,
-  ctx: { waitUntil: (promise: Promise<unknown>) => void }
+  ctx: WorkerContext
 ): Promise<FeaturedPreview[]> => {
   const now = Date.now();
   const candidates = await queryFeaturedCandidates(db, now);
@@ -672,19 +674,11 @@ export const listingRouter = router({
       });
     }
 
-    ctx.waitUntil(
-      db
-        .insert(activityLogs)
-        .values({
-          action: "featured_refresh",
-          targetCount: candidates.length,
-          details: `Refreshed trending lists (${candidates.length} in pool)`,
-        })
-        .then(() => {})
-        .catch((e) => {
-          console.error("Failed to log featured refresh:", e);
-        })
-    );
+    logActivity(ctx, db, {
+      action: "featured_refresh",
+      targetCount: candidates.length,
+      details: `Refreshed trending lists (${candidates.length} in pool)`,
+    });
 
     return {
       poolSize: candidates.length,
@@ -894,20 +888,12 @@ export const listingRouter = router({
         });
       }
 
-      ctx.waitUntil(
-        db
-          .insert(activityLogs)
-          .values({
-            action: "listing_delete",
-            targetLabel: input.label,
-            targetCount: 1,
-            details: `Deleted listing ${input.label}`,
-          })
-          .then(() => {})
-          .catch((e) => {
-            console.error("Failed to log activity:", e);
-          })
-      );
+      logActivity(ctx, db, {
+        action: "listing_delete",
+        targetLabel: input.label,
+        targetCount: 1,
+        details: `Deleted listing ${input.label}`,
+      });
 
       return { success: true, label: input.label };
     }),
@@ -939,19 +925,11 @@ export const listingRouter = router({
         });
       }
 
-      ctx.waitUntil(
-        db
-          .insert(activityLogs)
-          .values({
-            action: "listing_delete_many",
-            targetCount: existingListings.length,
-            details: `Bulk deleted ${existingListings.length} listings`,
-          })
-          .then(() => {})
-          .catch((e) => {
-            console.error("Failed to log bulk activity:", e);
-          })
-      );
+      logActivity(ctx, db, {
+        action: "listing_delete_many",
+        targetCount: existingListings.length,
+        details: `Bulk deleted ${existingListings.length} listings`,
+      });
 
       return {
         success: true,

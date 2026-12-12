@@ -1,9 +1,8 @@
 import { protectedProcedure, router } from "@/backend/trpc";
 import { getDb } from "@/db/client";
-import { activityLogs } from "@/db/schema";
+import { activityLogActions, activityLogs } from "@/db/schema";
 import { desc } from "drizzle-orm";
 import * as v from "valibot";
-import { activityLogActions } from "@/db/schema";
 
 export const activityRouter = router({
   getRecent: protectedProcedure
@@ -37,15 +36,7 @@ export const activityRouter = router({
     )
     .mutation(async ({ input }) => {
       const db = getDb();
-      const [log] = await db
-        .insert(activityLogs)
-        .values({
-          action: input.action,
-          targetLabel: input.targetLabel,
-          targetCount: input.targetCount,
-          details: input.details,
-        })
-        .returning();
+      const [log] = await db.insert(activityLogs).values(input).returning();
 
       return { success: true, log };
     }),
