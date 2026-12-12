@@ -1,4 +1,5 @@
 import { Button, Field, Label, Switch, Transition } from "@headlessui/react";
+import { tipDismissal } from "@/utils/tip-dismissal";
 import {
   Fragment,
   type RefObject,
@@ -8,33 +9,10 @@ import {
   useRef,
 } from "react";
 
-const dismissedKey = "misorter:sort-shortcut-tips-dismissed:v1";
+export const shortcutTip = tipDismissal(
+  "misorter:sort-shortcut-tips-dismissed:v1"
+);
 const enabledKey = "misorter:sort-shortcuts:v1";
-let dismissedThisVisit = false;
-
-/**
- * First sort, until dismissed. Touch screens never see it: CSS hides the
- * keyboard button and the hint there.
- */
-export function shouldShowSortShortcutTips() {
-  if (dismissedThisVisit) return false;
-  try {
-    return localStorage.getItem(dismissedKey) !== "true";
-  } catch {
-    return true;
-  }
-}
-
-/** Idempotent: every keyboard choice calls it, but storage is written once. */
-export function rememberSortShortcutTipsDismissal() {
-  if (dismissedThisVisit) return;
-  dismissedThisVisit = true;
-  try {
-    localStorage.setItem(dismissedKey, "true");
-  } catch {
-    // Keep dismissal for this visit when browser storage is unavailable.
-  }
-}
 
 let enabledThisVisit: boolean | undefined;
 

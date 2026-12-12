@@ -3,5 +3,9 @@
   "compilerOptions": {
     "types": ["bun", "node", "@playwright/test"]
   },
-  "include": ["./**/*.ts", "../../src/utils/list-transfer/**/*.ts"]
+  "include": [
+    "./**/*.ts",
+    "../../src/utils/list-transfer/**/*.ts",
+    "../../src/feature-urls.d.ts"
+  ]
 }

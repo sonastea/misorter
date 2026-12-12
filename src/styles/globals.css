@@ -1,4 +1,6 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+/* Deferred stylesheets also reference theme variables emitted here. */
+@source "../**/*.{tsx,css}";
 
 @plugin '@headlessui/tailwindcss' {
   prefix: "ui";
@@ -875,7 +877,10 @@ html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-close-button] {
 }
 
 /* A 44px hit area around the 24px close button. */
-html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-close-button]::after {
+html[data-theme]
+  [data-sonner-toaster]
+  [data-sonner-toast]
+  [data-close-button]::after {
   content: "";
   position: absolute;
   inset: -10px;

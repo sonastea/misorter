@@ -112,9 +112,7 @@ test("theme bootstrap and toggle tolerate unavailable storage", async ({
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
-test("cold public graph and requests exclude optional JS and admin CSS", async ({
-  page,
-}) => {
+function staticAssets(...roots: string[]) {
   const seen = new Set<string>();
   const visit = (file: string) => {
     if (seen.has(file)) return;
@@ -123,8 +121,38 @@ test("cold public graph and requests exclude optional JS and admin CSS", async (
     entry?.css?.forEach((css) => seen.add(css));
     entry?.imports?.forEach((key) => visit(manifest[key].file));
   };
-  visit(manifest["index.html"].file);
-  visit(fileFor("/src/routes/index.tsx?tsr-split=component"));
+  roots.forEach(visit);
+  return seen;
+}
+
+test("the CSV worker shares the dialog's reader without loading the UI", async ({
+  page,
+}) => {
+  const worker = fileFor("/src/utils/list-transfer/parse.worker.ts");
+  const dependencies = staticAssets(worker);
+  const reader = [...dependencies].find((file) =>
+    modules[file]?.some((id) => id.includes("/node_modules/csv-parse/"))
+  );
+  expect(reader).toBeDefined();
+  for (const file of dependencies)
+    expect(
+      modules[file]?.some((id) => /\/(?:react|react-dom)\//.test(id))
+    ).toBe(false);
+
+  await api(page);
+  await page.goto("/");
+  const warmed = page.waitForResponse(`**/${reader}`);
+  await page.getByRole("button", { name: "Import list", exact: true }).click();
+  expect((await warmed).ok()).toBe(true);
+});
+
+test("cold public graph and requests exclude optional JS and admin CSS", async ({
+  page,
+}) => {
+  const seen = staticAssets(
+    manifest["index.html"].file,
+    fileFor("/src/routes/index.tsx?tsr-split=component")
+  );
   for (const file of Object.values(feature)) expect(seen.has(file)).toBe(false);
   // Retry cache-busts only the entry: its static dependencies must already be in
   // the successfully loaded homepage graph, never another failed optional module.

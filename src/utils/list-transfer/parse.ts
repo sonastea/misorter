@@ -1,12 +1,11 @@
 import * as v from "valibot";
 import {
+  decodeSource,
   type DraftResult,
   editableCandidate,
   type ImportIssue,
-  LIST_TRANSFER_LIMITS,
   NativeListSchema,
   type NativeProgress,
-  utf8ByteLength,
   validationIssues,
 } from "@/utils/list-transfer/schema";
 import { readBattle, replay } from "@/utils/sort-engine";
@@ -19,27 +18,8 @@ const failure = (code: string, message: string): DraftResult => ({
 
 /** Native-only parser: failures never fall back to text or another adapter. */
 export function parseNativeJson(source: string | Uint8Array): DraftResult {
-  const bytes =
-    typeof source === "string" ? utf8ByteLength(source) : source.byteLength;
-  if (bytes > LIST_TRANSFER_LIMITS.maxBytes) {
-    return failure(
-      "input_size",
-      "Import at most 1 MiB (1,048,576 UTF-8 bytes)."
-    );
-  }
-
-  let text: string;
-  try {
-    text =
-      typeof source === "string"
-        ? source
-        : new TextDecoder("utf-8", { fatal: true }).decode(source);
-  } catch {
-    return failure(
-      "invalid_utf8",
-      "Save the file as UTF-8 text and try again."
-    );
-  }
+  const text = decodeSource(source);
+  if (typeof text !== "string") return { success: false, issues: [text] };
   if (text.includes("\0")) {
     return failure(
       "nul",
@@ -49,7 +29,7 @@ export function parseNativeJson(source: string | Uint8Array): DraftResult {
 
   let input: unknown;
   try {
-    input = JSON.parse(text.replace(/^\uFEFF/, ""));
+    input = JSON.parse(text);
   } catch {
     return failure(
       "json_syntax",

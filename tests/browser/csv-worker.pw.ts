@@ -168,9 +168,8 @@ test("a CSV chosen after going offline still reads once Import has opened", asyn
   context,
 }) => {
   await mockTrpc(page);
-  const reader = page.waitForResponse((response) =>
-    response.url().includes("csv-parse")
-  );
+  // In dev the adapter's .ts response precedes the actual parser dependency.
+  const reader = page.waitForResponse(/csv-parse[^/]*\.js(?:\?|$)/);
   await page.goto("/");
   await page.getByRole("button", { name: "Import list", exact: true }).click();
   // The dialog loads the CSV reader before any CSV is chosen.

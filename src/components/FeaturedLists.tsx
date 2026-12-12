@@ -9,16 +9,10 @@ import {
   Transition,
   TransitionChild,
 } from "@headlessui/react";
+import { Icon, closePath } from "@/components/Icon";
 import type { FeaturedPreview, List } from "@router/listing";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  Dispatch,
-  Fragment,
-  SetStateAction,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { Fragment, useId, useRef, useState } from "react";
 
 /** Where "Open selected list" stands with the chosen list. */
 type Opening = "loading" | "failed" | "missing";
@@ -30,28 +24,24 @@ const describe = ({ itemCount, preview }: FeaturedPreview) =>
 
 const FeaturedLists = ({
   data,
-  isLoading,
   isFetching,
   onRefresh,
   open,
   toggleOpen,
   selectedList,
   setSelectedList,
-  title,
   updateList,
   prefetchList,
   loadList,
   replaces = 0,
 }: {
   data: FeaturedPreview[] | undefined;
-  isLoading: boolean;
   isFetching: boolean;
   onRefresh: () => void;
   open: boolean;
   toggleOpen: () => void;
   selectedList: string;
-  setSelectedList: Dispatch<SetStateAction<string>>;
-  title: string;
+  setSelectedList: (label: string) => void;
   updateList: (data: List) => void;
   /** Starts loading a full list the user is likely to choose. */
   prefetchList: (label: string) => void;
@@ -72,6 +62,7 @@ const FeaturedLists = ({
   const requestRef = useRef(0);
   const lists = data?.filter((list) => !removed.has(list.label));
   const loading = opening === "loading";
+  const hasSelection = lists?.some((list) => list.label === selectedList);
 
   const close = () => {
     requestRef.current++;
@@ -90,7 +81,7 @@ const FeaturedLists = ({
 
   const tryList = async () => {
     const label = selectedList;
-    if (!lists?.some((list) => list.label === label)) return;
+    if (!hasSelection) return;
     if (replaces > 0 && !confirming) {
       setConfirming(true);
       return;
@@ -146,31 +137,22 @@ const FeaturedLists = ({
           />
           <DialogPanel className="featuredLists-panel">
             <div className="featuredLists-header">
-              <DialogTitle className="featuredLists-title">{title}</DialogTitle>
+              <DialogTitle className="featuredLists-title">
+                Trending Lists
+              </DialogTitle>
               <div className="flex gap-2">
                 <button
-                  onClick={() => {
-                    onRefresh();
-                  }}
+                  onClick={onRefresh}
                   type="button"
                   className="featuredLists-close ui-focus-visible:ring-once-hover dark:ui-focus-visible:ring-once ui-focus-visible:ring-2 focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed"
                   title="Refresh featured lists"
                   disabled={isFetching}
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  <Icon
+                    strokeWidth={2}
                     className={`featuredLists-closeIcon ${isFetching ? "animate-spin" : ""}`}
-                  >
-                    <polyline points="23 4 23 10 17 10"></polyline>
-                    <polyline points="1 20 1 14 7 14"></polyline>
-                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-                  </svg>
+                    path="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+                  />
 
                   <span className="sr-only">Refresh featured lists</span>
                 </button>
@@ -179,19 +161,11 @@ const FeaturedLists = ({
                   type="button"
                   className="featuredLists-close ui-focus-visible:ring-once-hover dark:ui-focus-visible:ring-once ui-focus-visible:ring-2 focus:outline-hidden"
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  <Icon
                     className="featuredLists-closeIcon"
-                  >
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                  </svg>
+                    strokeWidth={2}
+                    path={closePath}
+                  />
 
                   <span className="sr-only">Close featured lists modal</span>
                 </button>
@@ -207,51 +181,28 @@ const FeaturedLists = ({
               value={selectedList}
               onChange={choose}
             >
-              {isLoading ? (
-                <svg
-                  className="self-center animate-spin -ml-1 mr-3 h-5 w-5 text-light-text-primary dark:text-dark-text-primary"
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  />
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  />
-                </svg>
-              ) : (
-                lists?.map((list) => (
-                  <Radio
-                    key={list.label}
-                    value={list.label}
-                    onPointerEnter={() => prefetchList(list.label)}
-                    onFocus={() => prefetchList(list.label)}
-                    className={({ checked }) => {
-                      const baseClasses =
-                        "featuredLists-option border border-dark-bg-secondary/25 hover:text-once-strong dark:hover:text-once relative justify-between mt-2 dark:bg-dark-bg-tertiary cursor-pointer rounded-lg px-5 py-4 shadow-md outline-offset-2 data-focus:outline-2 data-focus:outline-once-strong dark:data-focus:outline-once";
-                      const dynamicClasses = checked
-                        ? "text-once-strong dark:text-once ring-1 ring-once-strong dark:ring-once"
-                        : "dark:text-dark-text-primary dark:bg-dark-bg-tertiary";
+              {lists?.map((list) => (
+                <Radio
+                  key={list.label}
+                  value={list.label}
+                  onPointerEnter={() => prefetchList(list.label)}
+                  onFocus={() => prefetchList(list.label)}
+                  className={({ checked }) => {
+                    const baseClasses =
+                      "featuredLists-option border border-dark-bg-secondary/25 hover:text-once-strong dark:hover:text-once relative justify-between mt-2 dark:bg-dark-bg-tertiary cursor-pointer rounded-lg px-5 py-4 shadow-md outline-offset-2 data-focus:outline-2 data-focus:outline-once-strong dark:data-focus:outline-once";
+                    const dynamicClasses = checked
+                      ? "text-once-strong dark:text-once ring-1 ring-once-strong dark:ring-once"
+                      : "dark:text-dark-text-primary dark:bg-dark-bg-tertiary";
 
-                      return `${baseClasses} ${dynamicClasses}`.trim();
-                    }}
-                  >
-                    {list.title}
-                    <Description className="text-[0.8125rem] text-light-text-secondary dark:text-dark-text-primary/85 line-clamp-2">
-                      {describe(list)}
-                    </Description>
-                  </Radio>
-                ))
-              )}
+                    return `${baseClasses} ${dynamicClasses}`.trim();
+                  }}
+                >
+                  {list.title}
+                  <Description className="text-[0.8125rem] text-light-text-secondary dark:text-dark-text-primary/85 line-clamp-2">
+                    {describe(list)}
+                  </Description>
+                </Radio>
+              ))}
             </RadioGroup>
             <div className="featuredLists-buttonContainer">
               {opening === "failed" && (
@@ -282,11 +233,7 @@ const FeaturedLists = ({
                 aria-describedby={confirming ? confirmId : undefined}
                 className="featuredLists-try ui-focus-visible:ring-light-text-primary dark:ui-focus-visible:ring-dark-text-primary ui-focus-visible:ring-2 focus:outline-hidden"
                 aria-busy={loading}
-                disabled={
-                  isLoading ||
-                  loading ||
-                  !lists?.some((list) => list.label === selectedList)
-                }
+                disabled={loading || !hasSelection}
               >
                 {loading
                   ? "Loading list…"

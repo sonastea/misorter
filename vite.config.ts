@@ -48,11 +48,31 @@ export default defineConfig({
               priority: 20,
             },
             {
+              // The parser worker shares validation, never React or the editor.
+              name: "schema",
+              test: /\/utils\/list-transfer\/schema\.ts$/,
+              priority: 15,
+            },
+            {
               // All static dependencies of a deferred feature must already be
               // loaded. This keeps retrying its entry URL sufficient after a
-              // failed native import.
+              // failed native import. Keep the shared controls together rather
+              // than making separate startup requests for each field type.
               name: "feature-loading",
-              test: /\/(?:utils\/(?:react-keys|sort-engine)\.ts|components\/(?:ConfirmModal|Icon|ListTransferStatus)\.tsx|select\/select\.js|hooks\/use-resolve-button-type\.js|@headlessui\/react\/dist\/utils\/bugs\.js)$/,
+              test: (id) =>
+                /\/utils\/(?:notice|react-keys|sort-engine)\.ts$/.test(id) ||
+                /\/components\/(?:ConfirmModal|Icon|ListTransferStatus|ThemeToggle)\.tsx$/.test(
+                  id
+                ) ||
+                /\/@headlessui\/react\/dist\/components\/(?:button|field|input|radio-group|select|switch|textarea)\//.test(
+                  id
+                ),
+              priority: 10,
+            },
+            {
+              // Shared by the editor and its deferred features, not admin.
+              name: "editor-shared",
+              test: /\/(?:components\/(?:FeatureLoadStatus|ListPager)\.tsx|hooks\/useFeatureRequest\.ts|utils\/(?:sort-progress|tip-dismissal|list-transfer\/draft)\.ts)$/,
               priority: 10,
             },
           ],
@@ -60,8 +80,6 @@ export default defineConfig({
       },
     },
   },
-  // The list parser worker loads csv-parse on demand, which needs ES output.
-  worker: { format: "es" },
   plugins: [
     featureUrls(),
     homepagePreload(),

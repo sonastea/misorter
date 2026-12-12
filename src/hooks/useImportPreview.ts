@@ -114,7 +114,7 @@ export function useImportPreview() {
           ? from
           : new Uint8Array(await from.arrayBuffer());
       if (request !== revisionRef.current) return;
-      const { result, validation } = await parseListOffMainThread(input, {
+      const result = await parseListOffMainThread(input, {
         ...parseOptions,
         filename: typeof from === "string" ? undefined : from.name,
       });
@@ -139,7 +139,7 @@ export function useImportPreview() {
         mapping: result,
         issues,
         preview: draft,
-        validation,
+        validation: result.validation,
         records: result.records ?? draft.items.map((_, index) => index),
         fileProgress: progressFor(result),
       });

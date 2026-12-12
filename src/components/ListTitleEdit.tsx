@@ -8,14 +8,12 @@ const ListTitleEdit = ({
   title,
   setTitle,
   oldTitle,
-  setOldTitle,
-  setEditTitle,
+  onDone,
 }: {
   title: string;
   setTitle: (value: string) => void;
-  oldTitle: string | undefined;
-  setOldTitle: (value: string) => void;
-  setEditTitle: (value: boolean) => void;
+  oldTitle: string;
+  onDone: () => void;
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,22 +30,14 @@ const ListTitleEdit = ({
       inputRef.current?.focus();
       return;
     }
-    setError(null);
-
-    if (title === oldTitle) {
-      setEditTitle(false);
-      return;
-    }
-
     // Title edits stay local like item edits; a changed title forks on Start.
-    setOldTitle(title);
-    toast.success("List title updated.");
-    setEditTitle(false);
+    if (title !== oldTitle) toast.success("List title updated.");
+    onDone();
   };
 
   const handleCancel = () => {
-    setTitle(oldTitle ?? "misorter");
-    setEditTitle(false);
+    setTitle(oldTitle);
+    onDone();
   };
 
   return (

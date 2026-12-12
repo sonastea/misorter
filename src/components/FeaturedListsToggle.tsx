@@ -1,9 +1,6 @@
 import { Button } from "@headlessui/react";
 import { type RefObject, useState } from "react";
-import {
-  rememberTrendingTipDismissal,
-  trendingTipWasDismissed,
-} from "@/components/TrendingTip";
+import { trendingTip } from "@/components/TrendingTip";
 
 const invitesKey = "misorter:trending-invites:v1";
 /** Arrivals that flicker the flame before trending lists are ever opened. */
@@ -17,7 +14,7 @@ let invitedThisVisit: boolean | undefined;
 function shouldInvite() {
   if (invitedThisVisit !== undefined) return invitedThisVisit;
   invitedThisVisit = false;
-  if (trendingTipWasDismissed()) return false;
+  if (trendingTip.isDismissed()) return false;
   try {
     const shown = Number(localStorage.getItem(invitesKey)) || 0;
     if (shown >= MAX_INVITES) return false;
@@ -62,7 +59,7 @@ const FeaturedListsToggle = ({
 }) => {
   const [invite] = useState(shouldInvite);
   const explore = () => {
-    rememberTrendingTipDismissal();
+    trendingTip.dismiss();
     buttonRef?.current?.focus();
     toggleFeaturedLists();
   };

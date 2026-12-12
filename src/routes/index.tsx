@@ -1,4 +1,4 @@
-import { List } from "@router/listing";
+import type { List } from "@router/listing";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import FeatureLoadStatus from "@/components/FeatureLoadStatus";
@@ -13,10 +13,7 @@ import { toast } from "@/utils/notify";
 import ListItemsSkeletonLoader from "@/components/ListItemsSkeletonLoader";
 import ListTitle from "@/components/ListTitle";
 import ListTitleEdit from "@/components/ListTitleEdit";
-import UsageTips, {
-  rememberUsageTipsDismissal,
-  usageTipsWereDismissed,
-} from "@/components/UsageTips";
+import UsageTips, { quickTips } from "@/components/UsageTips";
 import TrendingTip from "@/components/TrendingTip";
 import Setup from "@/components/Setup";
 import type { loadSort } from "@/utils/feature-loaders";
@@ -26,11 +23,7 @@ import NoticeBanner from "@/components/NoticeBanner";
 import SupportForm from "@/components/SupportForm";
 import { trpc, queryClient } from "@utils/trpc";
 import ThemeToggle from "@/components/ThemeToggle";
-import {
-  combineDrafts,
-  importedItems,
-  type ImportMode,
-} from "@/utils/list-transfer/draft";
+import { importedItems, type ImportMode } from "@/utils/list-transfer/draft";
 import { type ListDraft } from "@/utils/list-transfer/schema";
 
 export type ListItem = {
@@ -43,6 +36,14 @@ type ShareRequest = {
   title: string;
   sourceLabel?: string;
 };
+
+const manualRefresh = {
+  refetchOnMount: false,
+  refetchInterval: false,
+  refetchOnReconnect: false,
+  refetchOnWindowFocus: false,
+  retry: false,
+} as const;
 
 type IndexSearch = {
   list?: string;
@@ -78,9 +79,10 @@ function Home() {
   const { list: listLabel, code, state } = Route.useSearch();
   const navigate = useNavigate();
 
-  const [editTitle, setEditTitle] = useState<boolean>(false);
-  const [title, setTitle] = useState<string>("misorter");
-  const [oldTitle, setOldTitle] = useState<string>();
+  const [title, setTitle] = useState("misorter");
+  const [editingFrom, setEditingFrom] = useState<string>();
+  const editTitle = editingFrom !== undefined;
+  const finishEditing = () => setEditingFrom(undefined);
   const [list, setList] = useState<ListItem[]>([]);
   // Keep the draft across Setup remounts without rendering Home on each key.
   const itemDraftRef = useRef("");
@@ -91,14 +93,16 @@ function Home() {
     itemDraftRef.current = value;
     if (wasEmpty !== (value.length === 0)) setHasItemDraft(value.length > 0);
   }, []);
-  const [startSort, setStartSort] = useState<boolean>(false);
-  const [resumeSort, setResumeSort] = useState(false);
-  const [sortModule, setSortModule] =
-    useState<Awaited<ReturnType<typeof loadSort>>>();
-  const Sort = sortModule?.default;
-  const [getListOnce, setGetListOnce] = useState<boolean>(false);
-  const [initialListSize, setInitialListSize] = useState<number>(-1);
-  const [currentListData, setCurrentListData] = useState<Partial<List>>({});
+  const [sorting, setSorting] = useState<{
+    Sort: Awaited<ReturnType<typeof loadSort>>["default"];
+    resume: boolean;
+  }>();
+  // Edits replace the array. Undo Clear restores it, including its shared link.
+  const [shared, setShared] = useState<{
+    label: string;
+    title: string;
+    list: ListItem[];
+  }>();
   // An applied import was validated as a whole; Start can reuse that while
   // the title and list keep the identities set here.
   const [validatedDraft, setValidatedDraft] = useState<{
@@ -112,47 +116,45 @@ function Home() {
   const tipsRef = useRef<HTMLElement>(null);
   const addItemRef = useRef<HTMLInputElement>(null);
   const trendingButtonRef = useRef<HTMLButtonElement>(null);
-  const [tipsDismissed, setTipsDismissed] = useState(usageTipsWereDismissed);
+  const [tipsDismissed, setTipsDismissed] = useState(quickTips.isDismissed);
   const [tipsReady, setTipsReady] = useState(false);
   // Only one automatic introduction per visit. Trending discovery can wait
   // until the next visit after the general tips have been dismissed.
   const [allowFeaturedDiscovery] = useState(tipsDismissed);
   const dismissUsageTips = useCallback(() => {
-    rememberUsageTipsDismissal();
+    quickTips.dismiss();
     setTipsDismissed(true);
   }, []);
-  // Tracks which server label we've already applied to local state.
-  // State (not a ref) so `enabled` below re-evaluates reactively.
-  // Prevents refetch + re-apply when the data is already in hand
-  // (e.g. just picked from featured lists).
-  const [appliedLabel, setAppliedLabel] = useState<string | null>(null);
-
   // Featured Lists
   const [selectedList, setSelectedList] = useState<string>("");
   // The dialog opens once the user asked for it and the data is in hand.
   const [featuredRequested, setFeaturedRequested] = useState(false);
   const featured = useQuery({
     ...trpc.listing.getFeatured.queryOptions(),
-    refetchOnMount: false,
-    refetchInterval: false,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
-    retry: false,
+    ...manualRefresh,
   });
   const featuredReady = featured.data !== undefined;
   const open = featuredRequested && featuredReady;
 
   const { data, isFetching, isError, refetch } = useQuery({
     ...trpc.listing.get.queryOptions({ label: listLabel ?? "" }),
-    refetchOnMount: false,
-    refetchInterval: false,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
-    retry: false,
+    ...manualRefresh,
     enabled: !!listLabel,
   });
 
-  const createVisit = useMutation(trpc.listing.createVisit.mutationOptions());
+  const { mutate: recordVisit } = useMutation(
+    trpc.listing.createVisit.mutationOptions()
+  );
+  const rememberSharedList = useCallback(
+    (data: List, rows: ListItem[], source: "NEW" | "URL" | "FEATURED") => {
+      // Seed the query before navigating, without replacing the editor's rows.
+      const { label, title } = data;
+      queryClient.setQueryData(featuredListQuery(label).queryKey, data);
+      setShared({ label, title, list: rows });
+      recordVisit({ label, source });
+    },
+    [recordVisit]
+  );
   // Persistence outlives Setup, but only the unchanged draft may adopt its link.
   const createList = useMutation(trpc.listing.create.mutationOptions());
   const activeShareRequestRef = useRef<ShareRequest | null>(null);
@@ -163,20 +165,9 @@ function Home() {
     },
     [list, title, listLabel]
   );
+  const sharedItems = shared?.list === list;
   const shareLabel =
-    getListOnce &&
-    initialListSize === list.length &&
-    title === currentListData.title
-      ? currentListData.label
-      : undefined;
-  // An edited draft that opening a trending list would overwrite. An
-  // unchanged shared list can be reopened from its link, so it isn't at risk.
-  const unsavedItems =
-    getListOnce &&
-    initialListSize === list.length &&
-    title === currentListData.title
-      ? 0
-      : list.length;
+    sharedItems && shared.title === title ? shared.label : undefined;
   const sharePending =
     createList.isPending &&
     shareRequest?.list === list &&
@@ -188,9 +179,7 @@ function Home() {
     draft: ListDraft,
     resume: boolean
   ) => {
-    setSortModule(module);
-    setResumeSort(resume);
-    setStartSort(true);
+    setSorting({ Sort: module.default, resume });
     if (shareLabel || activeShareRequestRef.current) return;
 
     const request = { list, title, sourceLabel: listLabel };
@@ -201,22 +190,13 @@ function Home() {
         if (activeShareRequestRef.current !== request) return;
         activeShareRequestRef.current = null;
         setShareRequest(null);
-        queryClient.setQueryData(
-          trpc.listing.get.queryOptions({ label: created.label }).queryKey,
-          created
-        );
-        // Adopt metadata without replacing list identity or restarting Sort.
         // Block the previous URL's data until navigation commits the new label.
         detachedLabelRef.current = listLabel;
-        setAppliedLabel(created.label);
-        setCurrentListData(created);
-        setInitialListSize(list.length);
-        setGetListOnce(true);
+        rememberSharedList(created, list, "NEW");
         void navigate({
           to: "/",
           search: (previous) => ({ ...previous, list: created.label }),
         });
-        createVisit.mutate({ label: created.label, source: "NEW" });
         toast.success("Successfully created link to list.");
       },
       onError: () => {
@@ -231,9 +211,9 @@ function Home() {
   const canShowUsageTips =
     !tipsDismissed &&
     !listLabel &&
-    !currentListData.label &&
+    !shared &&
     !code &&
-    !startSort &&
+    !sorting &&
     !isFetching &&
     !editTitle &&
     !open &&
@@ -268,37 +248,17 @@ function Home() {
       void featured.refetch();
   };
 
-  // Single batched state update for a server-loaded list.
-  // Replaces the old setList([]) + N× setList(prev => [...prev]) loop.
-  // Also seeds the `listing.get` query cache synchronously, so the
-  // subsequent navigate to ?list=<label> is a cache hit — no network fetch.
-  // (Seeding is sync, unlike setState, so there's no race with navigate.)
   const applyServerList = useCallback(
     (serverData: List, source: "URL" | "FEATURED") => {
-      const cacheValue: List = {
-        label: serverData.label,
-        title: serverData.title,
-        items: serverData.items.map((item) => ({ value: item.value })),
-      };
-      queryClient.setQueryData(
-        trpc.listing.get.queryOptions({ label: serverData.label }).queryKey,
-        cacheValue
-      );
-      setCurrentListData(serverData);
-      setList(
-        serverData.items.map((item) => ({
-          id: crypto.randomUUID(),
-          value: item.value,
-        }))
-      );
+      const rows = importedItems([], serverData, "replace");
+      rememberSharedList(serverData, rows, source);
+      setList(rows);
       setTitle(serverData.title);
-      setOldTitle(serverData.title);
-      setInitialListSize(serverData.items.length);
-      setGetListOnce(true);
-      setAppliedLabel(serverData.label);
-      createVisit.mutate({ label: serverData.label, source });
+      setEditingFrom((previous) =>
+        previous === undefined ? undefined : serverData.title
+      );
     },
-    [createVisit]
+    [rememberSharedList]
   );
 
   const selectFeaturedList = useCallback(
@@ -312,31 +272,17 @@ function Home() {
   const applyImportedList = (
     imported: ListDraft,
     mode: ImportMode,
-    combined?: ListDraft
+    combined: ListDraft
   ) => {
-    // The dialog validated the combined draft; don't validate 1,000 items again.
-    const result = combined
-      ? { success: true as const, draft: combined }
-      : combineDrafts(
-          { title, items: list.map(({ value }) => ({ value })) },
-          imported,
-          mode
-        );
-    if (!result.success) return;
     // Block the old response immediately, before the router commits its search update.
     detachedLabelRef.current = listLabel;
     const nextList = importedItems(list, imported, mode);
     setList(nextList);
-    setValidatedDraft({ title: result.draft.title, list: nextList });
-    setTitle(result.draft.title);
-    setOldTitle(result.draft.title);
+    setValidatedDraft({ title: combined.title, list: nextList });
+    setTitle(combined.title);
     onItemDraftChange("");
-    setEditTitle(false);
-    setStartSort(false);
-    setGetListOnce(false);
-    setInitialListSize(-1);
-    setCurrentListData({});
-    setAppliedLabel(null);
+    finishEditing();
+    setShared(undefined);
     setSelectedList("");
     void navigate({
       to: "/",
@@ -379,11 +325,21 @@ function Home() {
       detachedLabelRef.current === data.label
     )
       return;
-    if (appliedLabel === data.label) return;
+    if (shared?.label === data.label) return;
     // Intentional editable-copy sync: server data -> local list state, once per label.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    applyServerList(data as List, "URL");
-  }, [data, listLabel, appliedLabel, applyServerList]);
+    applyServerList(data, "URL");
+  }, [data, listLabel, shared, applyServerList]);
+
+  const sharedListStatus = (
+    <FeatureLoadStatus
+      name="shared list"
+      loading={isFetching}
+      error={!isFetching && isError}
+      onRetry={() => void refetch()}
+      onCancel={cancelSharedList}
+    />
+  );
 
   return (
     <>
@@ -396,19 +352,15 @@ function Home() {
             <ListTitleEdit
               title={title}
               setTitle={setTitle}
-              oldTitle={oldTitle}
-              setOldTitle={setOldTitle}
-              setEditTitle={setEditTitle}
+              oldTitle={editingFrom}
+              onDone={finishEditing}
             />
           ) : (
             <ListTitle
               title={title}
-              setEditTitle={(val) => {
-                if (val) {
-                  setOldTitle(title);
-                  focusTitleRef.current = true;
-                }
-                setEditTitle(val);
+              onEdit={() => {
+                setEditingFrom(title);
+                focusTitleRef.current = true;
               }}
               focusRef={focusTitleRef}
               containerRef={titleRegionRef}
@@ -417,55 +369,33 @@ function Home() {
             />
           )}
 
-          {listLabel && !startSort && !isFetching && (
-            <FeatureLoadStatus
-              name="shared list"
-              loading={false}
-              error={isError}
-              onRetry={() => void refetch()}
-              onCancel={cancelSharedList}
-            />
-          )}
+          {listLabel && !sorting && !isFetching && sharedListStatus}
           {listLabel && data === null && !isFetching && (
             <p className="home-inputErrorMessage" role="alert">
               This list is no longer available. Start a new one below.
             </p>
           )}
-          {isFetching && (
-            <ListItemsSkeletonLoader
-              status={
-                <FeatureLoadStatus
-                  name="shared list"
-                  loading
-                  error={false}
-                  onRetry={() => void refetch()}
-                  onCancel={cancelSharedList}
-                />
-              }
-            />
-          )}
+          {isFetching && <ListItemsSkeletonLoader status={sharedListStatus} />}
 
-          {!isFetching && !startSort && (
+          {!isFetching && !sorting && (
             <Setup
               onStartSort={startSorting}
               onImport={applyImportedList}
               {...{
                 title,
-                initialListSize,
+                sharedItems,
                 list,
                 setList,
-                getListOnce,
-                setGetListOnce,
                 getItemDraft,
                 onItemDraftChange,
-                setEditTitle,
+                finishEditing,
                 validatedDraft,
                 addItemRef,
               }}
             />
           )}
           {!isFetching &&
-            !startSort &&
+            !sorting &&
             (canShowUsageTips && tipsReady ? (
               <UsageTips
                 onDismiss={dismissUsageTips}
@@ -490,14 +420,14 @@ function Home() {
               />
             ))}
 
-          {startSort && Sort && (
-            <Sort
+          {sorting && (
+            <sorting.Sort
               title={title}
               ogList={list}
-              setStartSort={setStartSort}
+              onBack={() => setSorting(undefined)}
               shareLabel={shareLabel}
               sharePending={sharePending}
-              resume={resumeSort}
+              resume={sorting.resume}
             />
           )}
         </main>
@@ -512,7 +442,6 @@ function Home() {
 
         <FeaturedLists
           data={featured.data}
-          isLoading={featured.isLoading}
           isFetching={featured.isFetching}
           onRefresh={() => {
             void featured.refetch({ cancelRefetch: false });
@@ -521,11 +450,10 @@ function Home() {
           toggleOpen={toggleFeaturedLists}
           selectedList={selectedList}
           setSelectedList={setSelectedList}
-          title="Trending Lists"
           updateList={selectFeaturedList}
           prefetchList={prefetchFeaturedList}
           loadList={loadFeaturedList}
-          replaces={unsavedItems}
+          replaces={shareLabel ? 0 : list.length}
         />
       </div>
     </>

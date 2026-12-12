@@ -107,6 +107,58 @@ export function encodeNativeJson(
 export const utf8ByteLength = (text: string): number =>
   new TextEncoder().encode(text).byteLength;
 
+export const sourceTitle = (filename?: string) =>
+  filename ? filename.replace(/\.[^.]*$/, "") : "misorter";
+
+/** Bound the raw input before decoding, on the page and in the CSV worker. */
+export function decodeSource(
+  source: string | Uint8Array
+): string | ImportIssue {
+  const size =
+    typeof source === "string" ? utf8ByteLength(source) : source.byteLength;
+  if (size > LIST_TRANSFER_LIMITS.maxBytes)
+    return {
+      severity: "error",
+      code: "input_size",
+      message: "Import at most 1 MiB (1,048,576 UTF-8 bytes).",
+    };
+  try {
+    const text =
+      typeof source === "string"
+        ? source
+        : new TextDecoder("utf-8", { fatal: true }).decode(source);
+    return text.replace(/^\uFEFF/, "");
+  } catch {
+    return {
+      severity: "error",
+      code: "invalid_utf8",
+      message: "Save the file as UTF-8 text and try again.",
+    };
+  }
+}
+
+/** Retain decoded text for format detection even when it contains binary data. */
+export function readListSource(source: string | Uint8Array): {
+  text: string;
+  issue?: ImportIssue;
+} {
+  const text = decodeSource(source);
+  if (typeof text !== "string") return { text: "", issue: text };
+  // Tab and line endings remain valid text.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u.test(text))
+    return {
+      text,
+      issue: {
+        severity: "error",
+        code: text.includes("\0") ? "nul" : "binary",
+        message:
+          "Choose a UTF-8 text file without NUL or binary control characters.",
+      },
+    };
+  return { text };
+}
+
 const fitsCanonicalSize = (
   draft: { title: string; items: { value: string }[] },
   progress?: NativeProgress

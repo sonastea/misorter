@@ -14,3 +14,8 @@ declare module "virtual:feature-urls/Toaster" {
   const url: string;
   export default url;
 }
+
+declare module "virtual:feature-urls/ParseWorker" {
+  const url: string;
+  export default url;
+}

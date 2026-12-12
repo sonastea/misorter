@@ -279,7 +279,7 @@ test("admin computed styles match the captured baseline across themes and viewpo
             "*, *::before, *::after { animation: none !important; transition-duration: 0s !important; }",
         });
         await page.locator(".adminDashboard-searchInput").first().focus();
-        await page.locator(".adminDashboard-expandButton").first().hover();
+        const expand = page.locator(".adminDashboard-expandButton").first();
         const snapshot = () =>
           page.evaluate(() => {
             for (const animation of document.getAnimations()) {
@@ -327,34 +327,25 @@ test("admin computed styles match the captured baseline across themes and viewpo
             });
           });
         await page.evaluate(() => document.fonts.ready);
+        await expand.hover();
         const after = await snapshot();
-        await page.evaluate(() =>
-          document
-            .querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')
-            .forEach((link) => {
-              link.disabled = true;
-            })
-        );
+        // Keep the page styled during the swap so the viewport doesn't jump.
         const beforeSheet = await page.addStyleTag({ content: baseline });
-        await page.evaluate(async () => {
-          document.body.getBoundingClientRect();
-          await document.fonts.ready;
-        });
+        const disableStyles = (disabled: boolean) =>
+          page.evaluate((disabled) => {
+            for (const link of document.querySelectorAll<HTMLLinkElement>(
+              'link[rel="stylesheet"]'
+            ))
+              link.disabled = disabled;
+          }, disabled);
+        await disableStyles(true);
+        await page.evaluate(() => document.fonts.ready);
+        await expand.hover();
         const before = await snapshot();
         expect(after, `${route} ${width}px ${theme}`).toEqual(before);
-        await beforeSheet.evaluate((element) =>
-          element.parentNode?.removeChild(element)
-        );
-        await page.evaluate(() =>
-          document
-            .querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')
-            .forEach((link) => {
-              link.disabled = false;
-            })
-        );
-        await stable.evaluate((element) =>
-          element.parentNode?.removeChild(element)
-        );
+        await disableStyles(false);
+        for (const sheet of [beforeSheet, stable])
+          await sheet.evaluate((node) => node.parentNode?.removeChild(node));
         await page.evaluate(async () => {
           document.body.getBoundingClientRect();
           await document.fonts.ready;

@@ -1,6 +1,5 @@
 import { Icon, downloadPath } from "@/components/Icon";
 import {
-  useCallback,
   useEffect,
   useEffectEvent,
   useId,
@@ -9,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ListItem } from "src/routes/index";
+import type { ListItem } from "@/routes/index";
 import { deleteCookie, getCookie, setCookie } from "@utils/cookies";
 import { trpc } from "@/utils/trpc";
 import { useMutation } from "@tanstack/react-query";
@@ -38,9 +37,8 @@ import {
 import SortHistory from "@/components/SortHistory";
 import SortFullItems from "@/components/SortFullItems";
 import SortShortcutTips, {
-  rememberSortShortcutTipsDismissal,
   setSortShortcutsEnabled,
-  shouldShowSortShortcutTips,
+  shortcutTip,
   SortShortcutHint,
   sortShortcutsEnabled,
 } from "@/components/SortShortcutTips";
@@ -144,23 +142,40 @@ const inShortcutScope = (target: Element) =>
   target.closest("[data-sort-keys]") !== null ||
   target.closest(interactive) === null;
 
-const Sort = ({
-  title,
-  ogList,
-  setStartSort,
-  shareLabel,
-  sharePending,
-  resume,
-}: {
+type SortProps = {
   title: string;
   ogList: ListItem[];
-  setStartSort: (value: boolean) => void;
+  onBack: () => void;
   shareLabel?: string;
   sharePending: boolean;
   /** Continue from progress saved for this exact list, if any. */
   resume: boolean;
-}) => {
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+};
+
+async function validateTwitchSession() {
+  const authorization = getCookie("Authorization");
+  if (!authorization) return false;
+  try {
+    const data = await fetch("https://id.twitch.tv/oauth2/validate", {
+      headers: { Authorization: authorization },
+    }).then((res) => res.json());
+    if (data?.user_id) {
+      sessionStorage.setItem("twitch_user_id", data.user_id);
+      return true;
+    }
+    if (data?.status === 401) {
+      deleteCookie("Authorization", { secure: true, sameSite: "strict" });
+      return false;
+    }
+  } catch (error) {
+    console.error(error);
+  }
+  return null;
+}
+
+const Sort = (props: SortProps) => {
+  const { ogList, resume } = props;
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   // Reset sort state on list replacement without remounting authentication.
   // `reloaded`: restarted from the save on this device (another tab's).
   const [session, setSession] = useState({
@@ -178,52 +193,9 @@ const Sort = ({
       reloaded: true,
     }));
 
-  let code: string | null = "";
-
-  const validate = useCallback(async () => {
-    const authorization = getCookie("Authorization");
-    if (!authorization) return false;
-
-    try {
-      const data = await fetch("https://id.twitch.tv/oauth2/validate", {
-        method: "GET",
-        headers: {
-          Authorization: authorization,
-        },
-      }).then((res) => res.json());
-      if (data && data.user_id) {
-        sessionStorage.setItem("twitch_user_id", data.user_id);
-        return true;
-      } else if (data.status === 401) {
-        deleteCookie("Authorization", {
-          secure: true,
-          sameSite: "strict",
-        });
-        return false;
-      }
-    } catch (error) {
-      console.error(error);
-    }
-    return null;
-  }, []);
-
-  useEffect(() => {
-    if (!isLoggedIn && !sessionStorage.getItem("twitch_auth_code")) {
-      let active = true;
-      void validate().then((loggedIn) => {
-        if (active && loggedIn !== null) setIsLoggedIn(loggedIn);
-      });
-      return () => {
-        active = false;
-      };
-    }
-  }, [isLoggedIn, validate]);
-
-  if (typeof window !== "undefined" && sessionStorage) {
-    code = sessionStorage.getItem("twitch_auth_code");
-  }
-
-  const exchangeCode = useMutation(
+  const code =
+    typeof window !== "undefined" && sessionStorage.getItem("twitch_auth_code");
+  const { mutate: exchangeCode } = useMutation(
     trpc.twitch.exchangeCode.mutationOptions({
       onSuccess: (data) => {
         setCookie("Authorization", `Bearer ${data.accessToken}`, {
@@ -232,36 +204,35 @@ const Sort = ({
         });
         sessionStorage.removeItem("twitch_auth_code");
         setIsLoggedIn(true);
-        void validate().then((loggedIn) => {
+        void validateTwitchSession().then((loggedIn) => {
           if (loggedIn !== null) setIsLoggedIn(loggedIn);
         });
       },
-      onError: (error) => {
-        console.error(error);
-      },
+      onError: (error) => console.error(error),
     })
   );
 
   useEffect(() => {
-    // Secret stays server-side: the Worker exchanges the code with Twitch.
-    if (code && !isLoggedIn) {
-      exchangeCode.mutate({
-        code,
-        redirectUri: window.location.origin,
-      });
+    if (isLoggedIn) return;
+    if (code) {
+      // Secret stays server-side: the Worker exchanges the code with Twitch.
+      exchangeCode({ code, redirectUri: window.location.origin });
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, isLoggedIn]);
+    let active = true;
+    void validateTwitchSession().then((loggedIn) => {
+      if (active && loggedIn !== null) setIsLoggedIn(loggedIn);
+    });
+    return () => {
+      active = false;
+    };
+  }, [code, isLoggedIn, exchangeCode]);
 
   return (
     <SortSession
-      title={title}
       key={session.version}
-      ogList={ogList}
-      setStartSort={setStartSort}
+      {...props}
       isLoggedIn={isLoggedIn}
-      shareLabel={shareLabel}
-      sharePending={sharePending}
       resume={resume || session.reloaded}
       onReloadSaved={reloadSaved}
     />
@@ -271,33 +242,23 @@ const Sort = ({
 const SortSession = ({
   title,
   ogList,
-  setStartSort,
+  onBack,
   isLoggedIn,
   shareLabel,
   sharePending,
   resume,
   onReloadSaved,
-}: {
-  title: string;
-  ogList: ListItem[];
-  setStartSort: (value: boolean) => void;
+}: SortProps & {
   isLoggedIn: boolean;
-  shareLabel?: string;
-  sharePending: boolean;
-  resume: boolean;
   /** Restart from the progress saved on this device. */
   onReloadSaved: () => void;
 }) => {
-  const [exportOpen, setExportOpen] = useState(false);
   const exporter = useFeatureRequest(loadExport);
   const ListExportDialog = exporter.module?.default;
   const exportDraft = useMemo(
     () => ({ title, items: ogList.map(({ value }) => ({ value })) }),
     [title, ogList]
   );
-  const openExport = () => {
-    void exporter.request(() => setExportOpen(true));
-  };
   const [progressKey] = useState(() =>
     sortProgressKey(ogList.map(({ value }) => value))
   );
@@ -316,7 +277,6 @@ const SortSession = ({
   );
   const finishedSort = view.finished;
   const { option1, option2 } = view;
-  const [goBack, setGoBack] = useState(false);
   const [backMessage, setBackMessage] = useState("");
   const [results, setResults] = useState<ResultRow[] | null>(() =>
     start.eng.finishFlag === 1 ? rankResults(start.eng, ogList) : null
@@ -408,11 +368,10 @@ const SortSession = ({
   };
   // The keys legend, on demand; the first-sort hint sits in the flow.
   const [tipsOpen, setTipsOpen] = useState(false);
-  const [hintOpen, setHintOpen] = useState(shouldShowSortShortcutTips);
+  const [hintOpen, setHintOpen] = useState(() => !shortcutTip.isDismissed());
   const [shortcutsOn, setShortcutsOn] = useState(sortShortcutsEnabled);
   const headerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<HTMLDivElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
   const tipsButtonRef = useRef<HTMLButtonElement>(null);
   const tipsCalloutRef = useRef<HTMLElement>(null);
   const choiceButtonsRef = useRef<
@@ -497,7 +456,7 @@ const SortSession = ({
   const redoStep = () => jumpTo(decisions.length + 1);
 
   const dismissHint = () => {
-    rememberSortShortcutTipsDismissal();
+    shortcutTip.dismiss();
     setHintOpen(false);
   };
   const closeTips = () => {
@@ -608,9 +567,6 @@ const SortSession = ({
     const decision = decisionKeys.get(key);
     if (decision === undefined || finishedSort) return;
     event.preventDefault();
-    // Someone sorting by keyboard doesn't need the keyboard introduction.
-    rememberSortShortcutTipsDismissal();
-    setHintOpen(false);
     flash(decision);
     choose(decision);
   });
@@ -628,7 +584,6 @@ const SortSession = ({
           ? "Your progress is saved on this device. Choose Resume to pick up where you left off, as long as the list stays the same."
           : "This browser couldn’t save your progress, so the battles done here will be lost."
     );
-    setGoBack(true);
   };
 
   const choiceLabels: Record<Decision, string> = {
@@ -642,19 +597,18 @@ const SortSession = ({
     <div className="sort-session" ref={sessionRef}>
       <div
         className="sort-container"
-        ref={containerRef}
         data-shortcuts={shortcutsOn ? undefined : "off"}
         data-finished={finishedSort || undefined}
       >
-        {goBack && (
+        {backMessage && (
           <ConfirmModal
             title="Go back to the list?"
             message={backMessage}
             cancelLabel="Keep ranking"
             confirmLabel="Back to list"
-            onCancel={() => setGoBack(false)}
-            onConfirm={() => setStartSort(false)}
-            open={goBack}
+            onCancel={() => setBackMessage("")}
+            onConfirm={onBack}
+            open
           />
         )}
         {conflict && (
@@ -713,7 +667,7 @@ const SortSession = ({
             aria-label="Export input list"
             title="Export input list"
             aria-disabled={exporter.loading}
-            onClick={openExport}
+            onClick={exporter.open}
           >
             <Icon className="sort-utility-icon" path={downloadPath} />
           </Button>
@@ -884,17 +838,12 @@ const SortSession = ({
         )}
       </div>
 
-      <FeatureLoadStatus
-        name="export"
-        {...exporter}
-        onCancel={exporter.cancel}
-        onRetry={openExport}
-      />
-      {exportOpen && ListExportDialog && (
+      <FeatureLoadStatus name="export" {...exporter} />
+      {ListExportDialog && (
         <ListExportDialog
           draft={exportDraft}
           progress={{ decisions, redo }}
-          onClose={() => setExportOpen(false)}
+          onClose={exporter.close}
         />
       )}
 

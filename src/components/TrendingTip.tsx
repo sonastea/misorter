@@ -1,29 +1,12 @@
 import { Icon, closePath } from "@/components/Icon";
+import { tipDismissal } from "@/utils/tip-dismissal";
 import { Button } from "@headlessui/react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 
-const discoveryKey = "misorter:trending-discovery-dismissed:v1";
-let dismissedThisVisit = false;
-
-/** Whether trending lists were opened (or the tip dismissed) before. */
-export function trendingTipWasDismissed() {
-  if (dismissedThisVisit) return true;
-  try {
-    return !!localStorage.getItem(discoveryKey);
-  } catch {
-    return false;
-  }
-}
-
-/** Opening trending lists any way means the tip has done its job. */
-export function rememberTrendingTipDismissal() {
-  dismissedThisVisit = true;
-  try {
-    localStorage.setItem(discoveryKey, "true");
-  } catch {
-    // Keep dismissal in memory for this visit.
-  }
-}
+export const trendingTip = tipDismissal(
+  "misorter:trending-discovery-dismissed:v1",
+  Boolean
+);
 
 /**
  * A one-time pointer to trending lists, on a later visit than the general
@@ -46,23 +29,21 @@ const TrendingTip = ({
 }) => {
   const [visible, setVisible] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!show || dismissed || trendingTipWasDismissed()) return;
+    if (!show || dismissed || trendingTip.isDismissed()) return;
     const timer = window.setTimeout(() => setVisible(true), 1000);
     return () => window.clearTimeout(timer);
   }, [show, dismissed]);
 
   const dismiss = () => {
     setDismissed(true);
-    rememberTrendingTipDismissal();
+    trendingTip.dismiss();
   };
 
-  if (!visible || !show || dismissed || trendingTipWasDismissed()) return null;
+  if (!visible || !show || dismissed || trendingTip.isDismissed()) return null;
   return (
     <aside
-      ref={panelRef}
       // A click inside focuses the panel so its Escape handler still runs.
       tabIndex={-1}
       className="usageTips-region"

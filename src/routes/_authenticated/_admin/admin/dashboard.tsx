@@ -123,12 +123,14 @@ function Dashboard() {
   }, []);
 
   useEffect(() => {
+    // A no-op search on mount would clear a selection made in the first 300 ms.
+    if (searchTerm === debouncedSearchTerm) return;
     const timer = setTimeout(() => {
       setDebouncedSearchTerm(searchTerm);
       changePage(0);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchTerm, changePage]);
+  }, [searchTerm, debouncedSearchTerm, changePage]);
 
   const toggleSelection = (label: string) => {
     setSelectedLabels((prev) => {

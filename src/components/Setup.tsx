@@ -44,17 +44,15 @@ interface SetupProps {
   onImport: (draft: ListDraft, mode: ImportMode, combined: ListDraft) => void;
   title: string;
   list: ListItem[];
-  initialListSize: number;
+  sharedItems: boolean;
   setList: (x: ListItem[] | ((prev: ListItem[]) => ListItem[])) => void;
-  getListOnce: boolean;
-  setGetListOnce: (x: boolean) => void;
   getItemDraft: () => string;
   onItemDraftChange: (value: string) => void;
-  setEditTitle: (x: boolean) => void;
+  finishEditing: () => void;
   /** A draft already checked on import; Start reuses it while unchanged. */
   validatedDraft?: { title: string; list: ListItem[] };
   /** The add-item field, for focus from outside the editor. */
-  addItemRef?: RefObject<HTMLInputElement | null>;
+  addItemRef: RefObject<HTMLInputElement | null>;
 }
 
 const AddItemInput = memo(function AddItemInput({
@@ -165,20 +163,21 @@ const Setup = ({
   onImport,
   title,
   list,
-  initialListSize,
+  sharedItems,
   setList,
-  getListOnce,
-  setGetListOnce,
   getItemDraft,
   onItemDraftChange,
-  setEditTitle,
+  finishEditing,
   validatedDraft,
   addItemRef,
 }: SetupProps) => {
-  const [importOpen, setImportOpen] = useState(false);
   const [exportDraft, setExportDraft] = useState<ListDraft>();
   const [validationError, setValidationError] = useState<string>();
   const [inputVersion, setInputVersion] = useState(0);
+  useEffect(() => {
+    // Follow the dialog's focus restoration before the next input event.
+    if (inputVersion) queueMicrotask(() => addItemRef.current?.focus());
+  }, [inputVersion, addItemRef]);
   const [page, setPage] = useState(0);
   // A new first item means an add, an import, a reset or another list:
   // all of them start from the first page, where new items appear.
@@ -210,8 +209,6 @@ const Setup = ({
     scrollAfterPageRef.current = true;
     setPage(next);
   };
-  const ownAddItemRef = useRef<HTMLInputElement>(null);
-  const setupRef = addItemRef ?? ownAddItemRef;
   // Removing the only row on a page moves to the page before it; focus
   // follows to its last row (or the add field once the list is empty).
   const focusAfterRemoveRef = useRef(false);
@@ -220,21 +217,16 @@ const Setup = ({
     focusAfterRemoveRef.current = false;
     const buttons =
       listRef.current?.querySelectorAll<HTMLElement>(".home-removeItem");
-    (buttons?.[buttons.length - 1] ?? setupRef.current)?.focus();
+    (buttons?.[buttons.length - 1] ?? addItemRef.current)?.focus();
   });
   const importer = useFeatureRequest(loadImport);
   const exporter = useFeatureRequest(loadExport);
-  const sorter = useFeatureRequest(loadSort);
   const ListImportDialog = importer.module?.default;
   const ListExportDialog = exporter.module?.default;
   const currentDraft = useMemo(
     () => ({ title, items: list.map(({ value }) => ({ value })) }),
     [title, list]
   );
-  const exportSnapshotRef = useRef<ListDraft>(undefined);
-  const latestStartRef = useRef<
-    (module: Awaited<ReturnType<typeof loadSort>>, resume: boolean) => void
-  >(() => {});
   const resumeRequestRef = useRef(false);
   // The last title/list pair that passed, so Start and its post-download
   // preflight don't validate an unchanged 1,000-item draft twice.
@@ -261,17 +253,7 @@ const Setup = ({
   // Start makes a share link, except for an unchanged shared list, which
   // already has one.
   const createsLink =
-    !savedProgress &&
-    list.length >= 2 &&
-    !validationError &&
-    !(getListOnce && initialListSize === list.length);
-  const openImport = () => {
-    void importer.request(() => setImportOpen(true));
-  };
-  const openExport = () => {
-    void exporter.request(() => setExportDraft(exportSnapshotRef.current));
-  };
-
+    !savedProgress && list.length >= 2 && !validationError && !sharedItems;
   const checkList = () => {
     setValidationError(undefined);
     if (list.length < 2) {
@@ -279,8 +261,7 @@ const Setup = ({
       return false;
     }
 
-    // fetched a list and it's the same list
-    if (getListOnce && initialListSize === list.length) return true;
+    if (sharedItems) return true;
     // Same draft identity as one already validated: nothing changed.
     for (const valid of [lastValidRef.current, validatedDraft]) {
       if (valid?.list === list && valid.title === title) return true;
@@ -293,20 +274,15 @@ const Setup = ({
     lastValidRef.current = { title, list };
     return true;
   };
-  // Read the latest editor state after a delayed download, then repeat preflight.
-  useLayoutEffect(() => {
-    latestStartRef.current = (module, resume) => {
-      if (!checkList()) return;
-      onStartSort(module, currentDraft, resume);
-      window.scrollTo({ top: 0 });
-    };
+  const sorter = useFeatureRequest(loadSort, (module) => {
+    if (!checkList()) return;
+    onStartSort(module, currentDraft, resumeRequestRef.current);
+    window.scrollTo({ top: 0 });
   });
   const start = (resume = resumeRequestRef.current) => {
+    if (sorter.loading || !checkList()) return;
     resumeRequestRef.current = resume;
-    if (!checkList()) return;
-    void sorter.request((module) => {
-      latestStartRef.current(module, resume);
-    });
+    void sorter.open();
   };
 
   // The rows Clear list removed, offered back until something is added.
@@ -322,7 +298,7 @@ const Setup = ({
     (target === "undo" ? undoRef : clearRef).current?.focus();
   });
   const clearList = () => {
-    setEditTitle(false);
+    finishEditing();
     setValidationError(undefined);
     setCleared(list);
     setList([]);
@@ -338,14 +314,10 @@ const Setup = ({
 
   const addItemToList = useCallback(
     (value: string) => {
-      setList((prev: ListItem[]) => [
-        { id: crypto.randomUUID(), value },
-        ...prev,
-      ]);
-      // try resetting getListOnce assuming new items considers it a different list
-      setGetListOnce(false);
+      const item = { id: crypto.randomUUID(), value };
+      setList((prev) => [item, ...prev]);
     },
-    [setList, setGetListOnce]
+    [setList]
   );
 
   const updateItem = useCallback(
@@ -353,25 +325,23 @@ const Setup = ({
       setList((previous) =>
         previous.map((item) => (item.id === id ? { ...item, value } : item))
       );
-      setGetListOnce(false);
     },
-    [setList, setGetListOnce]
+    [setList]
   );
 
   const removeItem = useCallback(
     (id: string, focused: boolean) => {
       if (!focused) focusAfterRemoveRef.current = true;
       setList((previous) => previous.filter((item) => item.id !== id));
-      setGetListOnce(false);
     },
-    [setList, setGetListOnce]
+    [setList]
   );
 
   return (
     <>
       <AddItemInput
         key={inputVersion}
-        inputRef={setupRef}
+        inputRef={addItemRef}
         getItemDraft={getItemDraft}
         onItemDraftChange={onItemDraftChange}
         onAdd={addItemToList}
@@ -380,7 +350,7 @@ const Setup = ({
         <Button
           className="home-listUtility"
           aria-disabled={importer.loading}
-          onClick={openImport}
+          onClick={importer.open}
         >
           Import list
         </Button>
@@ -395,8 +365,8 @@ const Setup = ({
               document.activeElement.matches("input, textarea")
             )
               document.activeElement.blur();
-            exportSnapshotRef.current = currentDraft;
-            openExport();
+            setExportDraft(currentDraft);
+            void exporter.open();
           }}
         >
           Export list
@@ -427,24 +397,9 @@ const Setup = ({
           </Button>
         </div>
       )}
-      <FeatureLoadStatus
-        name="import"
-        {...importer}
-        onCancel={importer.cancel}
-        onRetry={openImport}
-      />
-      <FeatureLoadStatus
-        name="export"
-        {...exporter}
-        onCancel={exporter.cancel}
-        onRetry={openExport}
-      />
-      <FeatureLoadStatus
-        name="sorting"
-        {...sorter}
-        onCancel={sorter.cancel}
-        onRetry={() => start()}
-      />
+      <FeatureLoadStatus name="import" {...importer} />
+      <FeatureLoadStatus name="export" {...exporter} />
+      <FeatureLoadStatus name="sorting" {...sorter} onRetry={() => start()} />
       <ul className="home-listTable" ref={listRef}>
         {list.slice(pageStart, pageStart + EDITOR_PAGE).map((item, offset) => (
           <ItemRow
@@ -528,10 +483,10 @@ const Setup = ({
           </button>
         </div>
       </div>
-      {importOpen && ListImportDialog && (
+      {ListImportDialog && (
         <ListImportDialog
           current={currentDraft}
-          onClose={() => setImportOpen(false)}
+          onClose={importer.close}
           onApply={(draft, mode, progress, combined) => {
             // Saved before the list changes, so Resume appears with it.
             if (
@@ -546,8 +501,7 @@ const Setup = ({
               );
             onImport(draft, mode, combined);
             setInputVersion((version) => version + 1);
-            setImportOpen(false);
-            requestAnimationFrame(() => setupRef.current?.focus());
+            importer.close();
           }}
         />
       )}
@@ -555,7 +509,7 @@ const Setup = ({
         <ListExportDialog
           draft={exportDraft}
           progress={savedProgress}
-          onClose={() => setExportDraft(undefined)}
+          onClose={exporter.close}
         />
       )}
     </>

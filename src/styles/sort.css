@@ -191,12 +191,10 @@ html[data-theme="dark"] .sort-utility-twitch:hover:not(:disabled) {
   text-align: left;
 }
 
-.sort-pollCancel {
-  color: var(--color-text-primary);
+.sort-pollCancel,
+.sort-pollConfirm {
   background: transparent;
-  border-color: transparent;
-  border-style: solid;
-  border-width: 1px;
+  border: 1px solid transparent;
   display: inline-block;
   border-radius: 0.25rem;
   cursor: pointer;
@@ -205,6 +203,10 @@ html[data-theme="dark"] .sort-utility-twitch:hover:not(:disabled) {
   vertical-align: bottom;
   position: relative;
   overflow: hidden;
+}
+
+.sort-pollCancel {
+  color: var(--color-text-primary);
   transition:
     background 0.15s ease-in,
     color 0.3s;
@@ -217,18 +219,6 @@ html[data-theme="dark"] .sort-utility-twitch:hover:not(:disabled) {
 
 .sort-pollConfirm {
   color: var(--color-accent-text);
-  border-color: transparent;
-  background: transparent;
-  display: inline-block;
-  border-width: 1px;
-  border-style: solid;
-  border-radius: 0.25rem;
-  cursor: pointer;
-  font-weight: bold;
-  user-select: none;
-  vertical-align: bottom;
-  position: relative;
-  overflow: hidden;
   transition:
     color 0.15s ease-in,
     background 0.15s ease-in;

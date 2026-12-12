@@ -1,3 +1,4 @@
+import workerUrl from "virtual:feature-urls/ParseWorker";
 import {
   type AdapterOptions,
   type AdapterResult,
@@ -5,7 +6,6 @@ import {
   loadCsvParser,
   parseList,
 } from "@/utils/list-transfer/adapters";
-import { type DraftResult, validateDraft } from "@/utils/list-transfer/schema";
 
 export type ParseRequest = {
   id: number;
@@ -13,11 +13,7 @@ export type ParseRequest = {
   options: AdapterOptions;
 };
 export type ParseResponse =
-  | { id: number; result: AdapterResult; validation?: DraftResult }
-  | { id: number; error: string };
-
-/** A parse, plus `validateDraft` of its draft so the preview needn't redo it. */
-export type ParsedList = { result: AdapterResult; validation?: DraftResult };
+  { id: number; result: AdapterResult } | { id: number; error: string };
 
 /** CSV at least this large is parsed in a worker. */
 export const WORKER_MIN_BYTES = 32 * 1024;
@@ -26,23 +22,20 @@ let worker: Worker | null | undefined;
 let nextId = 0;
 const waiting = new Map<
   number,
-  { resolve: (parsed: ParsedList) => void; reject: (error: Error) => void }
+  { resolve: (parsed: AdapterResult) => void; reject: (error: Error) => void }
 >();
 
 /** The shared worker, or null once it has failed (e.g. offline before it loaded). */
 function getWorker() {
   if (worker !== undefined) return worker;
   try {
-    const created = new Worker(new URL("./parse.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const created = new Worker(workerUrl, { type: "module" });
     created.onmessage = ({ data }: MessageEvent<ParseResponse>) => {
       const request = waiting.get(data.id);
       if (!request) return;
       waiting.delete(data.id);
       if ("error" in data) request.reject(new Error(data.error));
-      else
-        request.resolve({ result: data.result, validation: data.validation });
+      else request.resolve(data.result);
     };
     created.onerror = (event) => {
       event.preventDefault();
@@ -66,7 +59,7 @@ function parseInWorker(
   options: AdapterOptions
 ) {
   const id = ++nextId;
-  return new Promise<ParsedList>((resolve, reject) => {
+  return new Promise<AdapterResult>((resolve, reject) => {
     waiting.set(id, { resolve, reject });
     // Copied, not transferred: the fallback below may still need the input.
     target.postMessage({ id, input, options } satisfies ParseRequest);
@@ -85,7 +78,7 @@ export function preloadCsvParser() {
 }
 
 /**
- * `parseList` plus validation of its draft. Large CSV runs in a worker;
+ * Large CSV runs in a worker;
  * if the worker can't load or fails, the main thread parses instead, so
  * import keeps working offline once the dialog has loaded (see
  * `preloadCsvParser`). A CSV reader that can't load rejects with
@@ -94,7 +87,7 @@ export function preloadCsvParser() {
 export async function parseListOffMainThread(
   input: string | Uint8Array,
   options: AdapterOptions
-): Promise<ParsedList> {
+): Promise<AdapterResult> {
   const size = typeof input === "string" ? input.length : input.byteLength;
   const target =
     detectFormat("", options) === "csv" && size >= WORKER_MIN_BYTES
@@ -107,6 +100,5 @@ export async function parseListOffMainThread(
       // Fall through to the main thread.
     }
   }
-  const result = await parseList(input, options);
-  return { result, validation: result.draft && validateDraft(result.draft) };
+  return parseList(input, options);
 }

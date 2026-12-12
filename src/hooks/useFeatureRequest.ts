@@ -1,52 +1,63 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** A request belongs to this mounted owner and can be canceled without aborting shared code loading. */
-export function useFeatureRequest<T>(load: () => Promise<T>) {
-  const [module, setModule] = useState<T>();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
-  const revisionRef = useRef(0);
-  const busyRef = useRef(false);
+export function useFeatureRequest<T>(
+  load: () => Promise<T>,
+  onReady?: (module: T) => void
+) {
+  const [state, setState] = useState<
+    "idle" | "loading" | "error" | { module: T }
+  >("idle");
+  const pendingRef = useRef<symbol>(undefined);
   const triggerRef = useRef<HTMLElement | null>(null);
+  // A delayed download must use the latest committed editor state.
+  const readyRef = useRef(onReady);
+  useLayoutEffect(() => {
+    readyRef.current = onReady;
+  }, [onReady]);
   useEffect(
     () => () => {
-      revisionRef.current++;
-      busyRef.current = false;
+      pendingRef.current = undefined;
     },
     []
   );
-  const cancel = () => {
-    revisionRef.current++;
-    busyRef.current = false;
-    setLoading(false);
-    setError(false);
+  const close = () => {
+    pendingRef.current = undefined;
+    setState("idle");
+  };
+  const onCancel = () => {
+    close();
     triggerRef.current?.focus();
   };
-  const request = async (ready: (module: T) => void) => {
-    if (busyRef.current) return;
-    if (!error && document.activeElement instanceof HTMLElement) {
+  const open = async () => {
+    if (pendingRef.current) return;
+    if (state !== "error" && document.activeElement instanceof HTMLElement) {
       triggerRef.current = document.activeElement;
     }
-    busyRef.current = true;
-    const id = ++revisionRef.current;
-    setLoading(true);
-    setError(false);
+    const id = Symbol();
+    pendingRef.current = id;
+    setState("loading");
     try {
-      const result = await load();
-      if (id !== revisionRef.current) return;
-      setModule(() => result);
+      const module = await load();
+      if (id !== pendingRef.current) return;
+      setState({ module });
       // Headless UI records this control as the dialog's restoration target,
       // even if the user moved focus while the module was downloading.
       triggerRef.current?.focus();
-      ready(result);
+      readyRef.current?.(module);
     } catch {
-      if (id === revisionRef.current) setError(true);
+      if (id === pendingRef.current) setState("error");
     } finally {
-      if (id === revisionRef.current) {
-        busyRef.current = false;
-        setLoading(false);
-      }
+      if (id === pendingRef.current) pendingRef.current = undefined;
     }
   };
-  return { module, loading, error, request, cancel };
+  return {
+    module: typeof state === "object" ? state.module : undefined,
+    loading: state === "loading",
+    error: state === "error",
+    open,
+    close,
+    onRetry: open,
+    onCancel,
+  };
 }

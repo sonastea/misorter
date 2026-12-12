@@ -22,21 +22,15 @@ const generateOAuthState = (length: number = STATE_LENGTH): string => {
   return state;
 };
 
-const CreatePollUnauthorizedButton = ({
-  isLoggedIn,
-}: {
-  isLoggedIn: boolean | undefined;
-}) => {
+const CreatePollUnauthorizedButton = () => {
   const [confirming, setConfirming] = useState(false);
   const handleClick = () => {
     // Fresh state per attempt: module-scope secrets are shared across
     // renders and defeat the OAuth state's CSRF purpose.
     const state = generateOAuthState();
 
-    if (!isLoggedIn) {
-      sessionStorage.setItem("state", state);
-      sessionStorage.setItem("back-url", window.location.toString());
-    }
+    sessionStorage.setItem("state", state);
+    sessionStorage.setItem("back-url", window.location.toString());
 
     location.href = `https://id.twitch.tv/oauth2/authorize?response_type=code&client_id=${clientId}&redirect_uri=${window.location.origin}&scope=channel%3Amanage%3Apolls&state=${state}`;
   };

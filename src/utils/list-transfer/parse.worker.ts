@@ -3,8 +3,8 @@
  * long enough to freeze the import dialog. Same code as the main thread,
  * so results and diagnostics are identical.
  */
-import { parseList } from "@/utils/list-transfer/adapters";
-import { validateDraft } from "@/utils/list-transfer/schema";
+import { parseCsv } from "@/utils/list-transfer/csv-parse";
+import { readListSource } from "@/utils/list-transfer/schema";
 import type {
   ParseRequest,
   ParseResponse,
@@ -12,13 +12,14 @@ import type {
 
 const respond = (message: ParseResponse) => self.postMessage(message);
 
-self.onmessage = async ({ data }: MessageEvent<ParseRequest>) => {
+self.onmessage = ({ data }: MessageEvent<ParseRequest>) => {
   try {
-    const result = await parseList(data.input, data.options);
+    const { text, issue } = readListSource(data.input);
     respond({
       id: data.id,
-      result,
-      validation: result.draft && validateDraft(result.draft),
+      result: issue
+        ? { success: false, format: "csv", issues: [issue] }
+        : parseCsv(text, data.options),
     });
   } catch (error) {
     respond({ id: data.id, error: String(error) });

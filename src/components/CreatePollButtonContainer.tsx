@@ -24,18 +24,14 @@ const statusMessages = {
   ready: "",
 } as const;
 
+type PollOptions = Pick<CreatePollButtonProps, "option1" | "option2">;
+
 /**
  * Popover/Floating UI load only for signed-in users. This load starts on auth
  * resolution, not a click, so it only moves focus to the poll button when the
  * retry button still has focus at the moment the module arrives.
  */
-const DeferredPollButton = ({
-  option1,
-  option2,
-}: {
-  option1: string;
-  option2: string;
-}) => {
+const DeferredPollButton = (options: PollOptions) => {
   const [load, setLoad] = useState<PollLoad>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const retryRef = useRef<HTMLButtonElement>(null);
@@ -71,8 +67,7 @@ const DeferredPollButton = ({
       <>
         {status}
         <load.Poll
-          option1={option1}
-          option2={option2}
+          {...options}
           getAuthorization={getAuthorization}
           onUnauthorized={onUnauthorized}
           autoFocus={load.focus}
@@ -116,22 +111,13 @@ const DeferredPollButton = ({
   );
 };
 
-const CreatePollButtonContainer = ({
+export default function CreatePollButtonContainer({
   isLoggedIn,
-  option1,
-  option2,
-}: {
-  isLoggedIn: boolean | undefined;
-  option1: string;
-  option2: string;
-}) => {
-  if (isLoggedIn === undefined) return null;
-
-  if (isLoggedIn) {
-    return <DeferredPollButton option1={option1} option2={option2} />;
-  }
-
-  return <CreatePollUnauthorizedButton isLoggedIn={isLoggedIn} />;
-};
-
-export default CreatePollButtonContainer;
+  ...options
+}: PollOptions & { isLoggedIn: boolean }) {
+  return isLoggedIn ? (
+    <DeferredPollButton {...options} />
+  ) : (
+    <CreatePollUnauthorizedButton />
+  );
+}

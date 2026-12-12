@@ -1,27 +1,9 @@
 import { Icon, closePath } from "@/components/Icon";
+import { tipDismissal } from "@/utils/tip-dismissal";
 import { Button } from "@headlessui/react";
 import { type RefObject, useEffect } from "react";
 
-const discoveryKey = "misorter:usage-tips-dismissed:v1";
-let dismissedThisVisit = false;
-
-export function usageTipsWereDismissed() {
-  if (dismissedThisVisit) return true;
-  try {
-    return localStorage.getItem(discoveryKey) === "true";
-  } catch {
-    return false;
-  }
-}
-
-export function rememberUsageTipsDismissal() {
-  dismissedThisVisit = true;
-  try {
-    localStorage.setItem(discoveryKey, "true");
-  } catch {
-    // Keep dismissal for this visit when browser storage is unavailable.
-  }
-}
+export const quickTips = tipDismissal("misorter:usage-tips-dismissed:v1");
 
 type UsageTip = {
   id: string;

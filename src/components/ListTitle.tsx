@@ -4,15 +4,15 @@ import { RefObject, useEffect, useId, useRef, useState } from "react";
 
 const ListTitle = ({
   title,
-  setEditTitle,
+  onEdit,
   focusRef,
   showTips,
   onDismissTips,
   containerRef,
 }: {
   title: string;
-  setEditTitle: (value: boolean) => void;
-  focusRef?: RefObject<boolean>;
+  onEdit: () => void;
+  focusRef: RefObject<boolean>;
   /** The tips below mention Edit, so it stays visible while they show. */
   showTips: boolean;
   onDismissTips: () => void;
@@ -33,7 +33,7 @@ const ListTitle = ({
 
   const startEditing = () => {
     onDismissTips();
-    setEditTitle(true);
+    onEdit();
   };
 
   useEffect(() => {
@@ -41,7 +41,7 @@ const ListTitle = ({
   }, []);
 
   useEffect(() => {
-    if (focusRef?.current && buttonRef.current) {
+    if (focusRef.current && buttonRef.current) {
       buttonRef.current.focus();
       focusRef.current = false;
     }
