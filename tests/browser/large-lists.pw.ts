@@ -1,29 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { advance, createSortEngine } from "../../src/utils/sort-engine";
+import { mockTrpc } from "./mock-trpc";
 
 const values = (count: number) =>
   Array.from({ length: count }, (_, index) => `Item ${index + 1}`);
 
 async function api(page: Page) {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.create"
-              ? { label: "big", title: "Big", items: [] }
-              : name === "listing.getFeatured"
-                ? []
-                : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+  await mockTrpc(page, {
+    "listing.create": { label: "big", title: "Big", items: [] },
   });
   await page.addInitScript(() =>
     localStorage.setItem("misorter:sort-shortcut-tips-dismissed:v1", "true")

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { sortProgressKey } from "../../src/utils/sort-progress";
+import { mockTrpc } from "./mock-trpc";
 
 const source = {
   label: "source",
@@ -10,25 +11,10 @@ const source = {
 
 /** Opens the shared list, so a reload brings back the same items. */
 async function openSharedList(page: Page) {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            // An imported list is new, so Start or Resume creates a link.
-            name === "listing.get" || name === "listing.create"
-              ? source
-              : name === "listing.getFeatured"
-                ? []
-                : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+  await mockTrpc(page, {
+    // An imported list is new, so Start or Resume creates a link.
+    "listing.get": source,
+    "listing.create": source,
   });
   // Keep the keyboard tips callout out of these tests.
   await page.addInitScript(() =>

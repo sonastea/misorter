@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { mockTrpc } from "./mock-trpc";
 
 type Entry = { file: string; imports?: string[]; css?: string[] };
 const manifest: Record<string, Entry> = JSON.parse(
@@ -27,27 +28,7 @@ const draft = {
   items: [{ value: "Zulu" }, { value: "Alpha" }],
 };
 async function api(page: Page) {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const results = url.pathname
-      .split("/trpc/")[1]
-      .split(",")
-      .map((name) => ({
-        result: {
-          data: {
-            json:
-              name === "listing.get"
-                ? draft
-                : name === "listing.getFeatured"
-                  ? []
-                  : null,
-          },
-        },
-      }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
-  });
+  await mockTrpc(page, { "listing.get": draft });
 }
 function latch() {
   let release!: () => void;

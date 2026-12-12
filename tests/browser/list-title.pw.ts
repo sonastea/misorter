@@ -1,28 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockTrpc } from "./mock-trpc";
+
+const popular = [
+  { label: "popular", title: "Popular", itemCount: 2, preview: ["One", "Two"] },
+];
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.get"
-              ? {
-                  label: "source",
-                  title: "Original",
-                  items: [{ value: "First" }, { value: "Second" }],
-                }
-              : name === "listing.getFeatured"
-                ? []
-                : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+  await mockTrpc(page, {
+    "listing.get": {
+      label: "source",
+      title: "Original",
+      items: [{ value: "First" }, { value: "Second" }],
+    },
   });
 });
 
@@ -223,33 +212,9 @@ test("general tips and featured discovery get separate visits", async ({
   page,
 }) => {
   await page.clock.install();
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    if (!names.includes("listing.getFeatured")) {
-      await route.fallback();
-      return;
-    }
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.getFeatured"
-              ? [
-                  {
-                    label: "popular",
-                    title: "Popular",
-                    itemCount: 2,
-                    preview: ["One", "Two"],
-                  },
-                ]
-              : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+  await mockTrpc(page, ({ names, route }) => {
+    if (!names.includes("listing.getFeatured")) return route.fallback();
+    return { "listing.getFeatured": popular };
   });
   const loaded = page.waitForResponse((response) =>
     response.url().includes("listing.getFeatured")
@@ -405,30 +370,7 @@ for (const viewport of [
   }) => {
     await page.setViewportSize(viewport);
     await page.clock.install();
-    await page.route("**/trpc/**", async (route) => {
-      const url = new URL(route.request().url());
-      const names = url.pathname.split("/trpc/")[1].split(",");
-      const results = names.map((name) => ({
-        result: {
-          data: {
-            json:
-              name === "listing.getFeatured"
-                ? [
-                    {
-                      label: "popular",
-                      title: "Popular",
-                      itemCount: 2,
-                      preview: ["One", "Two"],
-                    },
-                  ]
-                : null,
-          },
-        },
-      }));
-      await route.fulfill({
-        json: url.searchParams.has("batch") ? results : results[0],
-      });
-    });
+    await mockTrpc(page, { "listing.getFeatured": popular });
     await page.goto("/");
     await page.clock.runFor(1000);
     const tips = page.getByRole("complementary", { name: "Quick tips" });

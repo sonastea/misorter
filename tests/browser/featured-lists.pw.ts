@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockTrpc } from "./mock-trpc";
 
 type List = { label: string; title: string; items: { value: string }[] };
 // What `listing.get` does for a label: answer, answer null (deleted), fail
@@ -23,9 +24,7 @@ const previews = [
 async function featuredApi(page: Page, gets: Record<string, GetBehavior>) {
   const reads: string[] = [];
   const visits: { label: string; source: string }[] = [];
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
+  await mockTrpc(page, async ({ names, route, url }) => {
     if (names.includes("listing.createVisit")) {
       const input = route.request().postDataJSON() as Record<
         string,
@@ -43,21 +42,7 @@ async function featuredApi(page: Page, gets: Record<string, GetBehavior>) {
       if (behavior === "fail") return route.abort();
       list = behavior instanceof Promise ? await behavior : (behavior ?? null);
     }
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.getFeatured"
-              ? previews
-              : name === "listing.get"
-                ? list
-                : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+    return { "listing.getFeatured": previews, "listing.get": list };
   });
   return { reads, visits };
 }
@@ -248,22 +233,10 @@ test("an unbroken trending title wraps instead of scrolling the dialog sideways"
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const long = "W".repeat(255);
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.getFeatured"
-              ? [{ label: "long", title: long, itemCount: 2, preview: ["A"] }]
-              : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+  await mockTrpc(page, {
+    "listing.getFeatured": [
+      { label: "long", title: long, itemCount: 2, preview: ["A"] },
+    ],
   });
   await page.goto("/");
   await page.getByRole("button", { name: /trending lists/i }).click();
@@ -292,18 +265,9 @@ test("the dialog's header and open action stay on screen while the lists scroll"
     itemCount: 30,
     preview: ["First item preview", "Second item preview"],
   }));
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
+  await mockTrpc(page, ({ names, route }) => {
     if (names.includes("listing.get")) return route.abort();
-    const results = names.map((name) => ({
-      result: {
-        data: { json: name === "listing.getFeatured" ? many : null },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+    return { "listing.getFeatured": many };
   });
   await page.goto("/");
   await page.getByRole("button", { name: /trending lists/i }).click();

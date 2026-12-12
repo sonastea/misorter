@@ -1,36 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockTrpc } from "./mock-trpc";
 
 const items = ["Alpha", "Beta", "Gamma", "Delta"];
 
 async function startSorting(page: Page, values = items, share = false) {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
+  await mockTrpc(page, ({ names, route }) => {
     // Leave link creation pending unless asked; sorting must not depend on it.
-    if (names.includes("listing.create") && !share) return;
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.getFeatured"
-              ? []
-              : name === "listing.create"
-                ? {
-                    ...(
-                      route.request().postDataJSON() as Record<
-                        string,
-                        { json: object }
-                      >
-                    )["0"].json,
-                    label: "keys",
-                  }
-                : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+    if (!names.includes("listing.create")) return {};
+    if (!share) return;
+    const input = route.request().postDataJSON() as Record<
+      string,
+      { json: object }
+    >;
+    return { "listing.create": { ...input["0"].json, label: "keys" } };
   });
   await page.goto("/");
   // New items are added to the top of the list.

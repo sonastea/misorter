@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockTrpc } from "./mock-trpc";
 
 const source = {
   label: "source",
@@ -7,25 +8,7 @@ const source = {
 };
 
 async function startSharedList(page: Page, list = source) {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.get"
-              ? list
-              : name === "listing.getFeatured"
-                ? []
-                : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
-  });
+  await mockTrpc(page, { "listing.get": list });
   await page.addInitScript(() =>
     localStorage.setItem("misorter:sort-shortcut-tips-dismissed:v1", "true")
   );

@@ -1,17 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-
-async function api(page: Page) {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    const results = names.map((name) => ({
-      result: { data: { json: name === "listing.getFeatured" ? [] : null } },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
-  });
-}
+import { mockTrpc } from "./mock-trpc";
 
 const toasterRequests = (page: Page) => {
   const urls: string[] = [];
@@ -31,7 +19,7 @@ async function renameList(page: Page, title: string) {
 test("the toaster loads with the first message, which still shows", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   const requests = toasterRequests(page);
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Start" })).toBeVisible();
@@ -54,7 +42,7 @@ test("the toaster loads with the first message, which still shows", async ({
 test("messages sent while the toaster is still loading all show", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   // Hold the toaster's module until both messages have been sent.
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -87,7 +75,7 @@ test("messages sent while the toaster is still loading all show", async ({
 test("without the toaster, messages fall back to an announced notice", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   const requests = toasterRequests(page);
   await page.route(/\/Toaster[-.]/, (route) => route.abort());
   await page.goto("/");
@@ -110,7 +98,7 @@ test("on a narrow phone, toasts sit below the header and close from a 24px+ targ
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.clock.install();
-  await api(page);
+  await mockTrpc(page);
   await page.goto("/");
   await renameList(page, "Renamed");
   const toast = page.locator("[data-sonner-toast]").first();

@@ -1,22 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockTrpc } from "./mock-trpc";
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const results = url.pathname
-      .split("/trpc/")[1]
-      .split(",")
-      .map((name) => ({
-        result: {
-          data: {
-            json: name === "listing.getFeatured" ? [] : null,
-          },
-        },
-      }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
-  });
+  await mockTrpc(page);
 });
 
 test("support shell opens immediately, lazy-loads its fields and preserves drafts", async ({
@@ -291,24 +277,13 @@ for (const width of [1024, 1440]) {
 test("the form's Close and the notice's Dismiss are 44px targets", async ({
   page,
 }) => {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "notice.getActive"
-              ? { id: 1, message: "Heads up", type: "info", expiresAt: null }
-              : name === "listing.getFeatured"
-                ? []
-                : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+  await mockTrpc(page, {
+    "notice.getActive": {
+      id: 1,
+      message: "Heads up",
+      type: "info",
+      expiresAt: null,
+    },
   });
   await page.goto("/");
   const dismiss = page.getByRole("button", { name: "Dismiss notice" });

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockTrpc } from "./mock-trpc";
 
 // Valid labels: 16 characters from the label alphabet. The digit-only one is
 // what TanStack Router's default search parsing turned into a number.
@@ -8,32 +9,18 @@ const DIGITS = "1234567890123456";
 /** Serves a shared list and counts its listing.get requests. */
 async function api(page: Page) {
   const gets: string[] = [];
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
+  await mockTrpc(page, ({ names, url }) => {
     if (names.includes("listing.get")) gets.push(url.pathname + url.search);
     const input = url.searchParams.get("input");
     const label =
       input && (JSON.parse(input) as { json?: { label?: string } }).json?.label;
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.get"
-              ? {
-                  label,
-                  title: "Shared",
-                  items: [{ value: "Zulu" }, { value: "Alpha" }],
-                }
-              : name === "listing.getFeatured"
-                ? []
-                : null,
-        },
+    return {
+      "listing.get": {
+        label,
+        title: "Shared",
+        items: [{ value: "Zulu" }, { value: "Alpha" }],
       },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+    };
   });
   return gets;
 }

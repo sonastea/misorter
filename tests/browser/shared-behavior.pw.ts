@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { mockTrpc } from "./mock-trpc";
 
 export async function adminFixture(page: Page) {
   await page.route("**/trpc/**", async (route) => {
@@ -195,43 +196,31 @@ test("featured owner completes pending open, refreshes empty data and applies on
   });
   let featuredRequests = 0;
   const visits: string[] = [];
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
+  await mockTrpc(page, async ({ names, route }) => {
     if (names.includes("listing.getFeatured")) {
       featuredRequests++;
       if (featuredRequests === 1) await pending;
     }
     if (names.includes("listing.createVisit"))
       visits.push(route.request().postData() ?? "");
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.getFeatured"
-              ? featuredRequests === 1
-                ? []
-                : [
-                    {
-                      label: "featured",
-                      title: "Chosen",
-                      itemCount: 2,
-                      preview: ["First", "Second"],
-                    },
-                  ]
-              : name === "listing.get"
-                ? {
-                    label: "featured",
-                    title: "Chosen",
-                    items: [{ value: "First" }, { value: "Second" }],
-                  }
-                : null,
-        },
+    return {
+      "listing.getFeatured":
+        featuredRequests === 1
+          ? []
+          : [
+              {
+                label: "featured",
+                title: "Chosen",
+                itemCount: 2,
+                preview: ["First", "Second"],
+              },
+            ],
+      "listing.get": {
+        label: "featured",
+        title: "Chosen",
+        items: [{ value: "First" }, { value: "Second" }],
       },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+    };
   });
   await page.goto("/");
   await page.getByRole("button", { name: /trending lists/i }).click();

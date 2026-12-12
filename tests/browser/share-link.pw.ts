@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { mockTrpc } from "./mock-trpc";
 
 type Draft = { title: string; items: { value: string }[] };
 const source = {
@@ -11,9 +12,7 @@ async function sharingApi(page: Page) {
   const creates: { route: Route; draft: Draft }[] = [];
   const visits: { label: string; source: string }[] = [];
   const reads: string[] = [];
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
+  await mockTrpc(page, ({ names, route, url }) => {
     if (names.includes("listing.create")) {
       const input = route.request().postDataJSON() as Record<
         string,
@@ -30,21 +29,7 @@ async function sharingApi(page: Page) {
       visits.push(input["0"].json);
     }
     if (names.includes("listing.get")) reads.push(url.href);
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.get"
-              ? source
-              : name === "listing.getFeatured"
-                ? []
-                : null,
-        },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+    return { "listing.get": source };
   });
   const succeed = async (index: number, label: string) => {
     const { route, draft } = creates[index];

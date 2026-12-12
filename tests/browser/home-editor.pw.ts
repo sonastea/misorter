@@ -1,19 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-
-async function api(page: Page) {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    const results = names.map((name) => ({
-      result: {
-        data: { json: name === "listing.getFeatured" ? [] : null },
-      },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
-  });
-}
+import { mockTrpc } from "./mock-trpc";
 
 async function addItems(page: Page, values: string[]) {
   const field = page.getByLabel("Add an item to the list", { exact: true });
@@ -24,7 +10,7 @@ async function addItems(page: Page, values: string[]) {
 }
 
 test("Clear list can be undone, restoring every row", async ({ page }) => {
-  await api(page);
+  await mockTrpc(page);
   await page.goto("/");
   await addItems(page, ["Alpha", "Bravo", "Charlie"]);
   await page.getByRole("button", { name: "Clear list", exact: true }).click();
@@ -51,7 +37,7 @@ test("Clear list can be undone, restoring every row", async ({ page }) => {
 test("adding an item after Clear list drops the undo offer", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   await page.goto("/");
   await addItems(page, ["Alpha", "Bravo"]);
   await page.getByRole("button", { name: "Clear list", exact: true }).click();
@@ -72,31 +58,17 @@ test("a shared list replaces its skeleton without moving the page", async ({
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
+  await mockTrpc(page, async ({ names }) => {
     if (names.includes("listing.get")) await gate;
-    const results = names.map((name) => ({
-      result: {
-        data: {
-          json:
-            name === "listing.get"
-              ? {
-                  label: "shared",
-                  title: "misorter",
-                  items: Array.from({ length: 12 }, (_, index) => ({
-                    value: `Song ${index + 1}`,
-                  })),
-                }
-              : name === "listing.getFeatured"
-                ? []
-                : null,
-        },
+    return {
+      "listing.get": {
+        label: "shared",
+        title: "misorter",
+        items: Array.from({ length: 12 }, (_, index) => ({
+          value: `Song ${index + 1}`,
+        })),
       },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
+    };
   });
   await page.addInitScript(() => {
     const shifts: number[] = [];
@@ -154,7 +126,7 @@ test("a shared list replaces its skeleton without moving the page", async ({
 test("Start ranking says what starting does, and is filled in both themes", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   await page.addInitScript(() =>
     localStorage.setItem("misorter:usage-tips-dismissed:v1", "true")
   );
@@ -177,7 +149,7 @@ test("Start ranking says what starting does, and is filled in both themes", asyn
 });
 
 test("first-visit tips name the actual choice buttons", async ({ page }) => {
-  await api(page);
+  await mockTrpc(page);
   await page.goto("/");
   const tips = page.getByRole("complementary", { name: "Quick tips" });
   await expect(tips).toContainText("then choose Start ranking.");
@@ -196,29 +168,15 @@ for (const width of [390, 1440]) {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route("**/trpc/**", async (route) => {
-      const url = new URL(route.request().url());
-      const names = url.pathname.split("/trpc/")[1].split(",");
+    await mockTrpc(page, async ({ names }) => {
       if (names.includes("listing.get")) await gate;
-      const results = names.map((name) => ({
-        result: {
-          data: {
-            json:
-              name === "listing.get"
-                ? {
-                    label: "shared",
-                    title: "misorter",
-                    items: [{ value: "Item number 1" }, { value: "Two" }],
-                  }
-                : name === "listing.getFeatured"
-                  ? []
-                  : null,
-          },
+      return {
+        "listing.get": {
+          label: "shared",
+          title: "misorter",
+          items: [{ value: "Item number 1" }, { value: "Two" }],
         },
-      }));
-      await route.fulfill({
-        json: url.searchParams.has("batch") ? results : results[0],
-      });
+      };
     });
     await page.goto("/?list=shared");
     await expect(page.getByRole("status")).toHaveText("Loading shared list…");

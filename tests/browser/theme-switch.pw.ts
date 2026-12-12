@@ -1,20 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { mockTrpc } from "./mock-trpc";
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const results = url.pathname
-      .split("/trpc/")[1]
-      .split(",")
-      .map((name) => ({
-        result: {
-          data: { json: name === "listing.getFeatured" ? [] : null },
-        },
-      }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
-  });
+  await mockTrpc(page);
 });
 
 const themeSwitch = (page: Page) =>

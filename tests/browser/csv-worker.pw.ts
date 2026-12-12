@@ -1,18 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Buffer } from "node:buffer";
-
-async function api(page: Page) {
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const names = url.pathname.split("/trpc/")[1].split(",");
-    const results = names.map((name) => ({
-      result: { data: { json: name === "listing.getFeatured" ? [] : null } },
-    }));
-    await route.fulfill({
-      json: url.searchParams.has("batch") ? results : results[0],
-    });
-  });
-}
+import { mockTrpc } from "./mock-trpc";
 
 /** Over 32 KB: parsed in the worker. */
 const largeCsv = (rows: number, broken?: number) =>
@@ -45,7 +33,7 @@ async function chooseFile(page: Page, buffer: Buffer, name = "Songs.csv") {
 test("a large CSV previews and imports through the worker", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   const requests = workerRequests(page);
   await page.goto("/");
   await chooseFile(page, largeCsv(1000));
@@ -66,7 +54,7 @@ test("a large CSV previews and imports through the worker", async ({
 test("CSV diagnostics from the worker match the main thread", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   const requests = workerRequests(page);
   await page.goto("/");
   await chooseFile(page, largeCsv(900, 700));
@@ -126,7 +114,7 @@ async function holdWorkerResponses(page: Page) {
 test("an option change while the worker parses drops the stale result", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   await holdWorkerResponses(page);
   await page.goto("/");
   await chooseFile(page, largeCsv(900));
@@ -161,7 +149,7 @@ test("an option change while the worker parses drops the stale result", async ({
 test("without the worker, large CSV still parses on the main thread", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   await page.route("**/*parse.worker*", (route) => route.abort());
   await page.goto("/");
   await chooseFile(page, largeCsv(1000));
@@ -179,7 +167,7 @@ test("a CSV chosen after going offline still reads once Import has opened", asyn
   page,
   context,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   const reader = page.waitForResponse((response) =>
     response.url().includes("csv-parse")
   );
@@ -205,7 +193,7 @@ test("a CSV chosen after going offline still reads once Import has opened", asyn
 test("a CSV reader that can't load says so, and Try again reads the file", async ({
   page,
 }) => {
-  await api(page);
+  await mockTrpc(page);
   await page.route("**/*csv-parse*", (route) => route.abort());
   await page.route("**/*parse.worker*", (route) => route.abort());
   await page.goto("/");
