@@ -115,7 +115,6 @@ const DownloadAsPngButton = ({
       <div className="sort-exportActions">
         <Button
           className="sort-export"
-          variant="outline"
           aria-disabled={busy}
           aria-busy={busy}
           aria-describedby={noteId}

@@ -334,59 +334,48 @@ function Dashboard() {
         </div>
       ) : null}
 
-      <div className="adminDashboard-searchRow">
-        <div className="adminDashboard-searchInputWrap">
-          <svg
-            className="adminDashboard-searchIcon"
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M14 14L18 18M15.333 9.667a5.667 5.667 0 1 1-11.334 0 5.667 5.667 0 0 1 11.334 0Z"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <input
-            ref={searchInputRef}
-            type="text"
-            placeholder="Search by label, title, or item name..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            onKeyDown={handleSearchKeyDown}
-            className="adminDashboard-searchInput"
+      <div className="adminDashboard-searchInputWrap">
+        <svg
+          className="adminDashboard-searchIcon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M14 14L18 18M15.333 9.667a5.667 5.667 0 1 1-11.334 0 5.667 5.667 0 0 1 11.334 0Z"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
-          {searchTerm ? (
-            <button
-              type="button"
-              className="adminDashboard-searchClear"
-              onClick={handleClearSearch}
-              aria-label="Clear search"
-            >
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <path
-                  d="M6 6l8 8M14 6l-8 8"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-          ) : null}
-        </div>
-        <div className="adminDashboard-searchStatus">
-          <span className="adminDashboard-searchMeta">
-            {searchTerm || activeQuickFilter !== "all"
-              ? `Showing ${filteredListings.length} of ${data?.totalCount ?? 0}`
-              : ""}
-          </span>
-          <span className="adminDashboard-searchUpdating" aria-live="polite">
-            {isFetching && !isLoading ? "Updating..." : ""}
-          </span>
-        </div>
+        </svg>
+        <input
+          ref={searchInputRef}
+          type="text"
+          aria-label="Search by label, title, or item name"
+          placeholder="Label, title, or item"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          onKeyDown={handleSearchKeyDown}
+          className="adminDashboard-searchInput"
+        />
+        {searchTerm ? (
+          <button
+            type="button"
+            className="adminDashboard-searchClear"
+            onClick={handleClearSearch}
+            aria-label="Clear search"
+          >
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path
+                d="M6 6l8 8M14 6l-8 8"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        ) : null}
       </div>
 
       <section
@@ -412,6 +401,15 @@ function Dashboard() {
             </button>
           );
         })}
+        <div className="adminDashboard-searchStatus" aria-live="polite">
+          {searchTerm || activeQuickFilter !== "all" ? (
+            <span>
+              Showing {filteredListings.length} of{" "}
+              {numberFormatter.format(data?.totalCount ?? 0)}
+            </span>
+          ) : null}
+          {isFetching && !isLoading ? <span>Updating...</span> : null}
+        </div>
       </section>
 
       <section
