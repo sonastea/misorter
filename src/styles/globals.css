@@ -1736,19 +1736,31 @@ html[data-theme="dark"] .home-inputErrorMessage {
 }
 
 .home-inputContainer {
-  display: inline-flex;
+  display: grid;
   width: 50vw;
   padding: 0.75rem;
-  gap: 0.5rem;
 }
 
 .home-listInput,
 .home-inputButton {
+  grid-area: 1 / 1;
   min-height: 3rem;
 }
 
 .home-listInput {
+  /* Reserve the icon button's width plus the usual text inset. */
+  padding-right: calc(2.75rem + 0.75rem);
   font-size: 1rem;
+}
+
+.home-inputButton {
+  justify-self: end;
+  border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
+}
+
+.home-inputButton:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
 }
 
 .home-listUtilities {
@@ -1818,7 +1830,7 @@ html[data-theme="dark"] .home-inputErrorMessage {
   word-break: break-word;
 }
 
-.home-item:hover {
+.home-item:has(.transfer-item-editor:hover) {
   border-color: var(--color-control-border);
 }
 .home-item:has(.transfer-item-editor:focus-visible) {
@@ -1846,6 +1858,7 @@ html[data-theme="dark"] .home-inputErrorMessage {
 }
 
 .home-removeItem {
+  --button-hover: transparent;
   color: var(--ui-muted-foreground);
 }
 
