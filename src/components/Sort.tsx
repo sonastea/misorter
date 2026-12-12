@@ -1,3 +1,4 @@
+import { Icon, downloadPath } from "@/components/Icon";
 import {
   useCallback,
   useEffect,
@@ -714,21 +715,7 @@ const SortSession = ({
             aria-disabled={exporter.loading}
             onClick={openExport}
           >
-            <svg
-              className="sort-utility-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 3v12m-5-5 5 5 5-5M5 16v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"
-              />
-            </svg>
+            <Icon className="sort-utility-icon" path={downloadPath} />
           </Button>
           <SortShortcutTips
             open={tipsOpen && !finishedSort}
@@ -815,21 +802,10 @@ const SortSession = ({
             aria-disabled={!canUndo}
             onClick={undo}
           >
-            <svg
+            <Icon
               className="sort-step-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
-              />
-            </svg>
+              path="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
+            />
             Undo
             <kbd className="sort-key" aria-hidden="true">
               Z
@@ -848,21 +824,10 @@ const SortSession = ({
             aria-disabled={!canRedo}
             onClick={redoStep}
           >
-            <svg
+            <Icon
               className="sort-step-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m15 14 5-5-5-5m5 5H9.5a5.5 5.5 0 0 0 0 11H13"
-              />
-            </svg>
+              path="m15 14 5-5-5-5m5 5H9.5a5.5 5.5 0 0 0 0 11H13"
+            />
             Redo
             <kbd className="sort-key" aria-hidden="true">
               R
@@ -877,21 +842,7 @@ const SortSession = ({
             aria-controls={historyOpen ? historyId : undefined}
             onClick={toggleHistory}
           >
-            <svg
-              className="sort-step-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M4 6h16M4 12h16M4 18h10"
-              />
-            </svg>
+            <Icon className="sort-step-icon" path="M4 6h16M4 12h16M4 18h10" />
             History
             <kbd className="sort-key" aria-hidden="true">
               H
@@ -904,21 +855,10 @@ const SortSession = ({
               aria-haspopup="dialog"
               onClick={() => setFullItemsOpen(true)}
             >
-              <svg
+              <Icon
                 className="sort-step-icon"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4 6h16M4 10h16M4 14h16M4 18h9"
-                />
-              </svg>
+                path="M4 6h16M4 10h16M4 14h16M4 18h9"
+              />
               Show full items
             </Button>
           )}
@@ -992,21 +932,7 @@ const Results = ({ title, rows }: { title: string; rows: ResultRow[] }) => {
           aria-controls={panelId}
           onClick={() => setOpen((value) => !value)}
         >
-          <svg
-            className="sort-resultsToggleIcon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="m6 9 6 6 6-6"
-            />
-          </svg>
+          <Icon className="sort-resultsToggleIcon" path="m6 9 6 6 6-6" />
           {open ? "Hide ranking" : "Show ranking"}
         </Button>
       </DownloadAsPng>

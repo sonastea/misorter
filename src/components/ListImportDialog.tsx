@@ -1,3 +1,4 @@
+import { Icon, closePath } from "@/components/Icon";
 import {
   Button,
   Description,
@@ -100,20 +101,7 @@ type ParseOptions = Required<
 > &
   Pick<AdapterOptions, "itemColumn" | "titleColumn">;
 
-const icon = (path: string) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    focusable="false"
-  >
-    <path d={path} />
-  </svg>
-);
+const icon = (path: string) => <Icon path={path} />;
 const icons = {
   paste: icon(
     "M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM9 12h6M9 16h4"
@@ -122,7 +110,7 @@ const icons = {
     "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"
   ),
   text: icon("M4 6h16M4 10h16M4 14h10M4 18h7"),
-  close: icon("M6 6l12 12M18 6 6 18"),
+  close: icon(closePath),
   drop: icon("M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"),
 };
 

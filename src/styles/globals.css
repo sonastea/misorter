@@ -752,12 +752,12 @@ html[data-theme="dark"] .themeSwitch-thumb {
   }
 }
 
-.featuredLists-callout button:focus-visible {
+.tipCallout button:focus-visible {
   outline: 2px solid var(--color-accent-text);
   outline-offset: 3px;
 }
 
-.featuredLists-callout {
+.tipCallout {
   position: absolute;
   top: calc(100% + 8px);
   left: 16px;
@@ -769,7 +769,7 @@ html[data-theme="dark"] .themeSwitch-thumb {
   color: var(--color-text-primary);
 }
 
-.featuredLists-callout::before {
+.tipCallout::before {
   content: "";
   position: absolute;
   top: -6px;
@@ -782,13 +782,13 @@ html[data-theme="dark"] .themeSwitch-thumb {
   transform: rotate(45deg);
 }
 
-.featuredLists-callout p {
+.tipCallout p {
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.5;
 }
 
-.featuredLists-callout button {
+.tipCallout button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1830,6 +1830,7 @@ html[data-theme="dark"] .home-inputErrorMessage {
 }
 
 /* Shared list utility controls on the editor and sorting screens. */
+.sort-utility,
 .home-listUtility {
   border: none;
   border-radius: 0.55rem;
@@ -1849,24 +1850,29 @@ html[data-theme="dark"] .home-inputErrorMessage {
   line-height: 1.5;
 }
 
+.sort-utility:hover:not(:disabled),
 .home-listUtility:hover:not(:disabled) {
   color: var(--color-text-once-light);
   background: var(--color-bg-secondary);
 }
 
+html[data-theme="dark"] .sort-utility:hover:not(:disabled),
 html[data-theme="dark"] .home-listUtility:hover:not(:disabled) {
   color: var(--color-text-once-dark);
 }
 
+.sort-utility:active:not(:disabled),
 .home-listUtility:active:not(:disabled) {
   background: var(--color-bg-tertiary);
 }
 
+.sort-utility:focus-visible,
 .home-listUtility:focus-visible {
   outline: 2px solid var(--color-accent-text);
   outline-offset: 2px;
 }
 
+.sort-utility:disabled,
 .home-listUtility:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -1941,6 +1947,7 @@ html[data-theme="dark"] .listPager .home-listUtility[aria-disabled="true"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sort-utility,
   .home-listUtility {
     transition: none;
   }

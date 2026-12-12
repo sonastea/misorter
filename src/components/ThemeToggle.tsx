@@ -1,3 +1,4 @@
+import { Icon } from "@/components/Icon";
 import { Switch } from "@headlessui/react";
 import { type KeyboardEvent, useEffect, useState } from "react";
 
@@ -27,17 +28,11 @@ const Sun = ({ className }: { className: string }) => (
 );
 
 const Moon = ({ className }: { className: string }) => (
-  <svg
+  <Icon
     className={className}
-    viewBox="0 0 24 24"
-    aria-hidden="true"
-    focusable="false"
-  >
-    <path
-      fill="currentColor"
-      d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8z"
-    />
-  </svg>
+    filled
+    path="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8z"
+  />
 );
 
 const ThemeToggle = () => {

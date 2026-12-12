@@ -1,3 +1,4 @@
+import { Icon, downloadPath } from "@/components/Icon";
 import {
   Button,
   Description,
@@ -156,20 +157,7 @@ export default function ListExportDialog({
               disabled={!result.success || copyState === "copying"}
               onClick={() => void copy()}
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9z"
-                />
-              </svg>
+              <Icon path="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9z" />
               Copy
             </Button>
             <Button
@@ -197,20 +185,7 @@ export default function ListExportDialog({
                 }
               }}
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 3v12m-5-5 5 5 5-5M5 16v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"
-                />
-              </svg>
+              <Icon path={downloadPath} />
               Download
             </Button>
           </div>

@@ -1,3 +1,4 @@
+import { Icon, closePath } from "@/components/Icon";
 import { useQuery } from "@tanstack/react-query";
 import { trpc } from "@utils/trpc";
 import { useEffect, useState } from "react";
@@ -112,20 +113,11 @@ const NoticeBanner = () => {
           className="notice-banner-dismiss"
           aria-label="Dismiss notice"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={2}
-            stroke="currentColor"
+          <Icon
             className="notice-banner-dismiss-icon"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M6 18L18 6M6 6l12 12"
-            />
-          </svg>
+            strokeWidth={2}
+            path={closePath}
+          />
         </button>
       </div>
     </div>

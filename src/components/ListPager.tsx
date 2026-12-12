@@ -1,20 +1,10 @@
+import { Icon } from "@/components/Icon";
 import { Button, Field, Label, Select } from "@headlessui/react";
 
 /** With more pages than this, `jump` adds a page picker. */
 const JUMP_MIN_PAGES = 5;
 
-const arrow = (path: string) => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    <path
-      d={path}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+const arrow = (path: string) => <Icon strokeWidth={2} path={path} />;
 
 /**
  * Previous/next paging for long lists (editor rows, ranking results), so a

@@ -1,3 +1,4 @@
+import { Icon, closePath } from "@/components/Icon";
 import { Button } from "@headlessui/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
@@ -90,14 +91,7 @@ const TrendingTip = ({
             returnFocusRef.current?.focus();
           }}
         >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="m6 6 12 12M6 18 18 6"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-            />
-          </svg>
+          <Icon path={closePath} />
         </Button>
         <div className="usageTips-actions">
           <Button

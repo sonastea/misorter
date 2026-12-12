@@ -1,3 +1,4 @@
+import { Icon } from "@/components/Icon";
 import { Button } from "@headlessui/react";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { deleteCookie, getCookie } from "@utils/cookies";
@@ -106,21 +107,10 @@ const DeferredPollButton = ({
           setAttempt((n) => n + 1);
         }}
       >
-        <svg
+        <Icon
           className="sort-utility-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4"
-          />
-        </svg>
+          path="M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4"
+        />
       </Button>
     </>
   );

@@ -175,7 +175,7 @@ const SortShortcutTips = ({
           id={calloutId}
           // A click inside focuses the callout so Escape still reaches it.
           tabIndex={-1}
-          className="sort-tipsCallout"
+          className="tipCallout sort-tipsCallout"
           aria-label="Sort with your keyboard"
         >
           <h2>Sort with your keyboard</h2>

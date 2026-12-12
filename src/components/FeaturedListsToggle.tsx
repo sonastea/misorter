@@ -99,7 +99,7 @@ const FeaturedListsToggle = ({
         </span>
       )}
       {failed && (
-        <div className="featuredLists-callout" role="alert">
+        <div className="tipCallout featuredLists-callout" role="alert">
           <p>Couldn’t load trending lists.</p>
           <Button className="home-start" onClick={explore}>
             Retry loading lists
