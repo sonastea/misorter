@@ -1,16 +1,15 @@
 import { Icon, closePath } from "@/components/Icon";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { NativeSelect } from "@/components/ui/fields";
 import {
-  Button,
   Description,
-  Dialog,
-  DialogPanel,
   DialogTitle,
   Field,
   Input,
   Label,
   Radio,
   RadioGroup,
-  Select,
   Textarea,
 } from "@headlessui/react";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -86,7 +85,7 @@ function ColumnSelect({
   return (
     <Field className="import-select">
       <Label>{label}</Label>
-      <Select
+      <NativeSelect
         value={value ?? ""}
         onChange={({ target }) =>
           onChange(target.value === "" ? undefined : Number(target.value))
@@ -100,7 +99,7 @@ function ColumnSelect({
             {column}
           </option>
         ))}
-      </Select>
+      </NativeSelect>
     </Field>
   );
 }
@@ -283,7 +282,6 @@ export default function ListImportDialog({
 
   return (
     <Dialog open onClose={close} className="transfer-dialog">
-      <div className="transfer-backdrop" aria-hidden="true" />
       <div
         className="transfer-position import-position"
         // Never let a file dropped beside the panel open in the tab.
@@ -305,7 +303,7 @@ export default function ListImportDialog({
           if (dropped) takeSource(dropped);
         }}
       >
-        <DialogPanel
+        <DialogContent
           className="transfer-panel import-panel"
           data-dragging={dragging || undefined}
           onPaste={(event) => {
@@ -374,6 +372,7 @@ export default function ListImportDialog({
                   </span>
                   {file ? (
                     <Button
+                      variant="ghost"
                       className="import-quiet"
                       onClick={() => fileInputRef.current?.click()}
                     >
@@ -381,6 +380,7 @@ export default function ListImportDialog({
                     </Button>
                   ) : (
                     <Button
+                      variant="ghost"
                       className="import-quiet"
                       aria-expanded={editingText}
                       onClick={() => {
@@ -395,6 +395,8 @@ export default function ListImportDialog({
                     </Button>
                   )}
                   <Button
+                    variant="ghost"
+                    size="icon"
                     className="import-iconButton"
                     aria-label="Clear source"
                     onClick={clearSource}
@@ -427,6 +429,7 @@ export default function ListImportDialog({
                 {preview && (
                   <div className="import-zoneBar import-zoneJump">
                     <Button
+                      variant="ghost"
                       className="transfer-link import-jump"
                       onClick={() => {
                         previewHeadingRef.current?.scrollIntoView({
@@ -452,6 +455,7 @@ export default function ListImportDialog({
                       Paste or type above, or
                     </span>
                     <Button
+                      variant="outline"
                       className="transfer-button import-choose"
                       onClick={() => fileInputRef.current?.click()}
                     >
@@ -554,6 +558,7 @@ export default function ListImportDialog({
                   try again.
                 </p>
                 <Button
+                  variant="outline"
                   className="transfer-button import-retry"
                   onClick={reader.retry}
                 >
@@ -649,7 +654,7 @@ export default function ListImportDialog({
                 {progressFits && fileProgress.local && (
                   <Field className="import-select import-progressChoice">
                     <Label>Sort progress</Label>
-                    <Select
+                    <NativeSelect
                       value={keepLocal ? "local" : "file"}
                       onChange={(event) =>
                         setKeepLocal(event.target.value === "local")
@@ -661,7 +666,7 @@ export default function ListImportDialog({
                       <option value="local">
                         Keep this device's ({describe(fileProgress.local)})
                       </option>
-                    </Select>
+                    </NativeSelect>
                     <Description className="import-fieldNote">
                       This device already has different progress for this list.
                       Only the one you choose is kept.
@@ -735,6 +740,8 @@ export default function ListImportDialog({
                             <span className="import-itemTag">Duplicate</span>
                           )}
                           <Button
+                            variant="ghost"
+                            size="icon"
                             className="import-iconButton import-itemRemove"
                             aria-label={`Remove item ${index + 1}`}
                             disabled={!previewCurrent}
@@ -783,7 +790,7 @@ export default function ListImportDialog({
                 </Radio>
               </RadioGroup>
             )}
-            <Button className="transfer-button import-cancel" onClick={close}>
+            <Button variant="ghost" className="transfer-button" onClick={close}>
               Cancel
             </Button>
             <Button
@@ -810,7 +817,7 @@ export default function ListImportDialog({
             {icons.drop}
             <span>Drop to import</span>
           </div>
-        </DialogPanel>
+        </DialogContent>
       </div>
     </Dialog>
   );

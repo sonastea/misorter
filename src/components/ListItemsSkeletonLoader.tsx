@@ -1,6 +1,8 @@
 import { Icon, addPath } from "@/components/Icon";
 import type { ReactNode } from "react";
 import ListItemSkeleton from "@/components/ListItemSkeleton";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/fields";
 
 const SKELETON_ITEM_KEYS = Array.from(
   { length: 9 },
@@ -16,19 +18,19 @@ const ListItemsSkeletonLoader = ({ status }: { status: ReactNode }) => {
   return (
     <>
       <div className="home-inputContainer" inert>
-        <input
+        <Input
           className="home-listInput pulse"
           type="text"
           placeholder="Add an item to the list"
           name="newItem"
         />
-        <button
+        <Button
           aria-label="Add item to the list"
           className="home-inputButton home-skeletonFaded pulse"
-          type="button"
+          size="icon"
         >
-          <Icon className="home-inputButtonIcon" filled path={addPath} />
-        </button>
+          <Icon filled path={addPath} />
+        </Button>
       </div>
       {status}
       <ul className="home-listTable pulse" inert>
@@ -39,7 +41,7 @@ const ListItemsSkeletonLoader = ({ status }: { status: ReactNode }) => {
       <div className="home-actionBar pulse" data-sticky inert>
         <p className="home-count">&#8205;</p>
         <div className="home-listButtons">
-          <span className="home-start">Start ranking</span>
+          <Button size="lg">Start ranking</Button>
         </div>
       </div>
     </>

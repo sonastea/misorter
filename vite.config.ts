@@ -61,7 +61,7 @@ export default defineConfig({
               name: "feature-loading",
               test: (id) =>
                 /\/utils\/(?:notice|react-keys|sort-engine)\.ts$/.test(id) ||
-                /\/components\/(?:ConfirmModal|Icon|ListTransferStatus|ThemeToggle)\.tsx$/.test(
+                /\/components\/(?:ConfirmModal|Icon|ListTransferStatus|ThemeToggle|ui\/(?:button|dialog|fields))\.tsx$/.test(
                   id
                 ) ||
                 /\/@headlessui\/react\/dist\/components\/(?:button|field|input|radio-group|select|switch|textarea)\//.test(

@@ -1,5 +1,7 @@
 import { Icon } from "@/components/Icon";
-import { Button, Field, Label, Select } from "@headlessui/react";
+import { Field, Label } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/fields";
 
 /** With more pages than this, `jump` adds a page picker. */
 const JUMP_MIN_PAGES = 5;
@@ -44,13 +46,11 @@ const ListPager = ({
   const status = `${range(page)} of ${count.toLocaleString()}`;
   const picker = jump && pages > JUMP_MIN_PAGES;
   return (
-    <nav
-      className="listPager"
-      data-compact={compact || undefined}
-      aria-label={`Pages of ${label}`}
-    >
+    <nav className="listPager" aria-label={`Pages of ${label}`}>
       <Button
-        className="home-listUtility listPager-step"
+        variant="ghost"
+        size={compact ? "icon" : "sm"}
+        className="listPager-step"
         aria-disabled={atStart}
         aria-label={compact ? `Previous ${label}` : undefined}
         onClick={() => {
@@ -63,7 +63,7 @@ const ListPager = ({
         <>
           <Field className="listPager-jump">
             <Label className="sr-only">Go to {label}</Label>
-            <Select
+            <NativeSelect
               className="listPager-select"
               value={page}
               onChange={(event) => onPage(Number(event.target.value))}
@@ -73,7 +73,7 @@ const ListPager = ({
                   {range(index)}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
             <span aria-hidden="true">of {count.toLocaleString()}</span>
           </Field>
           <span className="sr-only" role="status">
@@ -86,7 +86,9 @@ const ListPager = ({
         </span>
       )}
       <Button
-        className="home-listUtility listPager-step"
+        variant="ghost"
+        size={compact ? "icon" : "sm"}
+        className="listPager-step"
         aria-disabled={atEnd}
         aria-label={compact ? `Next ${label}` : undefined}
         onClick={() => {

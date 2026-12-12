@@ -1,6 +1,6 @@
 import { Icon, closePath } from "@/components/Icon";
 import { tipDismissal } from "@/utils/tip-dismissal";
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import { type RefObject, useEffect } from "react";
 
 export const quickTips = tipDismissal("misorter:usage-tips-dismissed:v1");
@@ -96,7 +96,8 @@ const UsageTips = ({
           </ul>
         </div>
         <Button
-          type="button"
+          variant="ghost"
+          size="icon"
           className="usageTips-close"
           aria-label="Dismiss quick tips"
           onClick={dismissAndReturnFocus}
@@ -104,11 +105,7 @@ const UsageTips = ({
           <Icon path={closePath} />
         </Button>
         <div className="usageTips-actions">
-          <Button
-            type="button"
-            className="usageTips-done"
-            onClick={dismissAndReturnFocus}
-          >
+          <Button className="usageTips-done" onClick={dismissAndReturnFocus}>
             Got it
           </Button>
         </div>

@@ -1,4 +1,4 @@
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import resultsPngUrl from "virtual:feature-urls/ResultsPng";
 import { toast } from "@/utils/notify";
@@ -115,7 +115,7 @@ const DownloadAsPngButton = ({
       <div className="sort-exportActions">
         <Button
           className="sort-export"
-          type="button"
+          variant="outline"
           aria-disabled={busy}
           aria-busy={busy}
           aria-describedby={noteId}

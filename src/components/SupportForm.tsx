@@ -1,11 +1,6 @@
-import {
-  Button,
-  Dialog,
-  DialogPanel,
-  DialogTitle,
-  Transition,
-  TransitionChild,
-} from "@headlessui/react";
+import { DialogTitle, Transition } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Fragment, lazy, Suspense, useState, useRef } from "react";
 
 const SupportFormContent = lazy(
@@ -46,7 +41,7 @@ const SupportForm = () => {
     <div className="supportForm-container">
       <Button
         ref={triggerRef}
-        type="button"
+        variant="outline"
         className="supportForm-trigger"
         aria-haspopup="dialog"
         onClick={() => {
@@ -56,7 +51,9 @@ const SupportForm = () => {
       >
         {/* On the narrowest phones only "Help" shows; the name stays
             "Help & Feedback". */}
-        Help<span className="supportForm-labelTail"> & Feedback</span>
+        <span>
+          Help<span className="supportForm-labelTail"> & Feedback</span>
+        </span>
       </Button>
 
       {hasOpened && (
@@ -68,56 +65,32 @@ const SupportForm = () => {
           afterLeave={() => triggerRef.current?.focus({ preventScroll: true })}
         >
           <Dialog
-            as="div"
             className="supportForm-dialog"
             onClose={() => setIsOpen(false)}
             unmount={false}
           >
-            <TransitionChild
-              as={Fragment}
-              unmount={false}
-              enter="supportForm-backdrop-enter"
-              enterFrom="supportForm-backdrop-enterFrom"
-              enterTo="supportForm-backdrop-enterTo"
-              leave="supportForm-backdrop-leave"
-              leaveFrom="supportForm-backdrop-leaveFrom"
-              leaveTo="supportForm-backdrop-leaveTo"
-            >
-              <div className="supportForm-backdrop" aria-hidden="true" />
-            </TransitionChild>
-
             <div className="supportForm-panelContainer">
-              <TransitionChild
-                as={Fragment}
-                unmount={false}
-                enter="supportForm-panel-enter"
-                enterFrom="supportForm-panel-enterFrom"
-                enterTo="supportForm-panel-enterTo"
-                leave="supportForm-panel-leave"
-                leaveFrom="supportForm-panel-leaveFrom"
-                leaveTo="supportForm-panel-leaveTo"
-              >
-                <DialogPanel className="supportForm-panel">
-                  <div className="supportForm-headerRow">
-                    <DialogTitle as="h3" className="supportForm-title">
-                      Help & Feedback Form
-                    </DialogTitle>
-                    <Button
-                      type="button"
-                      autoFocus
-                      className="supportForm-close"
-                      onClick={() => setIsOpen(false)}
-                      aria-label="Close support form"
-                    >
-                      Close
-                    </Button>
-                  </div>
+              <DialogContent className="supportForm-panel">
+                <div className="supportForm-headerRow">
+                  <DialogTitle as="h3" className="supportForm-title">
+                    Help & Feedback Form
+                  </DialogTitle>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    autoFocus
+                    className="supportForm-close"
+                    onClick={() => setIsOpen(false)}
+                    aria-label="Close support form"
+                  >
+                    Close
+                  </Button>
+                </div>
 
-                  <Suspense fallback={<SupportFormSkeleton />}>
-                    <SupportFormContent onClose={() => setIsOpen(false)} />
-                  </Suspense>
-                </DialogPanel>
-              </TransitionChild>
+                <Suspense fallback={<SupportFormSkeleton />}>
+                  <SupportFormContent onClose={() => setIsOpen(false)} />
+                </Suspense>
+              </DialogContent>
             </div>
           </Dialog>
         </Transition>

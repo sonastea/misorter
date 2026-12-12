@@ -324,8 +324,15 @@ for (const width of [320, 390, 1440]) {
       expect(apart).toBe(true);
     }
     await button.click();
-    await expect(button).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("radio", { name: /Chosen/ })).toBeVisible();
+    // The open modal hides the trigger from the accessibility tree.
+    await expect(
+      page.getByRole("button", {
+        name: "Trending lists",
+        exact: true,
+        includeHidden: true,
+      })
+    ).toHaveAttribute("aria-expanded", "true");
   });
 }
 

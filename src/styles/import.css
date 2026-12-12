@@ -125,13 +125,9 @@
   padding-block: 0 0.25rem;
 }
 .import-jump {
-  min-height: 2.75rem;
-  padding-inline: 0.5rem;
-  background: none;
-  border: none;
+  padding: 0 0.5rem;
   font: inherit;
   font-size: 0.8125rem;
-  cursor: pointer;
 }
 .import-zoneText::placeholder {
   color: var(--color-text-secondary);
@@ -173,12 +169,9 @@
   }
 }
 .import-panel .import-choose {
-  display: inline-flex;
-  align-items: center;
   gap: 0.4rem;
   min-height: 2.25rem;
   padding: 0.35rem 0.75rem;
-  background: var(--color-bg-primary);
 }
 .import-choose svg {
   width: 1.05rem;
@@ -240,23 +233,11 @@
 /* Quiet controls share the sort steps' look: no box until hovered. */
 .import-quiet,
 .import-iconButton {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
   min-height: 2.25rem;
-  border: none;
-  border-radius: 0.55rem;
-  background: transparent;
   color: var(--color-text-secondary);
-  font: inherit;
   font-size: 0.875rem;
   font-weight: 600;
-  cursor: pointer;
-  transition:
-    color 0.15s ease-out,
-    background 0.15s ease-out,
-    opacity 0.15s ease-out;
+  line-height: inherit;
 }
 .import-quiet {
   padding: 0.35rem 0.75rem;
@@ -271,12 +252,7 @@
 }
 .import-quiet:hover:not(:disabled),
 .import-iconButton:hover {
-  background: var(--color-bg-secondary);
   color: var(--color-text-primary);
-}
-.import-quiet:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 .import-quiet:focus-visible,
 .import-iconButton:focus-visible,
@@ -377,12 +353,8 @@ html[data-theme="dark"] .import-segment[data-checked] {
 }
 .import-select select {
   min-height: 2.25rem;
-  padding: 0.35rem 0.6rem;
-  border: 1px solid var(--color-control-border);
-  border-radius: 0.55rem;
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  font: inherit;
+  padding-block: 0.35rem;
+  padding-left: 0.6rem;
   font-size: 0.875rem;
 }
 .import-select select:focus-visible {
@@ -637,20 +609,6 @@ html[data-theme="dark"] .import-itemError {
 }
 .import-footer .import-mode {
   margin-right: auto;
-}
-.import-panel .transfer-button {
-  border-radius: 0.6rem;
-}
-.import-panel .import-cancel {
-  border-color: transparent;
-  background: transparent;
-}
-.import-panel .import-cancel:hover,
-html[data-theme="dark"] .import-panel .import-cancel:hover:not(:disabled) {
-  background: var(--color-bg-secondary);
-}
-html[data-theme="dark"] .import-panel .import-cancel {
-  background: transparent;
 }
 .import-panel .transfer-primary {
   min-width: 8rem;

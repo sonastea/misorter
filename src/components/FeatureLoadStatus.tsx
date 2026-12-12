@@ -1,4 +1,4 @@
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 
 export default function FeatureLoadStatus({
   name,
@@ -22,11 +22,11 @@ export default function FeatureLoadStatus({
           : `Loading ${name}…`}
       </span>
       {error && (
-        <Button className="home-listUtility" onClick={onRetry}>
+        <Button variant="ghost" size="sm" onClick={onRetry}>
           Retry {name}
         </Button>
       )}
-      <Button className="home-listUtility" onClick={onCancel}>
+      <Button variant="ghost" size="sm" onClick={onCancel}>
         Cancel {name}
       </Button>
     </div>

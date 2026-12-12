@@ -1,10 +1,6 @@
-import {
-  Button,
-  Description,
-  Dialog,
-  DialogPanel,
-  DialogTitle,
-} from "@headlessui/react";
+import { Description, DialogTitle } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 /**
  * Both items of a battle in full, for when a card shows only the start of
@@ -20,9 +16,8 @@ const SortFullItems = ({
   onClose: () => void;
 }) => (
   <Dialog className="confirmModal-dialog" open onClose={onClose}>
-    <div className="confirmModal-backdrop" aria-hidden="true" />
     <div className="confirmModal-modal">
-      <DialogPanel className="confirmModal-panel sort-fullItems">
+      <DialogContent className="confirmModal-panel sort-fullItems">
         <DialogTitle className="confirmModal-title">This battle</DialogTitle>
         <Description className="confirmModal-description">
           Both items in full. Close to choose.
@@ -41,15 +36,9 @@ const SortFullItems = ({
           </section>
         ))}
         <div className="confirmModal-buttonContainer">
-          <Button
-            type="button"
-            className="confirmModal-confirm"
-            onClick={onClose}
-          >
-            Close
-          </Button>
+          <Button onClick={onClose}>Close</Button>
         </div>
-      </DialogPanel>
+      </DialogContent>
     </div>
   </Dialog>
 );

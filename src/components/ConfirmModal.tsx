@@ -1,9 +1,6 @@
-import {
-  Description,
-  Dialog,
-  DialogPanel,
-  DialogTitle,
-} from "@headlessui/react";
+import { Description, DialogTitle } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { type ReactNode } from "react";
 
 const ConfirmModal = ({
@@ -29,27 +26,15 @@ const ConfirmModal = ({
    */
   required?: boolean;
 }) => {
-  const handleCancel = () => {
-    onCancel();
-  };
-
-  const handleConfirm = () => {
-    onConfirm();
-  };
-
   return (
     <Dialog
       className="confirmModal-dialog"
       open={open}
       role={required ? "alertdialog" : "dialog"}
-      onClose={required ? () => {} : handleCancel}
+      onClose={required ? () => {} : onCancel}
     >
-      {/* The backdrop, rendered as a fixed sibling to the panel container */}
-      <div className="confirmModal-backdrop" aria-hidden="true" />
-
-      {/* Full-screen container to center the panel */}
       <div className="confirmModal-modal">
-        <DialogPanel className="confirmModal-panel">
+        <DialogContent className="confirmModal-panel">
           <DialogTitle aria-label={title} className="confirmModal-title">
             {title}
           </DialogTitle>
@@ -58,22 +43,12 @@ const ConfirmModal = ({
           </Description>
 
           <div className="confirmModal-buttonContainer">
-            <button
-              type="button"
-              className="confirmModal-cancel"
-              onClick={handleCancel}
-            >
+            <Button variant="ghost" onClick={onCancel}>
               {cancelLabel ?? "Cancel"}
-            </button>
-            <button
-              type="button"
-              className="confirmModal-confirm"
-              onClick={handleConfirm}
-            >
-              {confirmLabel ?? "Yes"}
-            </button>
+            </Button>
+            <Button onClick={onConfirm}>{confirmLabel ?? "Yes"}</Button>
           </div>
-        </DialogPanel>
+        </DialogContent>
       </div>
     </Dialog>
   );

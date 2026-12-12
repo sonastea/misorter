@@ -11,7 +11,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, Input, Textarea } from "@headlessui/react";
+import { Textarea } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/fields";
 import { loadImport, loadExport, loadSort } from "@/utils/feature-loaders";
 import { useFeatureRequest } from "@/hooks/useFeatureRequest";
 import FeatureLoadStatus from "@/components/FeatureLoadStatus";
@@ -102,11 +104,11 @@ const AddItemInput = memo(function AddItemInput({
       />
       <Button
         aria-label="Add item to the list"
+        size="icon"
         className="home-inputButton"
         onClick={add}
-        type="button"
       >
-        <Icon className="home-inputButtonIcon" filled path={addPath} />
+        <Icon filled path={addPath} />
       </Button>
     </div>
   );
@@ -140,7 +142,8 @@ const ItemRow = memo(function ItemRow({
         }}
       />
       <Button
-        type="button"
+        variant="ghost"
+        size="icon"
         className="home-removeItem"
         aria-label={`Remove item ${index + 1}`}
         onClick={(event) => {
@@ -348,14 +351,16 @@ const Setup = ({
       />
       <div className="home-listUtilities" role="group" aria-label="List tools">
         <Button
-          className="home-listUtility"
+          variant="ghost"
+          size="sm"
           aria-disabled={importer.loading}
           onClick={importer.open}
         >
           Import list
         </Button>
         <Button
-          className="home-listUtility"
+          variant="ghost"
+          size="sm"
           aria-disabled={exporter.loading}
           onClick={() => {
             if (exporter.loading) return;
@@ -372,11 +377,7 @@ const Setup = ({
           Export list
         </Button>
         {list.length > 0 && (
-          <Button
-            ref={clearRef}
-            className="home-listUtility"
-            onClick={clearList}
-          >
+          <Button ref={clearRef} variant="ghost" size="sm" onClick={clearList}>
             Clear list
           </Button>
         )}
@@ -389,7 +390,9 @@ const Setup = ({
           </p>
           <Button
             ref={undoRef}
-            className="home-listUtility home-undo"
+            variant="ghost"
+            size="sm"
+            className="home-undo"
             aria-describedby={clearedId}
             onClick={undoClear}
           >
@@ -458,16 +461,17 @@ const Setup = ({
         )}
         <div className="home-listButtons">
           {savedProgress && (
-            <button
-              className="home-reset"
+            <Button
+              variant="outline"
+              size="lg"
               onClick={() => start(false)}
               aria-disabled={sorter.loading}
             >
               Start over
-            </button>
+            </Button>
           )}
-          <button
-            className="home-start"
+          <Button
+            size="lg"
             onClick={() => start(!!savedProgress)}
             aria-disabled={sorter.loading}
             aria-busy={sorter.loading}
@@ -480,7 +484,7 @@ const Setup = ({
               : savedProgress.finished
                 ? "View results"
                 : "Resume"}
-          </button>
+          </Button>
         </div>
       </div>
       {ListImportDialog && (

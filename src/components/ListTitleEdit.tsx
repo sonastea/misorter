@@ -1,4 +1,6 @@
-import { Button, Description, Field, Input, Label } from "@headlessui/react";
+import { Description, Field, Label } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/fields";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@/utils/notify";
 import { ListTitleSchema } from "@/utils/list-transfer/schema";
@@ -60,7 +62,7 @@ const ListTitleEdit = ({
         <Label className="home-editTitleLabel">Edit list title</Label>
         <Input
           ref={inputRef}
-          className={`home-editTitleInput ${error ? "home-inputError" : ""}`}
+          className="home-editTitleInput"
           value={title}
           onChange={(e) => {
             setTitle(e.target.value);
@@ -92,12 +94,12 @@ const ListTitleEdit = ({
         </Description>
       </Field>
       <div className="home-editActions">
-        <Button type="submit" className="home-editAction home-editSave">
+        <Button type="submit" className="home-editAction">
           Save title
         </Button>
         <Button
-          type="button"
-          className="home-editAction home-editCancel"
+          variant="outline"
+          className="home-editAction"
           onClick={handleCancel}
           aria-label="Cancel edit"
         >

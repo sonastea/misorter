@@ -1,6 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
 import { type SubmitEvent, useState } from "react";
-import { Button, Radio, RadioGroup } from "@headlessui/react";
+import { Radio, RadioGroup } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
+import { Input, NativeSelect, Textarea } from "@/components/ui/fields";
 import { toast } from "@/utils/notify";
 import { trpc } from "@/utils/trpc";
 
@@ -74,13 +76,7 @@ const SupportFormContent = ({ onClose }: { onClose: () => void }) => {
         className="supportForm-typeToggle"
       >
         {(["help", "feedback"] as const).map((value) => (
-          <Radio
-            key={value}
-            value={value}
-            className={({ checked }) =>
-              `supportForm-typeButton ${checked ? "supportForm-typeButton-active" : ""}`
-            }
-          >
+          <Radio key={value} value={value} className="supportForm-typeButton">
             {value === "help" ? "Help" : "Feedback"}
           </Radio>
         ))}
@@ -90,7 +86,7 @@ const SupportFormContent = ({ onClose }: { onClose: () => void }) => {
         <label className="supportForm-label" htmlFor="support-topic">
           Topic
         </label>
-        <select
+        <NativeSelect
           id="support-topic"
           className="supportForm-select"
           value={topic}
@@ -102,12 +98,12 @@ const SupportFormContent = ({ onClose }: { onClose: () => void }) => {
               {option}
             </option>
           ))}
-        </select>
+        </NativeSelect>
 
         <label className="supportForm-label" htmlFor="support-message">
           Message
         </label>
-        <textarea
+        <Textarea
           id="support-message"
           className="supportForm-textarea"
           value={message}
@@ -122,7 +118,7 @@ const SupportFormContent = ({ onClose }: { onClose: () => void }) => {
         <label className="supportForm-label" htmlFor="support-email">
           Email (optional)
         </label>
-        <input
+        <Input
           id="support-email"
           type="email"
           className="supportForm-input"

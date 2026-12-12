@@ -18,7 +18,7 @@ import DownloadAsPng, {
 import ConfirmModal from "./ConfirmModal";
 import TwitchPollButton from "@/components/CreatePollButtonContainer";
 import ShareLinkButton from "@/components/ShareLinkButton";
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import { loadExport } from "@/utils/feature-loaders";
 import { useFeatureRequest } from "@/hooks/useFeatureRequest";
 import FeatureLoadStatus from "@/components/FeatureLoadStatus";
@@ -623,14 +623,14 @@ const SortSession = ({
             required
           />
         )}
-        <button
+        <Button
           className="sort-back"
-          type="button"
+          variant="ghost"
           onClick={goBackConfirmation}
           title="Back to the list"
         >
           ← Back
-        </button>
+        </Button>
         <div
           className="sort-gridHeader"
           ref={headerRef}
@@ -663,7 +663,8 @@ const SortSession = ({
           <ShareLinkButton label={shareLabel} pending={sharePending} />
           <Button
             className="sort-utility"
-            type="button"
+            variant="ghost"
+            size="icon"
             aria-label="Export input list"
             title="Export input list"
             aria-disabled={exporter.loading}
@@ -696,8 +697,8 @@ const SortSession = ({
               ref={(button: HTMLButtonElement | null) => {
                 choiceButtonsRef.current[decision] = button;
               }}
-              type="button"
-              className={className}
+              variant="outline"
+              className={`sort-choice ${className}`}
               data-clamped={
                 (decision === "left" || decision === "right") &&
                 clamped[decision]
@@ -747,7 +748,7 @@ const SortSession = ({
         >
           <Button
             className="sort-step"
-            type="button"
+            variant="ghost"
             aria-label="Undo last choice"
             title={shortcutsOn ? "Undo last choice (Z)" : "Undo last choice"}
             aria-keyshortcuts={
@@ -767,7 +768,7 @@ const SortSession = ({
           </Button>
           <Button
             className="sort-step"
-            type="button"
+            variant="ghost"
             aria-label="Redo choice"
             title={shortcutsOn ? "Redo choice (R)" : "Redo choice"}
             aria-keyshortcuts={
@@ -789,7 +790,7 @@ const SortSession = ({
           </Button>
           <Button
             className="sort-step"
-            type="button"
+            variant="ghost"
             title={shortcutsOn ? "Battle history (H)" : "Battle history"}
             aria-keyshortcuts={shortcutsOn ? "H" : undefined}
             aria-expanded={historyOpen}
@@ -805,7 +806,7 @@ const SortSession = ({
           {(clamped.left || clamped.right) && !finishedSort && (
             <Button
               className="sort-step"
-              type="button"
+              variant="ghost"
               aria-haspopup="dialog"
               onClick={() => setFullItemsOpen(true)}
             >
@@ -875,6 +876,7 @@ const Results = ({ title, rows }: { title: string; rows: ResultRow[] }) => {
     <section className="sort-resultsContainer" aria-label="Ranking">
       <DownloadAsPng job={pngExport} count={rows.length}>
         <Button
+          variant="ghost"
           className="sort-resultsToggle"
           data-sort-keys
           aria-expanded={open}

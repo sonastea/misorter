@@ -1,4 +1,6 @@
 import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/fields";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { useState } from "react";
 import { toast } from "@/utils/notify";
@@ -59,10 +61,12 @@ const CreatePollButton = ({
   return (
     <Popover>
       <PopoverButton
+        as={Button}
+        variant="ghost"
+        size="icon"
         aria-label="Create a twitch poll"
         autoFocus={autoFocus}
         className="sort-utility"
-        type="button"
         title="Create a twitch poll"
       >
         <Icon
@@ -80,7 +84,7 @@ const CreatePollButton = ({
           <form className="sort-pollForm">
             <label className="sort-pollLabels">
               Poll Title
-              <input
+              <Input
                 className="sort-pollInput"
                 placeholder={`${option1} vs ${option2}`}
                 value={title}
@@ -89,13 +93,13 @@ const CreatePollButton = ({
             </label>
             <label className="sort-pollLabels">
               Options
-              <input
+              <Input
                 className="sort-pollInput"
                 aria-label="Option 1"
                 value={newOption1}
                 onChange={(e) => setNewOption1(e.target.value)}
               />
-              <input
+              <Input
                 className="sort-pollInput"
                 aria-label="Option 2"
                 value={newOption2}
@@ -104,7 +108,7 @@ const CreatePollButton = ({
             </label>
             <label className="sort-pollLabels">
               Duration
-              <input
+              <Input
                 type="number"
                 className="sort-pollInput"
                 step="5"
@@ -119,22 +123,15 @@ const CreatePollButton = ({
                 }}
               />
             </label>
-            <div>
-              <button
-                className="sort-pollCancel"
-                type="button"
+            <div className="sort-pollActions">
+              <Button
+                variant="ghost"
                 aria-label="Cancel creating twitch poll"
                 onClick={() => close()}
               >
                 Cancel
-              </button>{" "}
-              <button
-                className="sort-pollConfirm"
-                type="button"
-                onClick={handleCreatePoll}
-              >
-                Confirm
-              </button>
+              </Button>
+              <Button onClick={handleCreatePoll}>Confirm</Button>
             </div>
           </form>
         )}

@@ -1,6 +1,6 @@
 import { Icon } from "@/components/Icon";
 import { toast } from "@/utils/notify";
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 
 const ShareLinkButton = ({
   label,
@@ -35,7 +35,8 @@ const ShareLinkButton = ({
       aria-busy={pending}
       disabled={!label}
       className="sort-utility"
-      type="button"
+      variant="ghost"
+      size="icon"
       title={description}
       onClick={() => void copyLinkToClipboard()}
     >

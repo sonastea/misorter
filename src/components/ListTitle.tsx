@@ -1,5 +1,5 @@
 import { Icon } from "@/components/Icon";
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import { RefObject, useEffect, useId, useRef, useState } from "react";
 
 const ListTitle = ({
@@ -72,7 +72,7 @@ const ListTitle = ({
     >
       <h1 className="home-title-wrapper">
         <Button
-          type="button"
+          variant="ghost"
           className="home-title"
           onClick={(event) => {
             // Native keyboard and assistive-technology activation has no click count.
@@ -109,7 +109,7 @@ const ListTitle = ({
       </h1>
       <Button
         ref={buttonRef}
-        type="button"
+        variant="ghost"
         className="home-editTitleButton"
         onClick={startEditing}
         aria-label="Edit title"

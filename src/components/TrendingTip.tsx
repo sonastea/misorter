@@ -1,6 +1,6 @@
 import { Icon, closePath } from "@/components/Icon";
 import { tipDismissal } from "@/utils/tip-dismissal";
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import { type RefObject, useEffect, useState } from "react";
 
 export const trendingTip = tipDismissal(
@@ -64,7 +64,8 @@ const TrendingTip = ({
           </p>
         </div>
         <Button
-          type="button"
+          variant="ghost"
+          size="icon"
           className="usageTips-close"
           aria-label="Dismiss trending lists tip"
           onClick={() => {
@@ -76,7 +77,6 @@ const TrendingTip = ({
         </Button>
         <div className="usageTips-actions">
           <Button
-            type="button"
             className="usageTips-done"
             onClick={() => {
               dismiss();

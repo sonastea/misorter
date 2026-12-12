@@ -1,5 +1,5 @@
 import { Icon } from "@/components/Icon";
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import ConfirmModal from "@/components/ConfirmModal";
 
@@ -47,7 +47,8 @@ const CreatePollUnauthorizedButton = () => {
       <Button
         aria-label="Sign in through twitch to create polls"
         className="sort-utility sort-utility-twitch"
-        type="button"
+        variant="ghost"
+        size="icon"
         title="Sign in through twitch to create polls"
         onClick={() => setConfirming(true)}
       >

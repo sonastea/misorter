@@ -1,14 +1,8 @@
 import { Icon, downloadPath } from "@/components/Icon";
-import {
-  Button,
-  Description,
-  Dialog,
-  DialogPanel,
-  DialogTitle,
-  Field,
-  Label,
-  Select,
-} from "@headlessui/react";
+import { Description, DialogTitle, Field, Label } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { NativeSelect } from "@/components/ui/fields";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type ListDraft } from "@/utils/list-transfer/schema";
 import {
@@ -66,9 +60,8 @@ export default function ListExportDialog({
   };
   return (
     <Dialog open onClose={onClose} className="transfer-dialog">
-      <div className="transfer-backdrop" aria-hidden="true" />
       <div className="transfer-position">
-        <DialogPanel className="transfer-panel transfer-panel-small">
+        <DialogContent className="transfer-panel transfer-panel-small">
           <header className="transfer-header">
             <DialogTitle className="transfer-heading">
               Export input list
@@ -85,7 +78,7 @@ export default function ListExportDialog({
           </p>
           <Field className="transfer-field">
             <Label>Export format</Label>
-            <Select
+            <NativeSelect
               className="transfer-input"
               value={format}
               onChange={(event) => {
@@ -99,7 +92,7 @@ export default function ListExportDialog({
               <option value="json">Misorter JSON · exact backup</option>
               <option value="csv">CSV · spreadsheet</option>
               <option value="text">Plain text · items only</option>
-            </Select>
+            </NativeSelect>
             <Description className="transfer-help">
               {format === "json"
                 ? "Preserves the title and item text exactly, including whitespace and duplicates."
@@ -148,10 +141,15 @@ export default function ListExportDialog({
             }
           />
           <div className="transfer-actions transfer-footer transfer-export-actions">
-            <Button className="transfer-button" onClick={onClose}>
+            <Button
+              variant="outline"
+              className="transfer-button"
+              onClick={onClose}
+            >
               Close
             </Button>
             <Button
+              variant="outline"
               className="transfer-button transfer-icon-button"
               aria-label="Copy to clipboard"
               disabled={!result.success || copyState === "copying"}
@@ -161,7 +159,7 @@ export default function ListExportDialog({
               Copy
             </Button>
             <Button
-              className="transfer-button transfer-primary transfer-icon-button"
+              className="transfer-button transfer-icon-button"
               aria-label={`Download ${format === "text" ? "TXT" : format.toUpperCase()}`}
               disabled={!result.success}
               onClick={() => {
@@ -189,7 +187,7 @@ export default function ListExportDialog({
               Download
             </Button>
           </div>
-        </DialogPanel>
+        </DialogContent>
       </div>
     </Dialog>
   );

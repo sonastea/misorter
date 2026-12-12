@@ -1,4 +1,4 @@
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import { type RefObject, useState } from "react";
 import { trendingTip } from "@/components/TrendingTip";
 
@@ -69,7 +69,7 @@ const FeaturedListsToggle = ({
       <Button
         ref={buttonRef}
         className="featuredLists"
-        type="button"
+        variant="outline"
         onClick={explore}
         data-invite={invite || undefined}
         aria-haspopup="dialog"
@@ -98,7 +98,11 @@ const FeaturedListsToggle = ({
       {failed && (
         <div className="tipCallout featuredLists-callout" role="alert">
           <p>Couldn’t load trending lists.</p>
-          <Button className="home-start" onClick={explore}>
+          <Button
+            variant="ghost"
+            className="tipCallout-action"
+            onClick={explore}
+          >
             Retry loading lists
           </Button>
         </div>

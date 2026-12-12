@@ -1,5 +1,5 @@
 import { Icon } from "@/components/Icon";
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { deleteCookie, getCookie } from "@utils/cookies";
 import { loadPoll } from "@/utils/feature-loaders";
@@ -80,7 +80,7 @@ const DeferredPollButton = (options: PollOptions) => {
     return (
       <>
         {status}
-        <span className="sort-utility sort-utility-placeholder" />
+        <span className="sort-utility-placeholder" />
       </>
     );
   }
@@ -94,7 +94,8 @@ const DeferredPollButton = (options: PollOptions) => {
         aria-label="Retry loading Twitch poll"
         title="Retry loading Twitch poll"
         className="sort-utility sort-utility-twitch"
-        type="button"
+        variant="ghost"
+        size="icon"
         aria-disabled={retrying}
         onClick={() => {
           if (retrying) return;

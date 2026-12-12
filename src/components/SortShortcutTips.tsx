@@ -1,4 +1,5 @@
-import { Button, Field, Label, Switch, Transition } from "@headlessui/react";
+import { Field, Label, Switch, Transition } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import { tipDismissal } from "@/utils/tip-dismissal";
 import {
   Fragment,
@@ -74,7 +75,11 @@ export const SortShortcutHint = ({ onDismiss }: { onDismiss: () => void }) => (
       </span>
       . Press <kbd className="sort-key">?</kbd> for every key.
     </p>
-    <Button type="button" className="sort-tipsHintDismiss" onClick={onDismiss}>
+    <Button
+      variant="ghost"
+      className="sort-tipsHintDismiss"
+      onClick={onDismiss}
+    >
       Got it
     </Button>
   </aside>
@@ -124,7 +129,8 @@ const SortShortcutTips = ({
       <Button
         ref={buttonRef}
         className="sort-utility"
-        type="button"
+        variant="ghost"
+        size="icon"
         aria-label="Keyboard shortcuts"
         title={enabled ? "Keyboard shortcuts (?)" : "Keyboard shortcuts"}
         aria-expanded={open}
@@ -195,7 +201,11 @@ const SortShortcutTips = ({
                 "Keys do nothing while off"
               )}
             </p>
-            <Button type="button" className="home-start" onClick={onDismiss}>
+            <Button
+              variant="ghost"
+              className="tipCallout-action"
+              onClick={onDismiss}
+            >
               Got it
             </Button>
           </div>

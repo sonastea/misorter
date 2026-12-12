@@ -1,4 +1,4 @@
-import { Button } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
 import {
   memo,
   type RefObject,
@@ -74,7 +74,7 @@ const HistoryRow = memo(function HistoryRow({
     >
       {now !== undefined && <NowMarker label={now} nowRef={nowRef} />}
       <Button
-        type="button"
+        variant="ghost"
         className="sort-historyStep"
         // A done row returns to its battle; a redo row redoes through its
         // own choice, so the first one after "now" redoes one step.
@@ -196,7 +196,7 @@ const SortHistory = ({
           {first > 0 && (
             <li className="sort-historyMore">
               <Button
-                type="button"
+                variant="ghost"
                 onClick={() =>
                   setRange(({ before, after }) => ({
                     before: before + PAGE,
@@ -217,7 +217,7 @@ const SortHistory = ({
           {last < steps.length && (
             <li className="sort-historyMore">
               <Button
-                type="button"
+                variant="ghost"
                 onClick={() =>
                   setRange(({ before, after }) => ({
                     before: Math.min(before, MAX_ROWS - after - PAGE),

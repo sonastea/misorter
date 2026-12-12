@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { Icon, closePath } from "@/components/Icon";
 import { useQuery } from "@tanstack/react-query";
 import { trpc } from "@utils/trpc";
@@ -108,7 +109,9 @@ const NoticeBanner = () => {
     <div className={`notice-banner ${typeClasses[notice.type]}`}>
       <div className="notice-banner-content">
         <p className="notice-banner-message">{notice.message}</p>
-        <button
+        <Button
+          variant="ghost"
+          size="icon"
           onClick={() => setDismissed(true)}
           className="notice-banner-dismiss"
           aria-label="Dismiss notice"
@@ -118,7 +121,7 @@ const NoticeBanner = () => {
             strokeWidth={2}
             path={closePath}
           />
-        </button>
+        </Button>
       </div>
     </div>
   );

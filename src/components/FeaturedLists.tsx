@@ -1,18 +1,10 @@
-import {
-  Description,
-  Dialog,
-  DialogBackdrop,
-  DialogPanel,
-  DialogTitle,
-  Radio,
-  RadioGroup,
-  Transition,
-  TransitionChild,
-} from "@headlessui/react";
+import { Description, DialogTitle, Radio, RadioGroup } from "@headlessui/react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Icon, closePath } from "@/components/Icon";
 import type { FeaturedPreview, List } from "@router/listing";
 import { useNavigate } from "@tanstack/react-router";
-import { Fragment, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 /** Where "Open selected list" stands with the chosen list. */
 type Opening = "loading" | "failed" | "missing";
@@ -111,155 +103,124 @@ const FeaturedLists = ({
   };
 
   return (
-    <Transition
-      as="div"
-      show={open}
-      enter="transition duration-300 ease-out"
-      enterFrom="opacity-0"
-      enterTo="opacity-100"
-      leave="transition duration-200 ease-out"
-      leaveFrom="opacity-100"
-      leaveTo="opacity-0"
+    <Dialog
+      transition
+      open={open}
+      onClose={close}
+      className="featuredLists-dialog"
     >
-      <TransitionChild
-        as={Fragment}
-        enter="transition duration-300 ease-out"
-        enterFrom="transform motion-safe:scale-95 opacity-0"
-        enterTo="transform scale-100 opacity-100"
-        leave="transition duration-200 ease-out"
-        leaveFrom="transform scale-100 opacity-100"
-        leaveTo="transform motion-safe:scale-95 opacity-0"
-      >
-        <Dialog open={open} onClose={close} className="featuredLists-dialog">
-          <DialogBackdrop
-            className="fixed inset-0 bg-white/30 dark:bg-black/30 z-50"
-            aria-label="hidden"
-          />
-          <DialogPanel className="featuredLists-panel">
-            <div className="featuredLists-header">
-              <DialogTitle className="featuredLists-title">
-                Trending Lists
-              </DialogTitle>
-              <div className="flex gap-2">
-                <button
-                  onClick={onRefresh}
-                  type="button"
-                  className="featuredLists-close ui-focus-visible:ring-once-hover dark:ui-focus-visible:ring-once ui-focus-visible:ring-2 focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed"
-                  title="Refresh featured lists"
-                  disabled={isFetching}
-                >
-                  <Icon
-                    strokeWidth={2}
-                    className={`featuredLists-closeIcon ${isFetching ? "animate-spin" : ""}`}
-                    path="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
-                  />
-
-                  <span className="sr-only">Refresh featured lists</span>
-                </button>
-                <button
-                  onClick={close}
-                  type="button"
-                  className="featuredLists-close ui-focus-visible:ring-once-hover dark:ui-focus-visible:ring-once ui-focus-visible:ring-2 focus:outline-hidden"
-                >
-                  <Icon
-                    className="featuredLists-closeIcon"
-                    strokeWidth={2}
-                    path={closePath}
-                  />
-
-                  <span className="sr-only">Close featured lists modal</span>
-                </button>
-              </div>
-            </div>
-            {lists?.length === 0 && (
-              <p className="featuredLists-empty" role="status">
-                No trending lists yet. Refresh to check again.
-              </p>
-            )}
-            <RadioGroup
-              className="featuredLists-listContainer"
-              value={selectedList}
-              onChange={choose}
+      <DialogContent className="featuredLists-panel">
+        <div className="featuredLists-header">
+          <DialogTitle className="featuredLists-title">
+            Trending Lists
+          </DialogTitle>
+          <div className="flex gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onRefresh}
+              className="featuredLists-close"
+              title="Refresh featured lists"
+              disabled={isFetching}
             >
-              {lists?.map((list) => (
-                <Radio
-                  key={list.label}
-                  value={list.label}
-                  onPointerEnter={() => prefetchList(list.label)}
-                  onFocus={() => prefetchList(list.label)}
-                  className={({ checked }) => {
-                    const baseClasses =
-                      "featuredLists-option border border-dark-bg-secondary/25 hover:text-once-strong dark:hover:text-once relative justify-between mt-2 dark:bg-dark-bg-tertiary cursor-pointer rounded-lg px-5 py-4 shadow-md outline-offset-2 data-focus:outline-2 data-focus:outline-once-strong dark:data-focus:outline-once";
-                    const dynamicClasses = checked
-                      ? "text-once-strong dark:text-once ring-1 ring-once-strong dark:ring-once"
-                      : "dark:text-dark-text-primary dark:bg-dark-bg-tertiary";
+              <Icon
+                strokeWidth={2}
+                className={`featuredLists-closeIcon ${isFetching ? "animate-spin" : ""}`}
+                path="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+              />
 
-                    return `${baseClasses} ${dynamicClasses}`.trim();
-                  }}
-                >
-                  {list.title}
-                  <Description className="text-[0.8125rem] text-light-text-secondary dark:text-dark-text-primary/85 line-clamp-2">
-                    {describe(list)}
-                  </Description>
-                </Radio>
-              ))}
-            </RadioGroup>
-            <div className="featuredLists-buttonContainer">
-              {opening === "failed" && (
-                <p className="featuredLists-status" role="alert">
-                  This list didn&rsquo;t load. Check your connection and try
-                  again.
-                </p>
-              )}
-              {opening === "missing" && (
-                <p className="featuredLists-status" role="alert">
-                  That list was just deleted. Choose another one.
-                </p>
-              )}
-              {confirming && (
-                <p
-                  id={confirmId}
-                  className="featuredLists-confirm"
-                  role="alert"
-                >
-                  This replaces your current list ({replaces.toLocaleString()}{" "}
-                  {replaces === 1 ? "item" : "items"}). Export it first if you
-                  want to keep it.
-                </p>
-              )}
-              <button
-                ref={tryRef}
-                onClick={() => void tryList()}
-                aria-describedby={confirming ? confirmId : undefined}
-                className="featuredLists-try ui-focus-visible:ring-light-text-primary dark:ui-focus-visible:ring-dark-text-primary ui-focus-visible:ring-2 focus:outline-hidden"
-                aria-busy={loading}
-                disabled={loading || !hasSelection}
-              >
-                {loading
-                  ? "Loading list…"
-                  : opening === "failed"
-                    ? "Try again"
-                    : confirming
-                      ? "Replace my list"
-                      : "Open selected list"}
-              </button>
-              {confirming && !loading && (
-                <button
-                  type="button"
-                  className="featuredLists-keep"
-                  onClick={() => {
-                    setConfirming(false);
-                    tryRef.current?.focus();
-                  }}
-                >
-                  Keep my list
-                </button>
-              )}
-            </div>
-          </DialogPanel>
-        </Dialog>
-      </TransitionChild>
-    </Transition>
+              <span className="sr-only">Refresh featured lists</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={close}
+              className="featuredLists-close"
+            >
+              <Icon
+                className="featuredLists-closeIcon"
+                strokeWidth={2}
+                path={closePath}
+              />
+
+              <span className="sr-only">Close featured lists modal</span>
+            </Button>
+          </div>
+        </div>
+        {lists?.length === 0 && (
+          <p className="featuredLists-empty" role="status">
+            No trending lists yet. Refresh to check again.
+          </p>
+        )}
+        <RadioGroup
+          className="featuredLists-listContainer"
+          value={selectedList}
+          onChange={choose}
+        >
+          {lists?.map((list) => (
+            <Radio
+              key={list.label}
+              value={list.label}
+              onPointerEnter={() => prefetchList(list.label)}
+              onFocus={() => prefetchList(list.label)}
+              className="featuredLists-option"
+            >
+              {list.title}
+              <Description className="text-[0.8125rem] text-light-text-secondary dark:text-dark-text-primary/85 line-clamp-2">
+                {describe(list)}
+              </Description>
+            </Radio>
+          ))}
+        </RadioGroup>
+        <div className="featuredLists-buttonContainer">
+          {opening === "failed" && (
+            <p className="featuredLists-status" role="alert">
+              This list didn&rsquo;t load. Check your connection and try again.
+            </p>
+          )}
+          {opening === "missing" && (
+            <p className="featuredLists-status" role="alert">
+              That list was just deleted. Choose another one.
+            </p>
+          )}
+          {confirming && (
+            <p id={confirmId} className="featuredLists-confirm" role="alert">
+              This replaces your current list ({replaces.toLocaleString()}{" "}
+              {replaces === 1 ? "item" : "items"}). Export it first if you want
+              to keep it.
+            </p>
+          )}
+          <Button
+            ref={tryRef}
+            onClick={() => void tryList()}
+            aria-describedby={confirming ? confirmId : undefined}
+            className="featuredLists-try"
+            aria-busy={loading}
+            disabled={loading || !hasSelection}
+          >
+            {loading
+              ? "Loading list…"
+              : opening === "failed"
+                ? "Try again"
+                : confirming
+                  ? "Replace my list"
+                  : "Open selected list"}
+          </Button>
+          {confirming && !loading && (
+            <Button
+              variant="ghost"
+              className="featuredLists-keep"
+              onClick={() => {
+                setConfirming(false);
+                tryRef.current?.focus();
+              }}
+            >
+              Keep my list
+            </Button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 
