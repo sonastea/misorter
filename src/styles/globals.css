@@ -1753,6 +1753,12 @@ html[data-theme="dark"] .home-inputErrorMessage {
   font-size: 1rem;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .home-listInput:hover:not(:focus) {
+    border-color: var(--ui-primary);
+  }
+}
+
 .home-inputButton {
   justify-self: end;
   border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
