@@ -103,39 +103,27 @@ const NoticeForm = ({
   const [error, setError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
-  const refreshNoticeQueries = () =>
-    Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: trpc.notice.getCurrent.queryKey(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: trpc.notice.getActive.queryKey(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: trpc.activity.getRecent.queryKey(),
-      }),
-    ]);
+  const noticeMutation = (successMessage: string) => ({
+    onSuccess: () => {
+      toast.success(successMessage);
+      for (const queryKey of [
+        trpc.notice.getCurrent.queryKey(),
+        trpc.notice.getActive.queryKey(),
+        trpc.activity.getRecent.queryKey(),
+      ]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+      onDone();
+    },
+    onError: (error: { message: string }) => setError(error.message),
+  });
 
   const save = useMutation(
-    trpc.notice.upsert.mutationOptions({
-      onSuccess: () => {
-        toast.success("Notice saved");
-        void refreshNoticeQueries();
-        onDone();
-      },
-      onError: (e) => setError(e.message),
-    })
+    trpc.notice.upsert.mutationOptions(noticeMutation("Notice saved"))
   );
 
   const remove = useMutation(
-    trpc.notice.delete.mutationOptions({
-      onSuccess: () => {
-        toast.success("Notice removed");
-        void refreshNoticeQueries();
-        onDone();
-      },
-      onError: (e) => setError(e.message),
-    })
+    trpc.notice.delete.mutationOptions(noticeMutation("Notice removed"))
   );
 
   const isBusy = save.isPending || remove.isPending;

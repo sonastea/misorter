@@ -1,29 +1,25 @@
+import { listingColumns } from "./listing-columns";
+
+const cells = [
+  ["select", "icon"],
+  ["expand", "icon"],
+  ["label", "label"],
+  ["title", "title"],
+  ["items", "items"],
+  ["visits", "number"],
+  ["created", "date"],
+  ["actions", "action"],
+];
+
 const SkeletonRow = () => (
   <tr className="adminDashboard-tableRow adminDashboard-tableRow--skeleton">
-    <td className="adminDashboard-selectCell">
-      <div className="adminDashboard-skeleton adminDashboard-skeleton--icon" />
-    </td>
-    <td className="adminDashboard-expandCell">
-      <div className="adminDashboard-skeleton adminDashboard-skeleton--icon" />
-    </td>
-    <td className="adminDashboard-labelCell">
-      <div className="adminDashboard-skeleton adminDashboard-skeleton--label" />
-    </td>
-    <td className="adminDashboard-titleCell">
-      <div className="adminDashboard-skeleton adminDashboard-skeleton--title" />
-    </td>
-    <td className="adminDashboard-itemsCell">
-      <div className="adminDashboard-skeleton adminDashboard-skeleton--items" />
-    </td>
-    <td className="adminDashboard-visitsCell">
-      <div className="adminDashboard-skeleton adminDashboard-skeleton--number" />
-    </td>
-    <td className="adminDashboard-createdCell">
-      <div className="adminDashboard-skeleton adminDashboard-skeleton--date" />
-    </td>
-    <td className="adminDashboard-actionsCell">
-      <div className="adminDashboard-skeleton adminDashboard-skeleton--action" />
-    </td>
+    {cells.map(([cell, shape]) => (
+      <td key={cell} className={`adminDashboard-${cell}Cell`}>
+        <div
+          className={`adminDashboard-skeleton adminDashboard-skeleton--${shape}`}
+        />
+      </td>
+    ))}
   </tr>
 );
 
@@ -43,25 +39,16 @@ const ListingSkeleton = () => {
             <tr>
               <th className="adminDashboard-selectHeader"></th>
               <th></th>
-              <th>Label</th>
-              <th>Title</th>
-              <th>Items</th>
-              <th>Visits</th>
-              <th>Created</th>
+              {listingColumns.map((column) => (
+                <th key={column}>{column}</th>
+              ))}
               <th></th>
             </tr>
           </thead>
           <tbody className="adminDashboard-skeletonBody">
-            <SkeletonRow />
-            <SkeletonRow />
-            <SkeletonRow />
-            <SkeletonRow />
-            <SkeletonRow />
-            <SkeletonRow />
-            <SkeletonRow />
-            <SkeletonRow />
-            <SkeletonRow />
-            <SkeletonRow />
+            {Array.from({ length: 10 }, (_, row) => (
+              <SkeletonRow key={row} />
+            ))}
           </tbody>
         </table>
       </div>

@@ -26,6 +26,7 @@ import {
   TrendingRefreshButton,
 } from "@/components/admin";
 import ConfirmModal from "@/components/ConfirmModal";
+import { Icon, closePath } from "@/components/Icon";
 import {
   DASHBOARD_PAGE_SIZE,
   dashboardListingsQuery,
@@ -45,22 +46,10 @@ const QUICK_FILTER_OPTIONS: { value: QuickFilter; label: string }[] = [
   { value: "visited", label: "Visited" },
 ];
 
-function normalizeQuickFilter(value: unknown): QuickFilter | undefined {
-  if (
-    value === "all" ||
-    value === "has-items" ||
-    value === "empty" ||
-    value === "visited"
-  ) {
-    return value;
-  }
-
-  return undefined;
-}
-
 export const Route = createFileRoute("/_authenticated/_admin/admin/dashboard")({
   validateSearch: (search: Record<string, unknown>): DashboardSearch => ({
-    filter: normalizeQuickFilter(search.filter),
+    filter: QUICK_FILTER_OPTIONS.find(({ value }) => value === search.filter)
+      ?.value,
   }),
   ssr: true,
   beforeLoad: async ({ context, search }) => {
@@ -88,13 +77,13 @@ export const Route = createFileRoute("/_authenticated/_admin/admin/dashboard")({
 
     return { user };
   },
-  loader: ({ context: { user } }) => {
-    return user;
-  },
+  loader: ({ context: { user } }) => user,
   component: RouteComponent,
 });
 
 const numberFormatter = new Intl.NumberFormat();
+const csvCell = (cell: string) =>
+  /[",\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -127,16 +116,19 @@ function Dashboard() {
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const clearSelection = () => setSelectedLabels(new Set());
+  const changePage = useCallback((next: number) => {
+    setPage(next);
+    setSelectedLabels(new Set());
+  }, []);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearchTerm(searchTerm);
-      setPage(0);
-      setSelectedLabels(new Set());
+      changePage(0);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchTerm]);
-
-  const clearSelection = () => setSelectedLabels(new Set());
+  }, [searchTerm, changePage]);
 
   const toggleSelection = (label: string) => {
     setSelectedLabels((prev) => {
@@ -156,49 +148,41 @@ function Dashboard() {
     placeholderData: (previousData) => previousData,
   });
 
-  const serverListings = useMemo(() => data?.listings ?? [], [data?.listings]);
-
-  // Quick filters run on the server, so the page is already filtered.
-  const filteredListings = serverListings;
-  // Only rows on screen can be selected for deletion.
-  const visibleSelection = filteredListings
-    .map((listing) => listing.label)
-    .filter((label) => selectedLabels.has(label));
-
-  const toggleSelectAll = useCallback(() => {
-    if (visibleSelection.length === filteredListings.length) {
-      clearSelection();
-    } else {
-      setSelectedLabels(new Set(filteredListings.map((l) => l.label)));
-    }
-  }, [visibleSelection.length, filteredListings]);
-
-  const handleQuickFilterChange = useCallback(
-    (nextFilter: QuickFilter) => {
-      setPage(0);
-      clearSelection();
-      navigate({
-        to: ".",
-        search: (previous) => ({
-          ...previous,
-          filter: nextFilter === "all" ? undefined : nextFilter,
-        }),
-        replace: true,
-      });
-    },
-    [navigate]
+  const filteredListings = useMemo(
+    () => data?.listings ?? [],
+    [data?.listings]
   );
+  // Only rows on screen can be selected for deletion.
+  const labels = filteredListings.map((listing) => listing.label);
+  const visibleSelection = labels.filter((label) => selectedLabels.has(label));
+  const toggleSelectAll = () =>
+    setSelectedLabels(
+      new Set(visibleSelection.length === labels.length ? [] : labels)
+    );
 
+  const handleQuickFilterChange = (nextFilter: QuickFilter) => {
+    changePage(0);
+    navigate({
+      to: ".",
+      search: (previous) => ({
+        ...previous,
+        filter: nextFilter === "all" ? undefined : nextFilter,
+      }),
+      replace: true,
+    });
+  };
+
+  const refreshListings = () => {
+    void queryClient.invalidateQueries({
+      queryKey: trpc.listing.getAllPaginated.queryKey(),
+    });
+  };
+  const onDeleteError = (error: { message: string }) =>
+    setErrorMessage(error.message);
   const deleteMutation = useMutation(
     trpc.listing.delete.mutationOptions({
-      onSuccess: () => {
-        queryClient.invalidateQueries({
-          queryKey: trpc.listing.getAllPaginated.queryKey(),
-        });
-      },
-      onError: (error) => {
-        setErrorMessage(error.message);
-      },
+      onSuccess: refreshListings,
+      onError: onDeleteError,
     })
   );
 
@@ -206,25 +190,16 @@ function Dashboard() {
     trpc.listing.deleteMany.mutationOptions({
       onSuccess: (data) => {
         clearSelection();
-        queryClient.invalidateQueries({
-          queryKey: trpc.listing.getAllPaginated.queryKey(),
-        });
+        refreshListings();
         if (data.notFoundCount > 0) {
           setErrorMessage(
             `Deleted ${data.deletedCount} listings. ${data.notFoundCount} listing${data.notFoundCount === 1 ? "" : "s"} were not found (may have been already deleted).`
           );
         }
       },
-      onError: (error) => {
-        setErrorMessage(error.message);
-      },
+      onError: onDeleteError,
     })
   );
-
-  const handleBulkDelete = () => {
-    if (visibleSelection.length === 0) return;
-    setShowBulkDeleteConfirm(true);
-  };
 
   const confirmBulkDelete = () => {
     bulkDeleteMutation.mutate({ labels: visibleSelection });
@@ -234,14 +209,6 @@ function Dashboard() {
   const handleExportCSV = () => {
     if (filteredListings.length === 0) return;
 
-    const headers = [
-      "Label",
-      "Title",
-      "Item Count",
-      "Visit Count",
-      "Created At",
-      "Items",
-    ];
     const rows = filteredListings.map((listing) => [
       listing.label,
       listing.title || "",
@@ -252,19 +219,8 @@ function Dashboard() {
     ]);
 
     const csvContent = [
-      headers.join(","),
-      ...rows.map((row) =>
-        row
-          .map((cell) => {
-            const escaped = cell.replace(/"/g, '""');
-            return cell.includes(",") ||
-              cell.includes('"') ||
-              cell.includes("\n")
-              ? `"${escaped}"`
-              : escaped;
-          })
-          .join(",")
-      ),
+      "Label,Title,Item Count,Visit Count,Created At,Items",
+      ...rows.map((row) => row.map(csvCell).join(",")),
     ].join("\n");
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -278,12 +234,9 @@ function Dashboard() {
       activeQuickFilter !== "all" ? `-${activeQuickFilter}` : "";
     const searchSuffix = searchTerm ? "-filtered" : "";
 
-    link.setAttribute("href", url);
-    link.setAttribute(
-      "download",
-      `listings-${timestamp}${filterSuffix}${searchSuffix}.csv`
-    );
-    link.style.visibility = "hidden";
+    link.href = url;
+    link.download = `listings-${timestamp}${filterSuffix}${searchSuffix}.csv`;
+    link.hidden = true;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -295,15 +248,10 @@ function Dashboard() {
     window.location.assign(signOutUrl(window.location.hostname));
   };
 
-  const handleDelete = (label: string) => {
-    deleteMutation.mutate({ label });
-  };
-
   const handleClearSearch = () => {
     setSearchTerm("");
     setDebouncedSearchTerm("");
-    setPage(0);
-    clearSelection();
+    changePage(0);
     searchInputRef.current?.focus();
   };
 
@@ -362,15 +310,10 @@ function Dashboard() {
       {errorMessage ? (
         <div className="adminDashboard-errorBanner" role="alert">
           <div className="adminDashboard-errorBannerIcon">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <Icon
+              strokeWidth={1.5}
+              path="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"
+            />
           </div>
           <div className="adminDashboard-errorBannerContent">
             <p className="adminDashboard-errorBannerTitle">
@@ -384,15 +327,7 @@ function Dashboard() {
             onClick={() => setErrorMessage(null)}
             aria-label="Dismiss error"
           >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M6 18L18 6M6 6l12 12"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <Icon strokeWidth={1.5} path={closePath} />
           </button>
         </div>
       ) : null}
@@ -462,11 +397,7 @@ function Dashboard() {
             <button
               key={option.value}
               type="button"
-              className={
-                isActive
-                  ? "adminDashboard-filterChip adminDashboard-filterChip--active"
-                  : "adminDashboard-filterChip"
-              }
+              className="adminDashboard-filterChip"
               onClick={() => handleQuickFilterChange(option.value)}
               aria-pressed={isActive}
             >
@@ -514,9 +445,7 @@ function Dashboard() {
               type="button"
               className="adminDashboard-bulkActionBtn adminDashboard-bulkActionBtn--secondary"
               onClick={handleExportCSV}
-              disabled={
-                bulkDeleteMutation.isPending || filteredListings.length === 0
-              }
+              disabled={bulkDeleteMutation.isPending}
               title="Export filtered results to CSV"
             >
               <svg
@@ -546,7 +475,7 @@ function Dashboard() {
             <button
               type="button"
               className="adminDashboard-bulkActionBtn adminDashboard-bulkActionBtn--danger"
-              onClick={handleBulkDelete}
+              onClick={() => setShowBulkDeleteConfirm(true)}
               disabled={bulkDeleteMutation.isPending || isFetching}
             >
               {bulkDeleteMutation.isPending
@@ -575,15 +504,10 @@ function Dashboard() {
           debouncedSearchTerm || activeQuickFilter !== "all" ? (
             <div className="adminDashboard-state">
               <div className="adminDashboard-stateIcon">
-                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path
-                    d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607z"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                <Icon
+                  strokeWidth={1.5}
+                  path="M21 21l-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607z"
+                />
               </div>
               <p className="adminDashboard-stateTitle">No results found</p>
               <p className="adminDashboard-stateDescription">
@@ -604,15 +528,10 @@ function Dashboard() {
           ) : (
             <div className="adminDashboard-state">
               <div className="adminDashboard-stateIcon">
-                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path
-                    d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25zM6.75 12h.008v.008H6.75V12zm0 3h.008v.008H6.75V15zm0 3h.008v.008H6.75V18z"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                <Icon
+                  strokeWidth={1.5}
+                  path="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25zM6.75 12h.008v.008H6.75V12zm0 3h.008v.008H6.75V15zm0 3h.008v.008H6.75V18z"
+                />
               </div>
               <p className="adminDashboard-stateTitle">No listings yet</p>
               <p className="adminDashboard-stateDescription">
@@ -624,7 +543,7 @@ function Dashboard() {
           <>
             <ListingTable
               listings={filteredListings}
-              onDelete={handleDelete}
+              onDelete={(label) => deleteMutation.mutate({ label })}
               isDeleting={deleteMutation.isPending}
               selectedLabels={selectedLabels}
               onToggleSelection={toggleSelection}
@@ -633,10 +552,7 @@ function Dashboard() {
             <Pagination
               currentPage={page}
               totalPages={totalPages}
-              onPageChange={(next) => {
-                setPage(next);
-                clearSelection();
-              }}
+              onPageChange={changePage}
             />
           </>
         )}
@@ -648,13 +564,11 @@ function Dashboard() {
         open={showBulkDeleteConfirm}
         title="Delete Listings"
         message={
-          <>
-            <p className="confirmModal-deleteWarning">
-              Are you sure you want to delete {visibleSelection.length} listing
-              {visibleSelection.length === 1 ? "" : "s"}? This action cannot be
-              undone.
-            </p>
-          </>
+          <p className="confirmModal-deleteWarning">
+            Are you sure you want to delete {visibleSelection.length} listing
+            {visibleSelection.length === 1 ? "" : "s"}? This action cannot be
+            undone.
+          </p>
         }
         onCancel={() => setShowBulkDeleteConfirm(false)}
         onConfirm={confirmBulkDelete}

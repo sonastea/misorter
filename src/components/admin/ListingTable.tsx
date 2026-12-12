@@ -7,6 +7,7 @@ import { useRef, type MouseEvent } from "react";
 import DeleteButton from "./DeleteButton";
 import Label from "./Label";
 import Items from "./Items";
+import { listingColumns } from "./listing-columns";
 
 type Listing = {
   label: string;
@@ -235,21 +236,11 @@ const ListingTable = ({
                 scope="col"
                 aria-label="Expand details"
               ></th>
-              <th role="columnheader" scope="col">
-                Label
-              </th>
-              <th role="columnheader" scope="col">
-                Title
-              </th>
-              <th role="columnheader" scope="col">
-                Items
-              </th>
-              <th role="columnheader" scope="col">
-                Visits
-              </th>
-              <th role="columnheader" scope="col">
-                Created
-              </th>
+              {listingColumns.map((column) => (
+                <th key={column} role="columnheader" scope="col">
+                  {column}
+                </th>
+              ))}
               <th role="columnheader" scope="col" aria-label="Actions"></th>
             </tr>
           </thead>
