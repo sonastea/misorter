@@ -641,13 +641,15 @@ html[data-theme="dark"] .featuredLists-flameOuter {
   }
 }
 
-/* Below 381px a tighter chip shows "Trending", so it clears Help. */
-@media (max-width: 23.75rem) {
+/* Tighten the chip before shortening its label so wider fonts clear Help. */
+@media (max-width: 25rem) {
   .featuredLists {
     gap: 0.25rem;
     padding: 0 0.625rem 0 0.5rem;
   }
+}
 
+@media (max-width: 23.75rem) {
   .featuredLists-labelTail {
     position: absolute;
     width: 1px;

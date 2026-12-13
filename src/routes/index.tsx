@@ -344,9 +344,9 @@ function Home() {
   return (
     <>
       <NoticeBanner />
-      <ThemeToggle />
-      <SupportForm />
       <div className="home-container">
+        <ThemeToggle />
+        <SupportForm />
         <main className="home-main">
           {editTitle ? (
             <ListTitleEdit

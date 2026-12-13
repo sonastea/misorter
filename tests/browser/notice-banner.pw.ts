@@ -128,7 +128,7 @@ test("a failed request keeps the remembered notice", async ({ page }) => {
   await expect(banner(page)).toContainText("Scheduled maintenance");
 });
 
-test("long notices wrap on narrow screens and stay dismissible", async ({
+test("long notices wrap above the theme switch and stay dismissible", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -142,8 +142,17 @@ test("long notices wrap on narrow screens and stay dismissible", async ({
       () => document.documentElement.scrollWidth <= window.innerWidth
     )
   ).toBe(true);
+  const toggle = page.getByRole("switch", { name: "Dark mode" });
+  const noticeHeight = (await banner(page).boundingBox())!.height;
+  const toggleTop = (await toggle.boundingBox())!.y;
+  expect(toggleTop).toBeGreaterThanOrEqual(noticeHeight);
+
   await page.getByRole("button", { name: "Dismiss notice" }).click();
   await expect(banner(page)).toHaveCount(0);
+  expect((await toggle.boundingBox())!.y).toBeCloseTo(
+    toggleTop - noticeHeight,
+    0
+  );
 });
 
 test("a failed poll never brings back a notice the server ended", async ({
