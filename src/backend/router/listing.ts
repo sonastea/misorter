@@ -264,11 +264,11 @@ export const queryFeaturedCandidates = async (
       SELECT ${visits.listingLabel} AS listingLabel, count(*) AS visitCount
       FROM ${visits} INDEXED BY Visit_createdAt_listingLabel_idx
       WHERE ${visits.createdAt} >= ${since}
-        -- Before LIMIT, so visits left by a deleted list can't take a slot.
-        AND EXISTS (
-          SELECT 1 FROM ${listings} WHERE ${listings.label} = ${visits.listingLabel}
-        )
       GROUP BY ${visits.listingLabel}
+      -- Check once per label, before LIMIT so deleted lists can't take a slot.
+      HAVING EXISTS (
+        SELECT 1 FROM ${listings} WHERE ${listings.label} = ${visits.listingLabel}
+      )
       ORDER BY visitCount DESC
       LIMIT ${CANDIDATE_POOL_SIZE}
     ),
