@@ -153,3 +153,24 @@ test("a denied visit row rolls back the visit counter bump", async () => {
   expect(await count("Visit")).toBe(0);
   expect(await count("Listing", "visitCount = 0")).toBe(1);
 });
+
+test("D1 search returns typed rows and keeps the total on empty pages", async () => {
+  const draft = {
+    title: "Shared",
+    items: [{ value: "rare_%" }, { value: "B" }],
+  };
+  await caller("/trpc").create(draft);
+  const newest = await caller("/trpc").create(draft);
+  const admin = caller("/admin/trpc");
+  const search = { query: "RARE_%", limit: 1 };
+  const first = await admin.getAllPaginated(search);
+  expect(first.totalCount).toBe(2);
+  expect(first.listings).toHaveLength(1);
+  expect(first.listings[0].label).toBe(newest.label);
+  expect(first.listings[0].createdAt).toBeInstanceOf(Date);
+  expect(first.listings[0].items[0].value).toBe("rare_%");
+  expect(await admin.getAllPaginated({ ...search, offset: 2 })).toEqual({
+    listings: [],
+    totalCount: 2,
+  });
+});

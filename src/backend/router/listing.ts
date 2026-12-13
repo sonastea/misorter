@@ -827,10 +827,8 @@ export const listingRouter = router({
       // after the page instead of scanning and sorting every list.
       //
       // Each row carries its items as JSON, in id order (a correlated
-      // subquery walking Item_listingLabel_idx). Page and count go in one
-      // batch: one D1 round trip, read as one consistent snapshot, for both
-      // browsing and search. Searches used to need a second trip for items,
-      // and browsing re-read the page to select them.
+      // subquery walking Item_listingLabel_idx). Both paths read page and
+      // count in one snapshot and one D1 round trip.
       const pageItems = sql<string>`(
         SELECT json_group_array(json_object('id', id, 'value', value)) FROM (
           SELECT ${items.id} AS id, ${items.value} AS value FROM ${items}
@@ -838,17 +836,60 @@ export const listingRouter = router({
           ORDER BY ${items.id}
         )
       )`;
+      const fields = {
+        id: listings.id,
+        label: listings.label,
+        title: listings.title,
+        createdAt: listings.createdAt,
+        updatedAt: listings.updatedAt,
+        itemCount: listings.itemCount,
+        visitCount: listings.visitCount,
+        items: pageItems,
+      };
+      const unpack = (
+        listing: typeof listings.$inferSelect & { items: string }
+      ) => ({
+        ...listing,
+        items: JSON.parse(listing.items) as { id: number; value: string }[],
+      });
+
+      if (searchQuery) {
+        // Item substring searches can scan every item. Keep only matching ids
+        // through the end of this page, then count strictly older matches.
+        // A short prefix already gives the exact count. The LEFT JOIN keeps
+        // that count even when the offset is beyond the last result.
+        const end = input.offset + input.limit;
+        const searchPage = sql`(
+          WITH matches AS MATERIALIZED (
+            SELECT id FROM ${listings} WHERE ${where}
+            ORDER BY id DESC LIMIT ${end}
+          ), ids AS (
+            SELECT id FROM matches ORDER BY id DESC
+            LIMIT ${input.limit} OFFSET ${input.offset}
+          ), total AS (
+            SELECT count(*) + CASE WHEN count(*) = ${end} THEN (
+              SELECT count(*) FROM ${listings}
+              WHERE id < (SELECT min(id) FROM matches) AND ${where}
+            ) ELSE 0 END AS n FROM matches
+          )
+          SELECT total.n, ids.id AS pageId FROM total LEFT JOIN ids ON true
+        ) AS page`;
+        const rows = await db
+          .select({ listing: fields, total: sql`page.n`.mapWith(Number) })
+          .from(searchPage)
+          .leftJoin(listings, sql`${listings.id} = page.pageId`)
+          .orderBy(desc(listings.id));
+        return {
+          // A count-only row can have an object of NULL fields on SQLite.
+          listings: rows.flatMap(({ listing }) =>
+            listing?.id == null ? [] : [unpack(listing)]
+          ),
+          totalCount: rows[0].total,
+        };
+      }
+
       const pageQuery = db
-        .select({
-          id: listings.id,
-          label: listings.label,
-          title: listings.title,
-          createdAt: listings.createdAt,
-          updatedAt: listings.updatedAt,
-          itemCount: listings.itemCount,
-          visitCount: listings.visitCount,
-          items: pageItems,
-        })
+        .select(fields)
         .from(listings)
         .where(where)
         .orderBy(desc(listings.id))
@@ -862,10 +903,7 @@ export const listingRouter = router({
       const [page, [counted]] = await db.batch([pageQuery, countQuery]);
 
       return {
-        listings: page.map((listing) => ({
-          ...listing,
-          items: JSON.parse(listing.items) as { id: number; value: string }[],
-        })),
+        listings: page.map(unpack),
         totalCount: counted?.count ?? 0,
       };
     }),

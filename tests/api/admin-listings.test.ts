@@ -195,14 +195,46 @@ test("browsing and search each take one D1 round trip", async () => {
   loneQueries = 0;
   await caller().getAllPaginated({ filter: "has-items" });
   expect(batches).toEqual([2]); // the page (with items) and the count
+  expect(loneQueries).toBe(0);
   batches.length = 0;
   const love = await caller().getAllPaginated({ query: "love" });
-  expect(batches).toEqual([2]);
-  expect(loneQueries).toBe(0);
+  expect(batches).toEqual([]);
+  expect(loneQueries).toBe(1);
   expect(love.listings[0].items.map(({ value }) => value)).toEqual([
     "love song",
     "d2",
   ]);
+});
+
+test("search counts the unscanned tail and preserves totals beyond the last page", async () => {
+  addList(9, "other00000000000", "Other", ["love", "love"], 1);
+  addList(17, "newer00000000000", "Love", [], 1);
+  const all = (await caller().getAllPaginated({})).listings;
+  for (const [filter, ids] of [
+    [undefined, [17, 9, 4, 3]],
+    ["visited", [17, 9, 3]],
+    ["has-items", [9, 4, 3]],
+    ["empty", [17]],
+  ] as const) {
+    const expected = all.filter((row) => ids.some((id) => row.id === id));
+    for (const offset of [0, 1, 2, 3, 4, 1_000_000]) {
+      expect(
+        await caller().getAllPaginated({
+          query: "LOVE",
+          limit: 2,
+          offset,
+          filter,
+        })
+      ).toEqual({
+        listings: expected.slice(offset, offset + 2),
+        totalCount: expected.length,
+      });
+    }
+  }
+  expect(await caller().getAllPaginated({ query: "absent" })).toEqual({
+    listings: [],
+    totalCount: 0,
+  });
 });
 
 test("search matches labels, titles and item values, newest first", async () => {
