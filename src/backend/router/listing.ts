@@ -66,9 +66,8 @@ const DAYS_AGO = 5;
 
 const LIST_CACHE_TTL: number = 7 * (60 * 60 * 24); // seconds
 
-// D1 binds at most 100 parameters per statement and each item row binds two
-// (value, listingLabel), so large lists are inserted in chunks.
-const ITEM_INSERT_CHUNK = 50;
+// D1 binds at most 100 parameters; VALUES binds value and label per row.
+const MAX_VALUES_ITEMS = 50;
 
 /**
  * Replaces each unpaired UTF-16 surrogate with U+FFFD. D1 stores text as
@@ -92,14 +91,6 @@ const CreateListInputSchema = v.pipe(
     items: items.map(({ value }) => ({ value: toWellFormed(value) })),
   }))
 );
-
-const chunk = <T>(source: T[], size: number): T[][] => {
-  const chunks: T[][] = [];
-  for (let i = 0; i < source.length; i += size) {
-    chunks.push(source.slice(i, i + size));
-  }
-  return chunks;
-};
 
 export type List = {
   label: string;
@@ -692,27 +683,41 @@ export const listingRouter = router({
       const newLabel = nanoid();
 
       const db = getDb();
-      const itemChunks = chunk(
-        input.items.map((item) => ({
-          value: item.value,
-          listingLabel: newLabel,
-        })),
-        ITEM_INSERT_CHUNK
-      );
+      // Keep small inserts simple. For larger lists bind one JSON array and
+      // order by its integer indices so generated ids preserve input order.
+      const insertItems =
+        input.items.length <= MAX_VALUES_ITEMS
+          ? db.insert(items).values(
+              input.items.map(({ value }) => ({
+                value,
+                listingLabel: newLabel,
+              }))
+            )
+          : db.insert(items).select(
+              db
+                .select({
+                  value: sql<string>`value`.as("value"),
+                  listingLabel: sql<string>`${newLabel}`.as("listingLabel"),
+                })
+                .from(
+                  sql`json_each(${JSON.stringify(input.items.map(({ value }) => value))})`
+                )
+                .orderBy(sql`key`)
+            );
 
       // D1 has no interactive transactions. A batch runs its statements in
       // order inside one implicit transaction and one round trip, so a failed
       // item insert rolls back the listing too. Nothing is RETURNING: the
       // stored values are exactly the validated input (in input order, which
       // is also id order), so row counts are all there is to check.
-      const [listingResult, ...itemResults]: D1Result[] = await db.batch([
+      const [listingResult, itemResult]: D1Result[] = await db.batch([
         db.insert(listings).values({
           label: newLabel,
           title: input.title,
           // Items are only ever inserted here, with their list.
           itemCount: input.items.length,
         }),
-        ...itemChunks.map((rows) => db.insert(items).values(rows)),
+        insertItems,
       ]);
 
       if (listingResult.meta.changes !== 1) {
@@ -722,11 +727,7 @@ export const listingRouter = router({
         });
       }
 
-      const insertedItems = itemResults.reduce(
-        (total, result) => total + result.meta.changes,
-        0
-      );
-      if (insertedItems !== input.items.length) {
+      if (itemResult.meta.changes !== input.items.length) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to create listing items",

@@ -419,21 +419,6 @@ test("a cached list under another label is not served", async () => {
   }
 });
 
-test("large lists are written in chunks and returned whole, in input order", async () => {
-  const draft = {
-    title: "Many",
-    items: Array.from({ length: 120 }, (_, i) => ({ value: `Item ${i}` })),
-  };
-  const created = await caller.create(draft);
-  expect(created).toEqual({ label: created.label, ...draft });
-  expect(insertItems.mock.calls.map(([rows]) => rows.length)).toEqual([
-    50, 50, 20,
-  ]);
-  expect(
-    insertItems.mock.calls.flatMap(([rows]) => rows.map(({ value }) => value))
-  ).toEqual(draft.items.map(({ value }) => value));
-});
-
 test("a miss the primary answered through the replica session is not re-checked", async () => {
   const label = "absent0000000000";
   replicaServedByPrimary = true;

@@ -86,8 +86,26 @@ beforeEach(async () => {
   ]);
 });
 
-test("a denied item chunk rolls back the list and every chunk before it", async () => {
-  // The 120th item is in the third insert of the batch (chunks of 50).
+for (const size of [50, 51, 1_000]) {
+  test(`creates ${size} items in input order and returns what D1 stored`, async () => {
+    const draft = {
+      title: "Many",
+      items: Array.from({ length: size }, (_, i) => ({
+        value: `${i}😀\n"\\${"x".repeat(990)}`,
+      })),
+    };
+    const created = await caller("/trpc").create(draft);
+    expect(created).toEqual({ label: created.label, ...draft });
+    const { results } = await d1
+      .prepare("SELECT value FROM Item WHERE listingLabel = ? ORDER BY id")
+      .bind(created.label)
+      .all();
+    expect(results).toEqual(draft.items);
+    expect(await count("Listing", `itemCount = ${size}`)).toBe(1);
+  });
+}
+
+test("a denied item in a bulk insert rolls back the entire list", async () => {
   await deny("deny_item", "INSERT ON Item", "NEW.value = 'Item 119'");
   const draft = {
     title: "Many",
