@@ -1,17 +1,14 @@
-import {
-  DialogTitle,
-  Popover,
-  PopoverButton,
-  PopoverPanel,
-  Transition,
-} from "@headlessui/react";
+import { DialogTitle, Transition } from "@headlessui/react";
 import ThemeToggle from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import {
   Fragment,
   lazy,
+  type RefObject,
   Suspense,
+  useEffect,
+  useId,
   useState,
   useRef,
   useSyncExternalStore,
@@ -52,6 +49,89 @@ function subscribe(onChange: () => void) {
   return () => media.removeEventListener("change", onChange);
 }
 
+// CSS anchors this panel to the header. Keep Popover and Floating UI in the
+// deferred Twitch poll, which needs collision-aware positioning.
+function CompactOptions({
+  triggerRef,
+  openSupport,
+}: {
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  openSupport: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    function dismissOutside(event: Event) {
+      if (
+        event.target instanceof Node &&
+        !containerRef.current?.contains(event.target)
+      )
+        setOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open, triggerRef]);
+
+  return (
+    <div ref={containerRef} className="home-more">
+      <Button
+        ref={triggerRef}
+        variant="outline"
+        size="icon"
+        className="home-moreButton"
+        aria-label="More options"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <circle cx="5" cy="12" r="2" />
+          <circle cx="12" cy="12" r="2" />
+          <circle cx="19" cy="12" r="2" />
+        </svg>
+      </Button>
+      {open && (
+        <div id={panelId} className="home-morePanel">
+          <div className="home-themeRow">
+            Theme <ThemeToggle />
+          </div>
+          <Button
+            variant="ghost"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setOpen(false);
+              openSupport();
+            }}
+          >
+            Help &amp; Feedback
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const HeaderActions = () => {
   const compact = useSyncExternalStore(
     subscribe,
@@ -70,47 +150,7 @@ const HeaderActions = () => {
   return (
     <>
       {compact ? (
-        <Popover className="home-more">
-          <PopoverButton
-            as={Button}
-            ref={triggerRef}
-            variant="outline"
-            size="icon"
-            className="home-moreButton"
-            aria-label="More options"
-          >
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
-            >
-              <circle cx="5" cy="12" r="2" />
-              <circle cx="12" cy="12" r="2" />
-              <circle cx="19" cy="12" r="2" />
-            </svg>
-          </PopoverButton>
-          <PopoverPanel className="home-morePanel">
-            {({ close }) => (
-              <>
-                <div className="home-themeRow">
-                  Theme <ThemeToggle />
-                </div>
-                <Button
-                  variant="ghost"
-                  aria-haspopup="dialog"
-                  onClick={() => {
-                    close();
-                    openSupport();
-                  }}
-                >
-                  Help &amp; Feedback
-                </Button>
-              </>
-            )}
-          </PopoverPanel>
-        </Popover>
+        <CompactOptions triggerRef={triggerRef} openSupport={openSupport} />
       ) : (
         <>
           <ThemeToggle />

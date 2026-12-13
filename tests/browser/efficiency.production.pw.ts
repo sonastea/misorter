@@ -162,6 +162,9 @@ test("cold public graph and requests exclude optional JS and admin CSS", async (
       expect(seen.has(manifest[key].file)).toBe(true);
   }
   for (const file of seen) {
+    expect(
+      modules[file]?.filter((id) => id.includes("/@floating-ui/")) ?? []
+    ).toEqual([]);
     expect(modules[file]?.some((id) => id.includes("csv-parse")) ?? false).toBe(
       false
     );

@@ -142,6 +142,28 @@ test("compact options supports keyboard theme changes across a resize", async ({
   await expect(themeSwitch(page)).toBeChecked();
 });
 
+test("compact options dismisses on outside clicks and tabbing away", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const more = page.getByRole("button", { name: "More options" });
+  await more.click();
+  await expect(themeSwitch(page)).toBeVisible();
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+
+  await more.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Help & Feedback" })
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).not.toBeFocused();
+});
+
 for (const width of [601, 1024, 1440]) {
   test(`the header pills clear each other at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
