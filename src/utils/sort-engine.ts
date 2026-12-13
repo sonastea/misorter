@@ -117,7 +117,8 @@ export function advance(eng: SortEngine, flag: Flag): boolean {
     eng.cmp2 -= 2;
     eng.head1 = 0;
     eng.head2 = 0;
-    eng.rec.fill(0);
+    // Only rec[0..nrec) is live. The next merge overwrites each slot before
+    // reading it, so resetting the cursor avoids clearing size slots per merge.
     eng.nrec = 0;
   }
 
