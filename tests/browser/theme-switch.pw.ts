@@ -90,7 +90,59 @@ test("nothing moves with reduced motion", async ({ page }) => {
   expect(await thumbAnimations(page)).toBe(0);
 });
 
-for (const width of [320, 340, 360, 375, 390, 1024, 1440]) {
+for (const [width, height] of [
+  [320, 640],
+  [390, 844],
+  [600, 800],
+  [844, 390],
+  [1200, 500],
+]) {
+  test(`compact header shares the title row at ${width}×${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    const more = page.getByRole("button", { name: "More options" });
+    const trending = page.getByRole("button", { name: "Trending lists" });
+    const title = page.getByRole("heading", { level: 1 });
+    const center = (await title.boundingBox())!;
+    expect(center.x + center.width / 2).toBeCloseTo(width / 2, 0);
+    for (const button of [more, trending]) {
+      const box = (await button.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.y).toBeCloseTo(center.y, 0);
+      expect(await apart(button, title)).toBe(true);
+    }
+    await page.getByRole("button", { name: "Edit title", exact: true }).click();
+    await expect(more).toBeHidden();
+    await expect(trending).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(more).toBeVisible();
+    await expect(trending).toBeVisible();
+  });
+}
+
+test("compact options supports keyboard theme changes across a resize", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  const more = page.getByRole("button", { name: "More options" });
+  await more.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(themeSwitch(page)).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(themeSwitch(page)).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await expect(themeSwitch(page)).toBeHidden();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(themeSwitch(page)).toBeChecked();
+});
+
+for (const width of [601, 1024, 1440]) {
   test(`the header pills clear each other at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
     await page.goto("/");
@@ -114,7 +166,9 @@ for (const width of [320, 340, 360, 375, 390, 1024, 1440]) {
     expect(await apart(control, trending)).toBe(true);
     expect(await apart(control, help)).toBe(true);
     expect(await apart(trending, help)).toBe(true);
-    // Help keeps its whole name, even when only "Help" shows.
+    if (width < 1120) {
+      expect((await help.boundingBox())!.y).toBeCloseTo(box.y, 0);
+    }
     await expect(help).toHaveAccessibleName("Help & Feedback");
   });
 }

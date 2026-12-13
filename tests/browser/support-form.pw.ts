@@ -65,15 +65,17 @@ test("support shell opens immediately, lazy-loads its fields and preserves draft
   }
 
   // Closing during a slow download must still work and must not reopen later.
+  const more = page.getByRole("button", { name: "More options" });
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(more).toBeFocused();
   const loaded = page.waitForResponse((response) =>
     dialogModule.test(response.url())
   );
   release();
   await loaded;
   await expect(dialog).toHaveCount(0);
+  await more.click();
   await trigger.click();
 
   await expect(dialog).toBeVisible();
@@ -88,8 +90,9 @@ test("support shell opens immediately, lazy-loads its fields and preserves draft
   await page.getByLabel("Email (optional)").fill("person@example.com");
   await page.getByRole("button", { name: "Close support form" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(more).toBeFocused();
 
+  await more.click();
   await trigger.click();
   await expect(dialog).toBeVisible();
   await expect(
@@ -108,7 +111,7 @@ test("support shell opens immediately, lazy-loads its fields and preserves draft
 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(more).toBeFocused();
 });
 
 test("lazy support form submits trimmed values and resets after success", async ({
@@ -167,9 +170,10 @@ const addItems = async (page: Page, count: number) => {
 /** Home controls (and the sticky action bar) under the Help button. */
 const coveredByHelp = (page: Page) =>
   page.evaluate(() => {
-    const help = document
-      .querySelector(".supportForm-trigger")!
-      .getBoundingClientRect();
+    const trigger = document.querySelector(
+      ".supportForm-trigger, .home-moreButton"
+    )!;
+    const help = trigger.getBoundingClientRect();
     return [
       ...document.querySelectorAll(
         "main button, main input, main textarea, .home-actionBar"
@@ -178,6 +182,7 @@ const coveredByHelp = (page: Page) =>
       .filter((control) => {
         const box = control.getBoundingClientRect();
         return (
+          control !== trigger &&
           box.width > 0 &&
           box.left < help.right &&
           box.right > help.left &&
@@ -192,13 +197,13 @@ const coveredByHelp = (page: Page) =>
       );
   });
 
-test("on phones Help stays in the page header and never covers list controls", async ({
+test("on phones Help opens from the scrolling header menu and returns focus", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await addItems(page, 14);
   const trigger = page.getByRole("button", {
-    name: "Help & Feedback",
+    name: "More options",
     exact: true,
   });
   await expect(trigger).toHaveCount(1);
@@ -215,11 +220,15 @@ test("on phones Help stays in the page header and never covers list controls", a
 
   // The panel opens from the top, below the header.
   await trigger.click();
+  await page.getByRole("button", { name: "Help & Feedback" }).click();
   const panel = page.locator(".supportForm-panel");
   await expect(panel).toBeVisible();
   await page.waitForTimeout(300);
   const panelBox = (await panel.boundingBox())!;
   expect(panelBox.y).toBeLessThan(100);
+  await page.getByRole("button", { name: "Close support form" }).click();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
 
 for (const width of [1024, 1440]) {

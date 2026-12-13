@@ -121,7 +121,7 @@ test("on a narrow phone, toasts sit below the header and close from a 24px+ targ
   ).toBe(true);
   const header = await page.evaluate(() =>
     Math.max(
-      ...[".featuredLists", ".supportForm-trigger", ".themeSwitch"].map(
+      ...[".featuredLists", ".home-moreButton"].map(
         (selector) =>
           document.querySelector(selector)!.getBoundingClientRect().bottom
       )

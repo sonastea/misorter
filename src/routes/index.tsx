@@ -20,9 +20,8 @@ import type { loadSort } from "@/utils/feature-loaders";
 import FeaturedLists from "@/components/FeaturedLists";
 import FeaturedListsToggle from "@/components/FeaturedListsToggle";
 import NoticeBanner from "@/components/NoticeBanner";
-import SupportForm from "@/components/SupportForm";
+import HeaderActions from "@/components/HeaderActions";
 import { trpc, queryClient } from "@utils/trpc";
-import ThemeToggle from "@/components/ThemeToggle";
 import { importedItems, type ImportMode } from "@/utils/list-transfer/draft";
 import { type ListDraft } from "@/utils/list-transfer/schema";
 
@@ -345,30 +344,40 @@ function Home() {
     <>
       <NoticeBanner />
       <div className="home-container">
-        <ThemeToggle />
-        <SupportForm />
         <main className="home-main">
-          {editTitle ? (
-            <ListTitleEdit
-              title={title}
-              setTitle={setTitle}
-              oldTitle={editingFrom}
-              onDone={finishEditing}
+          <header className="home-header" data-editing={editTitle || undefined}>
+            <FeaturedListsToggle
+              toggleFeaturedLists={toggleFeaturedLists}
+              open={open}
+              loading={
+                featuredRequested && featured.isFetching && !featuredReady
+              }
+              failed={featuredRequested && featured.isError && !featuredReady}
+              buttonRef={trendingButtonRef}
             />
-          ) : (
-            <ListTitle
-              title={title}
-              onEdit={() => {
-                setEditingFrom(title);
-                focusTitleRef.current = true;
-              }}
-              focusRef={focusTitleRef}
-              containerRef={titleRegionRef}
-              showTips={canShowUsageTips && tipsReady}
-              onDismissTips={dismissUsageTips}
-            />
-          )}
+            {editTitle ? (
+              <ListTitleEdit
+                title={title}
+                setTitle={setTitle}
+                oldTitle={editingFrom}
+                onDone={finishEditing}
+              />
+            ) : (
+              <ListTitle
+                title={title}
+                onEdit={() => {
+                  setEditingFrom(title);
+                  focusTitleRef.current = true;
+                }}
+                focusRef={focusTitleRef}
+                containerRef={titleRegionRef}
+                showTips={canShowUsageTips && tipsReady}
+                onDismissTips={dismissUsageTips}
+              />
+            )}
 
+            <HeaderActions />
+          </header>
           {listLabel && !sorting && !isFetching && sharedListStatus}
           {listLabel && data === null && !isFetching && (
             <p className="home-inputErrorMessage" role="alert">
@@ -431,14 +440,6 @@ function Home() {
             />
           )}
         </main>
-
-        <FeaturedListsToggle
-          toggleFeaturedLists={toggleFeaturedLists}
-          open={open}
-          loading={featuredRequested && featured.isFetching && !featuredReady}
-          failed={featuredRequested && featured.isError && !featuredReady}
-          buttonRef={trendingButtonRef}
-        />
 
         <FeaturedLists
           data={featured.data}

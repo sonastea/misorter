@@ -128,7 +128,7 @@ test("a failed request keeps the remembered notice", async ({ page }) => {
   await expect(banner(page)).toContainText("Scheduled maintenance");
 });
 
-test("long notices wrap above the theme switch and stay dismissible", async ({
+test("long notices wrap above the compact header and stay dismissible", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -142,7 +142,7 @@ test("long notices wrap above the theme switch and stay dismissible", async ({
       () => document.documentElement.scrollWidth <= window.innerWidth
     )
   ).toBe(true);
-  const toggle = page.getByRole("switch", { name: "Dark mode" });
+  const toggle = page.getByRole("button", { name: "More options" });
   const noticeHeight = (await banner(page).boundingBox())!.height;
   const toggleTop = (await toggle.boundingBox())!.y;
   expect(toggleTop).toBeGreaterThanOrEqual(noticeHeight);

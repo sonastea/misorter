@@ -1,7 +1,21 @@
-import { DialogTitle, Transition } from "@headlessui/react";
+import {
+  DialogTitle,
+  Popover,
+  PopoverButton,
+  PopoverPanel,
+  Transition,
+} from "@headlessui/react";
+import ThemeToggle from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Fragment, lazy, Suspense, useState, useRef } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useState,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 const SupportFormContent = lazy(
   () => import("@/components/SupportFormContent")
@@ -31,30 +45,88 @@ function SupportFormSkeleton() {
   );
 }
 
-const SupportForm = () => {
+const compactQuery = "(max-width: 600px), (max-height: 500px)";
+function subscribe(onChange: () => void) {
+  const media = window.matchMedia(compactQuery);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+const HeaderActions = () => {
+  const compact = useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(compactQuery).matches
+  );
   const [isOpen, setIsOpen] = useState(false);
   // Only mount the lazy contents after first use, then retain unfinished drafts.
   const [hasOpened, setHasOpened] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
+  const openSupport = () => {
+    setHasOpened(true);
+    setIsOpen(true);
+  };
+
   return (
-    <div className="supportForm-container">
-      <Button
-        ref={triggerRef}
-        variant="outline"
-        className="supportForm-trigger"
-        aria-haspopup="dialog"
-        onClick={() => {
-          setHasOpened(true);
-          setIsOpen(true);
-        }}
-      >
-        {/* On the narrowest phones only "Help" shows; the name stays
-            "Help & Feedback". */}
-        <span>
-          Help<span className="supportForm-labelTail"> & Feedback</span>
-        </span>
-      </Button>
+    <>
+      {compact ? (
+        <Popover className="home-more">
+          <PopoverButton
+            as={Button}
+            ref={triggerRef}
+            variant="outline"
+            size="icon"
+            className="home-moreButton"
+            aria-label="More options"
+          >
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <circle cx="5" cy="12" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="19" cy="12" r="2" />
+            </svg>
+          </PopoverButton>
+          <PopoverPanel className="home-morePanel">
+            {({ close }) => (
+              <>
+                <div className="home-themeRow">
+                  Theme <ThemeToggle />
+                </div>
+                <Button
+                  variant="ghost"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    close();
+                    openSupport();
+                  }}
+                >
+                  Help &amp; Feedback
+                </Button>
+              </>
+            )}
+          </PopoverPanel>
+        </Popover>
+      ) : (
+        <>
+          <ThemeToggle />
+          <div className="supportForm-container">
+            <Button
+              ref={triggerRef}
+              variant="outline"
+              className="supportForm-trigger"
+              aria-haspopup="dialog"
+              onClick={openSupport}
+            >
+              Help &amp; Feedback
+            </Button>
+          </div>
+        </>
+      )}
 
       {hasOpened && (
         <Transition
@@ -95,8 +167,8 @@ const SupportForm = () => {
           </Dialog>
         </Transition>
       )}
-    </div>
+    </>
   );
 };
 
-export default SupportForm;
+export default HeaderActions;

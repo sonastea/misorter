@@ -17,8 +17,8 @@ const usageTips: UsageTip[] = [
   {
     id: "title",
     title: "Name your list",
-    description: "Use Edit, or double-click the title.",
-    touchDescription: "Tap Edit, or double-tap the title.",
+    description: "Use the pencil, or double-click the title.",
+    touchDescription: "Tap the pencil, or double-tap the title.",
   },
   {
     id: "items",

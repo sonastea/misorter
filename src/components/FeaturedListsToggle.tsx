@@ -84,11 +84,7 @@ const FeaturedListsToggle = ({
         ) : (
           <Flame />
         )}
-        {/* On the narrowest phones only "Trending" shows; the name stays
-            "Trending lists". */}
-        <span className="featuredLists-label">
-          Trending<span className="featuredLists-labelTail"> lists</span>
-        </span>
+        <span className="featuredLists-label">Trending lists</span>
       </Button>
       {loading && (
         <span className="sr-only" role="status">

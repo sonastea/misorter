@@ -302,7 +302,7 @@ for (const width of [320, 390, 1440]) {
     await featuredApi(page, { chosen });
     await page.goto("/");
     const button = trendingButton(page);
-    // The visible label is the accessible name (WCAG 2.5.3).
+    // The label remains accessible when only the flame is visible.
     await expect(button).toHaveText(/^Trending( lists)?$/);
     await expect(button.locator("svg")).toHaveAttribute("aria-hidden", "true");
     await expect(button).toHaveAttribute("aria-haspopup", "dialog");
@@ -311,10 +311,14 @@ for (const width of [320, 390, 1440]) {
     expect(box.height).toBeGreaterThanOrEqual(44);
     // One line, clear of the other header controls.
     expect(box.height).toBeLessThan(50);
-    for (const other of [
-      page.getByRole("button", { name: "Help & Feedback", exact: true }),
-      page.getByRole("switch", { name: "Dark mode" }),
-    ]) {
+    const controls =
+      width <= 600
+        ? [page.getByRole("button", { name: "More options" })]
+        : [
+            page.getByRole("button", { name: "Help & Feedback", exact: true }),
+            page.getByRole("switch", { name: "Dark mode" }),
+          ];
+    for (const other of controls) {
       const otherBox = (await other.boundingBox())!;
       const apart =
         box.x + box.width <= otherBox.x ||
