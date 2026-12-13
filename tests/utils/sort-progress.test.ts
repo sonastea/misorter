@@ -20,6 +20,7 @@ const savedKeys = () =>
 
 class MemoryStorage {
   data = new Map<string, string>();
+  reads: string[] = [];
   writes: string[] = [];
   failWrites = false;
   get length() {
@@ -29,6 +30,7 @@ class MemoryStorage {
     return [...this.data.keys()][index] ?? null;
   }
   getItem(key: string) {
+    this.reads.push(key);
     return this.data.get(key) ?? null;
   }
   setItem(key: string, value: string) {
@@ -93,6 +95,27 @@ test("redo steps are kept, even when every step was taken back", () => {
   // No decisions and nothing to redo is not progress.
   storage.setItem(entryKey(key), JSON.stringify({ d: "", n: 1, p: 0 }));
   expect(loadSortProgress(key)).toBeNull();
+});
+
+test("autosave at capacity reads no other lists and keeps redo in the conflict log", () => {
+  for (let i = 1; i < MAX_SAVED_SORTS; i++)
+    saveSortProgress(`${i}`, progress());
+  saveSortProgress("active", progress());
+  const { revision } = readSortProgressRevision("active");
+  storage.reads = [];
+  const next = progress({ decisions: ["left"], redo: ["none", "right"] });
+  const result = saveSortProgressGuarded("active", next, {
+    revision,
+    log: sortProgressLog(progress()),
+  });
+  expect(result).toMatchObject({
+    status: "saved",
+    base: { log: sortProgressLog(next) },
+  });
+  expect(storage.reads.filter((name) => name.startsWith(prefix))).toEqual([
+    entryKey("active"),
+  ]);
+  expect(loadSortProgress("active")).toEqual(next);
 });
 
 test("only the most recently saved lists are kept", () => {

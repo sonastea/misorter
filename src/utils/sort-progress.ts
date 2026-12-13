@@ -254,8 +254,8 @@ const isQuotaError = (error: unknown) =>
     error.name === "NS_ERROR_DOM_QUOTA_REACHED");
 
 /** The other saved lists, oldest first. */
-function othersByAge(key: string) {
-  return savedKeys()
+function othersByAge(key: string, keys = savedKeys()) {
+  return keys
     .filter((other) => other !== key)
     .map((other) => ({ other, t: readEntry(other)?.t ?? 0 }))
     .sort((a, b) => a.t - b.t)
@@ -304,11 +304,10 @@ function writeEntry(key: string, value: string) {
   }
   // Keep this list plus the most recently saved others.
   try {
-    const others = othersByAge(key);
-    for (const other of others.slice(
-      0,
-      Math.max(0, others.length - (MAX_SAVED_SORTS - 1))
-    )) {
+    const keys = savedKeys();
+    if (keys.length <= MAX_SAVED_SORTS) return true;
+    const others = othersByAge(key, keys);
+    for (const other of others.slice(0, others.length - MAX_SAVED_SORTS + 1)) {
       localStorage.removeItem(entryPrefix + other);
     }
   } catch {
@@ -357,23 +356,22 @@ export function saveSortProgressGuarded(
   progress: SortProgress,
   base: SortProgressBase
 ): GuardedSave {
-  const current = readSortProgressRevision(key);
-  const log = sortProgressLog(progress);
-  if (
-    current.revision !== null &&
-    current.revision !== base.revision &&
-    current.progress
-  ) {
-    const storedLog = sortProgressLog(current.progress);
-    if (storedLog !== base.log && storedLog !== log) {
-      return {
-        status: "conflict",
-        stored: current.progress,
-        revision: current.revision,
-      };
+  migrateLegacy();
+  const revision = readRaw(key);
+  const entry = toEntry(progress);
+  const log = `${entry.d}|${entry.r ?? ""}`;
+  // Usually the previous save is our own. Decode only a changed revision.
+  if (revision !== null && revision !== base.revision) {
+    const previous = parseEntry(revision);
+    const stored = previous && decode(previous);
+    if (stored) {
+      const storedLog = sortProgressLog(stored);
+      if (storedLog !== base.log && storedLog !== log) {
+        return { status: "conflict", stored, revision };
+      }
     }
   }
-  const value = JSON.stringify(toEntry(progress));
+  const value = JSON.stringify(entry);
   return writeEntry(key, value)
     ? { status: "saved", base: { revision: value, log } }
     : { status: "failed" };
