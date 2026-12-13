@@ -730,31 +730,36 @@ test("sort utilities stay reachable on mobile in both themes", async ({
   }
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  const header = await page.locator(".sort-gridHeader").boundingBox();
-  const toolbar = await actions.boundingBox();
-  const choice = await page.locator(".sort-leftField").boundingBox();
-  const desktopGrid = await page.locator(".sort-container").boundingBox();
-  const first = await poll.boundingBox();
-  const last = await shortcuts.boundingBox();
-  const back = await page.locator(".sort-back").boundingBox();
-  expect(header).not.toBeNull();
-  expect(toolbar).not.toBeNull();
-  expect(choice).not.toBeNull();
-  expect(desktopGrid).not.toBeNull();
-  expect(first).not.toBeNull();
-  expect(last).not.toBeNull();
-  expect(back).not.toBeNull();
-  expect(toolbar!.y).toBeLessThan(choice!.y);
-  expect(toolbar!.y).toBeLessThan(header!.y + header!.height);
-  expect(
-    Math.abs(toolbar!.y + toolbar!.height / 2 - (back!.y + back!.height / 2))
-  ).toBeLessThan(1);
-  expect(
-    Math.abs(
-      (first!.x + last!.x + last!.width) / 2 -
-        (desktopGrid!.x + desktopGrid!.width - toolbar!.width / 2)
-    )
-  ).toBeLessThan(1);
+  // Closing the poll restores focus and can scroll during the resize. Wait
+  // for the desktop layout before comparing viewport-relative positions.
+  await expect(page.locator(".sort-pollPanel")).toBeHidden();
+  await expect(async () => {
+    const header = await page.locator(".sort-gridHeader").boundingBox();
+    const toolbar = await actions.boundingBox();
+    const choice = await page.locator(".sort-leftField").boundingBox();
+    const desktopGrid = await page.locator(".sort-container").boundingBox();
+    const first = await poll.boundingBox();
+    const last = await shortcuts.boundingBox();
+    const back = await page.locator(".sort-back").boundingBox();
+    expect(header).not.toBeNull();
+    expect(toolbar).not.toBeNull();
+    expect(choice).not.toBeNull();
+    expect(desktopGrid).not.toBeNull();
+    expect(first).not.toBeNull();
+    expect(last).not.toBeNull();
+    expect(back).not.toBeNull();
+    expect(toolbar!.y).toBeLessThan(choice!.y);
+    expect(toolbar!.y).toBeLessThan(header!.y + header!.height);
+    expect(
+      Math.abs(toolbar!.y + toolbar!.height / 2 - (back!.y + back!.height / 2))
+    ).toBeLessThan(1);
+    expect(
+      Math.abs(
+        (first!.x + last!.x + last!.width) / 2 -
+          (desktopGrid!.x + desktopGrid!.width - toolbar!.width / 2)
+      )
+    ).toBeLessThan(1);
+  }).toPass({ timeout: 5_000 });
 
   await share.focus();
   await page.keyboard.press("Enter");

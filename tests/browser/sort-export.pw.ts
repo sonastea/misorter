@@ -62,9 +62,11 @@ test("the image renderer loads only once export is in reach", async ({
   page,
 }) => {
   const requested: string[] = [];
+  // Vite serves the source in development and a hashed chunk in production.
+  const renderer = /\/results-png(?:\.ts|-[\w-]+\.js)(?:\?|$)/;
   page.on("request", (request) => {
     // The renderer itself; its small shared constants load with the button.
-    if (/results-png\.ts|html-to-image/.test(request.url()))
+    if (renderer.test(request.url()) || request.url().includes("html-to-image"))
       requested.push(request.url());
   });
   await startSorting(page);
@@ -74,7 +76,7 @@ test("the image renderer loads only once export is in reach", async ({
   ).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(requested).toEqual([]);
-  const loaded = page.waitForRequest(/results-png\.ts/);
+  const loaded = page.waitForRequest(renderer);
   await page.getByRole("button", { name: "Download ranking" }).hover();
   await loaded;
 });
