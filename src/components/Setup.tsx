@@ -37,6 +37,8 @@ const EDITOR_PAGE = 50;
 const STICKY_MIN_ITEMS = 5;
 
 interface SetupProps {
+  onDemo?: () => void;
+  onExitDemo?: () => void;
   onStartSort: (
     module: Awaited<ReturnType<typeof loadSort>>,
     draft: ListDraft,
@@ -55,6 +57,7 @@ interface SetupProps {
   validatedDraft?: { title: string; list: ListItem[] };
   /** The add-item field, for focus from outside the editor. */
   addItemRef: RefObject<HTMLInputElement | null>;
+  startRef: RefObject<HTMLButtonElement | null>;
 }
 
 const AddItemInput = memo(function AddItemInput({
@@ -161,7 +164,24 @@ const ItemRow = memo(function ItemRow({
   );
 });
 
+function RankingDemo({ onStart }: { onStart: () => void }) {
+  return (
+    <section className="home-demo">
+      <h2>Which song comes out on top?</h2>
+      <p className="home-hint">
+        Pick your favorite in each matchup to rank six 2nd and 3rd gen K-pop
+        songs that earned a Perfect All-Kill (PAK).
+      </p>
+      <Button variant="outline" onClick={onStart}>
+        Try the K-pop demo
+      </Button>
+    </section>
+  );
+}
+
 const Setup = ({
+  onDemo,
+  onExitDemo,
   onStartSort,
   onImport,
   title,
@@ -173,7 +193,12 @@ const Setup = ({
   finishEditing,
   validatedDraft,
   addItemRef,
+  startRef,
 }: SetupProps) => {
+  const demo = !!onExitDemo;
+  useEffect(() => {
+    if (demo) startRef.current?.focus({ preventScroll: true });
+  }, [demo, startRef]);
   const [exportDraft, setExportDraft] = useState<ListDraft>();
   const [validationError, setValidationError] = useState<string>();
   const [inputVersion, setInputVersion] = useState(0);
@@ -240,23 +265,28 @@ const Setup = ({
   // Bumped when another tab saves or clears progress, so the Resume prompt
   // never offers a save that has since moved on.
   const [progressRevision, setProgressRevision] = useState(0);
-  useEffect(
-    () => subscribeSortProgress(() => setProgressRevision((r) => r + 1)),
-    []
-  );
+  useEffect(() => {
+    if (!demo)
+      return subscribeSortProgress(() => setProgressRevision((r) => r + 1));
+  }, [demo]);
   // Read fresh on mount, so returning from a sort shows its latest save.
   // Hashing is skipped entirely while nothing is saved.
   const savedProgress = useMemo(
     () =>
-      progressRevision >= 0 && list.length >= 2 && hasSortProgress()
+      !demo && progressRevision >= 0 && list.length >= 2 && hasSortProgress()
         ? loadSortProgress(sortProgressKey(list.map(({ value }) => value)))
         : null,
-    [list, progressRevision]
+    [demo, list, progressRevision]
   );
   // Start makes a share link, except for an unchanged shared list, which
   // already has one.
   const createsLink =
-    !savedProgress && list.length >= 2 && !validationError && !sharedItems;
+    !demo &&
+    !savedProgress &&
+    list.length >= 2 &&
+    !validationError &&
+    !sharedItems;
+  const demoReady = demo && list.length >= 2 && !validationError;
   const checkList = () => {
     setValidationError(undefined);
     if (list.length < 2) {
@@ -350,14 +380,21 @@ const Setup = ({
         onAdd={addItemToList}
       />
       <div className="home-listUtilities" role="group" aria-label="List tools">
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-disabled={importer.loading}
-          onClick={importer.open}
-        >
-          Import list
-        </Button>
+        {onExitDemo ? (
+          <Button variant="ghost" size="sm" onClick={onExitDemo}>
+            Exit demo
+          </Button>
+        ) : (
+          <Button
+            data-tour-import
+            variant="ghost"
+            size="sm"
+            aria-disabled={importer.loading}
+            onClick={importer.open}
+          >
+            Import list
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"
@@ -446,6 +483,15 @@ const Setup = ({
             {validationError}
           </p>
         )}
+        {demoReady && (
+          <p
+            className="home-hint home-startNote home-demoNote"
+            id={startNoteId}
+            role="status"
+          >
+            Demo ready. Press <strong>Start</strong> to compare songs in pairs.
+          </p>
+        )}
         {createsLink && (
           <p className="home-hint home-startNote" id={startNoteId}>
             Starting creates a shareable link to this list. Your choices stay on
@@ -471,22 +517,30 @@ const Setup = ({
             </Button>
           )}
           <Button
+            ref={startRef}
             size="lg"
             onClick={() => start(!!savedProgress)}
             aria-disabled={sorter.loading}
             aria-busy={sorter.loading}
             aria-describedby={
-              savedProgress ? progressId : createsLink ? startNoteId : undefined
+              savedProgress
+                ? progressId
+                : createsLink || demoReady
+                  ? startNoteId
+                  : undefined
             }
           >
             {!savedProgress
-              ? "Start ranking"
+              ? "Start"
               : savedProgress.finished
                 ? "View results"
                 : "Resume"}
           </Button>
         </div>
       </div>
+      {onDemo && !undoable && !ListImportDialog && !ListExportDialog && (
+        <RankingDemo onStart={onDemo} />
+      )}
       {ListImportDialog && (
         <ListImportDialog
           current={currentDraft}

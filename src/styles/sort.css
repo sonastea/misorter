@@ -788,6 +788,11 @@ html[data-theme="dark"] .sort-utility-twitch:hover:not(:disabled) {
  * The first-sort hint: one quiet line in the page's flow under the steps,
  * never over the cards or controls.
  */
+.sort-tour {
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+
 .sort-tipsHint {
   grid-area: tip;
   justify-self: center;

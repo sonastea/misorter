@@ -103,11 +103,9 @@ test("general tips appear automatically, remain readable and are dismissed once"
   expect(
     await page.evaluate(() => document.activeElement === document.body)
   ).toBe(true);
-  await expect(hint.getByRole("heading", { level: 3 })).toHaveText([
-    "Name your list",
-    "Add and rank",
-    "Choose carefully",
-  ]);
+  await expect(
+    hint.getByRole("button", { name: "Take a quick tour" })
+  ).toBeVisible();
   await expect(pencil).toHaveCSS("opacity", "1");
   expect(await title.boundingBox()).toEqual(titleBox);
   expect(
@@ -125,7 +123,7 @@ test("general tips appear automatically, remain readable and are dismissed once"
   await page.mouse.move(0, 400);
   await page.clock.runFor(1000);
   await expect(hint).toBeVisible();
-  await page.getByRole("button", { name: "Got it", exact: true }).click();
+  await page.getByRole("button", { name: "Dismiss quick tips" }).click();
   await expect(hint).toHaveCount(0);
   await expect(page.getByLabel("Add an item to the list")).toBeFocused();
   await page.reload();
@@ -182,7 +180,7 @@ test("Escape after clicking inside a hint moves focus to the add field", async (
   await page.goto("/");
   await page.clock.runFor(1000);
   const hint = page.getByRole("complementary", { name: "Quick tips" });
-  await hint.getByRole("heading", { name: "Quick tips" }).click();
+  await hint.getByRole("heading", { name: "New to misorter?" }).click();
   await expect(hint).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(hint).toHaveCount(0);
@@ -228,7 +226,7 @@ test("general tips and featured discovery get separate visits", async ({
   });
   await expect(tips).toBeVisible();
   await expect(discovery).toHaveCount(0);
-  await page.getByRole("button", { name: "Got it", exact: true }).click();
+  await page.getByRole("button", { name: "Dismiss quick tips" }).click();
   await page.clock.runFor(2000);
   await expect(discovery).toHaveCount(0);
   const reloaded = page.waitForResponse((response) =>
@@ -257,6 +255,47 @@ test("starting another action cancels the pending introduction", async ({
   await expect(
     page.getByRole("complementary", { name: "Quick tips" })
   ).toHaveCount(0);
+});
+
+test("long title highlights stay clear of header controls", async ({
+  page,
+}) => {
+  await mockTrpc(page, {
+    "listing.get": {
+      label: "long",
+      title: "Favorites".repeat(20),
+      items: [{ value: "First" }, { value: "Second" }],
+    },
+  });
+  await page.goto("/?list=long");
+  const title = page.getByRole("button", {
+    name: /Edit list title: Favorites/,
+  });
+  for (const width of [1024, 601, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    await title.hover({ position: { x: 10, y: 10 } });
+    await title.focus();
+    const collisions = await page
+      .locator(".home-titleContainer")
+      .evaluate((region) => {
+        const rect = region.getBoundingClientRect();
+        // Include the focus outline and the larger tour spotlight.
+        const clearance = 8;
+        return [...document.querySelectorAll(".home-header button")]
+          .filter((button) => !region.contains(button))
+          .filter((button) => {
+            const box = button.getBoundingClientRect();
+            return (
+              box.right > rect.left - clearance &&
+              box.left < rect.right + clearance &&
+              box.bottom > rect.top - clearance &&
+              box.top < rect.bottom + clearance
+            );
+          })
+          .map((button) => button.className);
+      });
+    expect(collisions, `at ${width}px`).toEqual([]);
+  }
 });
 
 test.describe("touch editing", () => {
@@ -326,9 +365,7 @@ test("Twitch sign-in warns before leaving an active ranking", async ({
   page,
 }) => {
   await page.goto("/?list=source");
-  await page
-    .getByRole("button", { name: "Start ranking", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await page
     .getByRole("button", { name: "Sign in through twitch to create polls" })
     .click();

@@ -10,13 +10,16 @@ import {
   useState,
 } from "react";
 import { toast } from "@/utils/notify";
+import { tipDismissal } from "@/utils/tip-dismissal";
 import ListItemsSkeletonLoader from "@/components/ListItemsSkeletonLoader";
 import ListTitle from "@/components/ListTitle";
 import ListTitleEdit from "@/components/ListTitleEdit";
 import UsageTips, { quickTips } from "@/components/UsageTips";
+import { Dialog, DialogPanel } from "@headlessui/react";
+import { useFeatureRequest } from "@/hooks/useFeatureRequest";
 import TrendingTip from "@/components/TrendingTip";
 import Setup from "@/components/Setup";
-import type { loadSort } from "@/utils/feature-loaders";
+import { type loadSort, loadTour } from "@/utils/feature-loaders";
 import FeaturedLists from "@/components/FeaturedLists";
 import FeaturedListsToggle from "@/components/FeaturedListsToggle";
 import NoticeBanner from "@/components/NoticeBanner";
@@ -29,6 +32,17 @@ export type ListItem = {
   id: string;
   value: string;
 };
+
+const demoTitle = "K-pop Perfect All-Kills";
+const demoTour = tipDismissal("misorter:demo-tour-dismissed:v1");
+const demoSongs = [
+  "IU — Good Day",
+  "TWICE — CHEER UP",
+  "BIGBANG — BLUE",
+  "BTS — Dynamite",
+  "2NE1 — I Am the Best",
+  "BLACKPINK — DDU-DU DDU-DU",
+].map((value) => ({ id: value, value }));
 
 type ShareRequest = {
   list: ListItem[];
@@ -83,6 +97,7 @@ function Home() {
   const editTitle = editingFrom !== undefined;
   const finishEditing = () => setEditingFrom(undefined);
   const [list, setList] = useState<ListItem[]>([]);
+  const [demo, setDemo] = useState(false);
   // Keep the draft across Setup remounts without rendering Home on each key.
   const itemDraftRef = useRef("");
   const [hasItemDraft, setHasItemDraft] = useState(false);
@@ -114,9 +129,13 @@ function Home() {
   const titleRegionRef = useRef<HTMLDivElement>(null);
   const tipsRef = useRef<HTMLElement>(null);
   const addItemRef = useRef<HTMLInputElement>(null);
+  const startRef = useRef<HTMLButtonElement>(null);
   const trendingButtonRef = useRef<HTMLButtonElement>(null);
   const [tipsDismissed, setTipsDismissed] = useState(quickTips.isDismissed);
   const [tipsReady, setTipsReady] = useState(false);
+  const tour = useFeatureRequest(loadTour);
+  const QuickTour = tour.module?.default;
+  const tourOpen = tour.loading || tour.error || !!QuickTour;
   // Only one automatic introduction per visit. Trending discovery can wait
   // until the next visit after the general tips have been dismissed.
   const [allowFeaturedDiscovery] = useState(tipsDismissed);
@@ -179,7 +198,7 @@ function Home() {
     resume: boolean
   ) => {
     setSorting({ Sort: module.default, resume });
-    if (shareLabel || activeShareRequestRef.current) return;
+    if (demo || shareLabel || activeShareRequestRef.current) return;
 
     const request = { list, title, sourceLabel: listLabel };
     activeShareRequestRef.current = request;
@@ -207,8 +226,8 @@ function Home() {
     });
   };
 
-  const canShowUsageTips =
-    !tipsDismissed &&
+  const emptyEditor =
+    !demo &&
     !listLabel &&
     !shared &&
     !code &&
@@ -218,6 +237,40 @@ function Home() {
     !open &&
     list.length === 0 &&
     !hasItemDraft;
+  const canShowUsageTips = !tipsDismissed && emptyEditor;
+  const loadDemo = () => {
+    if (!emptyEditor || title !== "misorter") return;
+    dismissUsageTips();
+    setDemo(true);
+    setTitle(demoTitle);
+    setList(demoSongs);
+    window.scrollTo({ top: 0 });
+  };
+  const exitDemo = () => {
+    setSorting(undefined);
+    setDemo(false);
+    setTitle("misorter");
+    setList([]);
+    onItemDraftChange("");
+    window.scrollTo({ top: 0 });
+    requestAnimationFrame(() =>
+      addItemRef.current?.focus({ preventScroll: true })
+    );
+  };
+  const openTour = () => {
+    dismissUsageTips();
+    void tour.open();
+  };
+  const closeTour = () => {
+    if (demo && !sorting) {
+      if (QuickTour) demoTour.dismiss();
+      // The automatic tour's original trigger disappeared with the empty editor.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) startRef.current?.focus();
+      });
+    }
+    tour.close();
+  };
 
   useEffect(() => {
     if (!canShowUsageTips) return;
@@ -249,6 +302,7 @@ function Home() {
 
   const applyServerList = useCallback(
     (serverData: List, source: "URL" | "FEATURED") => {
+      setDemo(false);
       const rows = importedItems([], serverData, "replace");
       rememberSharedList(serverData, rows, source);
       setList(rows);
@@ -346,16 +400,22 @@ function Home() {
       <div className="home-container">
         <main className="home-main">
           <header className="home-header" data-editing={editTitle || undefined}>
-            <FeaturedListsToggle
-              toggleFeaturedLists={toggleFeaturedLists}
-              open={open}
-              loading={
-                featuredRequested && featured.isFetching && !featuredReady
-              }
-              failed={featuredRequested && featured.isError && !featuredReady}
-              buttonRef={trendingButtonRef}
-            />
-            {editTitle ? (
+            {!demo && (
+              <FeaturedListsToggle
+                toggleFeaturedLists={toggleFeaturedLists}
+                open={open}
+                loading={
+                  featuredRequested && featured.isFetching && !featuredReady
+                }
+                failed={featuredRequested && featured.isError && !featuredReady}
+                buttonRef={trendingButtonRef}
+              />
+            )}
+            {demo ? (
+              <h1 className="home-title home-demoTitle">
+                {title} <span className="home-demoRibbon">Demo</span>
+              </h1>
+            ) : editTitle ? (
               <ListTitleEdit
                 title={title}
                 setTitle={setTitle}
@@ -371,13 +431,39 @@ function Home() {
                 }}
                 focusRef={focusTitleRef}
                 containerRef={titleRegionRef}
-                showTips={canShowUsageTips && tipsReady}
+                showTips={tourOpen || (canShowUsageTips && tipsReady)}
                 onDismissTips={dismissUsageTips}
               />
             )}
 
-            <HeaderActions />
+            <HeaderActions
+              onTour={editTitle || isFetching ? undefined : openTour}
+            />
           </header>
+          {tourOpen && (
+            <Dialog open onClose={closeTour} className="tour">
+              {QuickTour ? (
+                <QuickTour
+                  sorting={!!sorting}
+                  demo={demo}
+                  onClose={closeTour}
+                  onDemo={() => {
+                    demoTour.dismiss();
+                    tour.close();
+                    loadDemo();
+                  }}
+                />
+              ) : (
+                <DialogPanel className="home-tourLoading">
+                  <FeatureLoadStatus
+                    name="tour"
+                    {...tour}
+                    onCancel={closeTour}
+                  />
+                </DialogPanel>
+              )}
+            </Dialog>
+          )}
           {listLabel && !sorting && !isFetching && sharedListStatus}
           {listLabel && data === null && !isFetching && (
             <p className="home-inputErrorMessage" role="alert">
@@ -388,6 +474,16 @@ function Home() {
 
           {!isFetching && !sorting && (
             <Setup
+              key={demo ? "demo" : "editor"}
+              onDemo={
+                emptyEditor && title === "misorter"
+                  ? () => {
+                      loadDemo();
+                      if (!demoTour.isDismissed()) void tour.open();
+                    }
+                  : undefined
+              }
+              onExitDemo={demo ? exitDemo : undefined}
               onStartSort={startSorting}
               onImport={applyImportedList}
               {...{
@@ -400,6 +496,7 @@ function Home() {
                 finishEditing,
                 validatedDraft,
                 addItemRef,
+                startRef,
               }}
             />
           )}
@@ -407,6 +504,7 @@ function Home() {
             !sorting &&
             (canShowUsageTips && tipsReady ? (
               <UsageTips
+                onTour={openTour}
                 onDismiss={dismissUsageTips}
                 returnFocusRef={addItemRef}
                 panelRef={tipsRef}
@@ -415,6 +513,8 @@ function Home() {
               <TrendingTip
                 show={
                   allowFeaturedDiscovery &&
+                  !demo &&
+                  !tourOpen &&
                   !!featured.data?.length &&
                   !open &&
                   !listLabel &&
@@ -431,6 +531,8 @@ function Home() {
 
           {sorting && (
             <sorting.Sort
+              onTour={openTour}
+              onExitDemo={demo ? exitDemo : undefined}
               title={title}
               ogList={list}
               onBack={() => setSorting(undefined)}

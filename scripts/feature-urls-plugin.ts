@@ -33,6 +33,7 @@ export function featureUrls(): Plugin {
         return [
           "ListImportDialog",
           "ListExportDialog",
+          "QuickTour",
           "Sort",
           "CreatePollButton",
         ]

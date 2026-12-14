@@ -52,9 +52,11 @@ function subscribe(onChange: () => void) {
 // CSS anchors this panel to the header. Keep Popover and Floating UI in the
 // deferred Twitch poll, which needs collision-aware positioning.
 function CompactOptions({
+  onTour,
   triggerRef,
   openSupport,
 }: {
+  onTour?: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
   openSupport: () => void;
 }) {
@@ -116,6 +118,19 @@ function CompactOptions({
           <div className="home-themeRow">
             Theme <ThemeToggle />
           </div>
+          {onTour && (
+            <Button
+              variant="ghost"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setOpen(false);
+                triggerRef.current?.focus();
+                onTour();
+              }}
+            >
+              Quick tour
+            </Button>
+          )}
           <Button
             variant="ghost"
             aria-haspopup="dialog"
@@ -132,7 +147,7 @@ function CompactOptions({
   );
 }
 
-const HeaderActions = () => {
+const HeaderActions = ({ onTour }: { onTour?: () => void }) => {
   const compact = useSyncExternalStore(
     subscribe,
     () => window.matchMedia(compactQuery).matches
@@ -150,10 +165,24 @@ const HeaderActions = () => {
   return (
     <>
       {compact ? (
-        <CompactOptions triggerRef={triggerRef} openSupport={openSupport} />
+        <CompactOptions
+          triggerRef={triggerRef}
+          openSupport={openSupport}
+          onTour={onTour}
+        />
       ) : (
         <>
           <ThemeToggle />
+          {onTour && (
+            <Button
+              className="home-tourTrigger"
+              variant="outline"
+              aria-haspopup="dialog"
+              onClick={onTour}
+            >
+              Quick tour
+            </Button>
+          )}
           <div className="supportForm-container">
             <Button
               ref={triggerRef}

@@ -5,43 +5,17 @@ import { type RefObject, useEffect } from "react";
 
 export const quickTips = tipDismissal("misorter:usage-tips-dismissed:v1");
 
-type UsageTip = {
-  id: string;
-  title: string;
-  description: string;
-  touchDescription?: string;
-};
-
-// Add future tips here; their layout and dismissal behavior are shared.
-const usageTips: UsageTip[] = [
-  {
-    id: "title",
-    title: "Name your list",
-    description: "Use the pencil, or double-click the title.",
-    touchDescription: "Tap the pencil, or double-tap the title.",
-  },
-  {
-    id: "items",
-    title: "Add and rank",
-    description: "Add at least two items, then choose Start ranking.",
-  },
-  {
-    id: "choices",
-    title: "Choose carefully",
-    description:
-      "Use Both and No opinion (both ties) sparingly for more precise rankings.",
-  },
-];
-
 /**
  * First-visit tips, in the page flow below the editor so they never cover
  * a control.
  */
 const UsageTips = ({
+  onTour,
   onDismiss,
   returnFocusRef,
   panelRef,
 }: {
+  onTour: () => void;
   onDismiss: () => void;
   /** Where focus goes when the tips are dismissed from inside. */
   returnFocusRef: RefObject<HTMLElement | null>;
@@ -76,24 +50,10 @@ const UsageTips = ({
     >
       <div className="usageTips-panel">
         <div role="status">
-          <h2>Quick tips</h2>
-          <ul className="usageTips-list">
-            {usageTips.map((tip) => (
-              <li key={tip.id}>
-                <h3>{tip.title}</h3>
-                <p
-                  className={
-                    tip.touchDescription ? "usageTips-mouse" : undefined
-                  }
-                >
-                  {tip.description}
-                </p>
-                {tip.touchDescription && (
-                  <p className="usageTips-touch">{tip.touchDescription}</p>
-                )}
-              </li>
-            ))}
-          </ul>
+          <h2>New to misorter?</h2>
+          <p className="usageTips-lede">
+            See how to turn a list of favorites into a personal ranking.
+          </p>
         </div>
         <Button
           variant="ghost"
@@ -105,8 +65,16 @@ const UsageTips = ({
           <Icon path={closePath} />
         </Button>
         <div className="usageTips-actions">
-          <Button className="usageTips-done" onClick={dismissAndReturnFocus}>
-            Got it
+          <Button
+            className="usageTips-done"
+            onClick={() => {
+              // The invitation unmounts, so give the dialog a stable return target.
+              returnFocusRef.current?.focus({ preventScroll: true });
+              onTour();
+            }}
+            aria-haspopup="dialog"
+          >
+            Take a quick tour
           </Button>
         </div>
       </div>

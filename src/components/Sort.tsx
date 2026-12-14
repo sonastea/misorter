@@ -146,6 +146,8 @@ type SortProps = {
   title: string;
   ogList: ListItem[];
   onBack: () => void;
+  onExitDemo?: () => void;
+  onTour: () => void;
   shareLabel?: string;
   sharePending: boolean;
   /** Continue from progress saved for this exact list, if any. */
@@ -175,6 +177,7 @@ async function validateTwitchSession() {
 
 const Sort = (props: SortProps) => {
   const { ogList, resume } = props;
+  const demo = !!props.onExitDemo;
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   // Reset sort state on list replacement without remounting authentication.
   // `reloaded`: restarted from the save on this device (another tab's).
@@ -186,11 +189,11 @@ const Sort = (props: SortProps) => {
   if (session.list !== ogList) {
     setSession({ list: ogList, version: session.version + 1, reloaded: false });
   }
-  const reloadSaved = () =>
+  const restart = (reloaded: boolean) =>
     setSession((prev) => ({
       ...prev,
       version: prev.version + 1,
-      reloaded: true,
+      reloaded,
     }));
 
   const code =
@@ -213,7 +216,7 @@ const Sort = (props: SortProps) => {
   );
 
   useEffect(() => {
-    if (isLoggedIn) return;
+    if (demo || isLoggedIn) return;
     if (code) {
       // Secret stays server-side: the Worker exchanges the code with Twitch.
       exchangeCode({ code, redirectUri: window.location.origin });
@@ -226,7 +229,7 @@ const Sort = (props: SortProps) => {
     return () => {
       active = false;
     };
-  }, [code, isLoggedIn, exchangeCode]);
+  }, [code, isLoggedIn, exchangeCode, demo]);
 
   return (
     <SortSession
@@ -234,7 +237,8 @@ const Sort = (props: SortProps) => {
       {...props}
       isLoggedIn={isLoggedIn}
       resume={resume || session.reloaded}
-      onReloadSaved={reloadSaved}
+      onReloadSaved={() => restart(true)}
+      onTryAgain={() => restart(false)}
     />
   );
 };
@@ -243,6 +247,9 @@ const SortSession = ({
   title,
   ogList,
   onBack,
+  onExitDemo,
+  onTryAgain,
+  onTour,
   isLoggedIn,
   shareLabel,
   sharePending,
@@ -252,7 +259,9 @@ const SortSession = ({
   isLoggedIn: boolean;
   /** Restart from the progress saved on this device. */
   onReloadSaved: () => void;
+  onTryAgain: () => void;
 }) => {
+  const demo = !!onExitDemo;
   const exporter = useFeatureRequest(loadExport);
   const ListExportDialog = exporter.module?.default;
   const exportDraft = useMemo(
@@ -314,14 +323,14 @@ const SortSession = ({
   };
   const saveStep = useEffectEvent(() => save(baseRef.current));
   useEffect(() => {
-    if (decisions.length === 0 && redo.length === 0) return;
+    if (demo || (decisions.length === 0 && redo.length === 0)) return;
     // Nothing is written while the person chooses which progress to keep.
     if (conflict) {
       progressSavedRef.current = false;
       return;
     }
     saveStep();
-  }, [decisions, redo, conflict]);
+  }, [decisions, redo, conflict, demo]);
   // Another tab saved this list: ask before either side's progress is lost.
   const onStoredChange = useEffectEvent((key: string | null) => {
     if (key !== null && key !== progressKey) return;
@@ -341,7 +350,9 @@ const SortSession = ({
     progressSavedRef.current = false;
     setConflict({ stored: progress, revision: revision! });
   });
-  useEffect(() => subscribeSortProgress(onStoredChange), []);
+  useEffect(() => {
+    if (!demo) return subscribeSortProgress(onStoredChange);
+  }, [demo]);
   const keepThisTab = () => {
     if (!conflict) return;
     // Replaces exactly the save that was shown; a newer one asks again.
@@ -626,7 +637,7 @@ const SortSession = ({
         <Button
           className="sort-back"
           variant="ghost"
-          onClick={goBackConfirmation}
+          onClick={demo ? onBack : goBackConfirmation}
           title="Back to the list"
         >
           ← Back
@@ -655,12 +666,16 @@ const SortSession = ({
           )}
         </div>
         <div className="sort-utilities" role="group" aria-label="List actions">
-          <TwitchPollButton
-            isLoggedIn={isLoggedIn}
-            option1={option1}
-            option2={option2}
-          />
-          <ShareLinkButton label={shareLabel} pending={sharePending} />
+          {!demo && (
+            <>
+              <TwitchPollButton
+                isLoggedIn={isLoggedIn}
+                option1={option1}
+                option2={option2}
+              />
+              <ShareLinkButton label={shareLabel} pending={sharePending} />
+            </>
+          )}
           <Button
             className="sort-utility"
             variant="ghost"
@@ -688,6 +703,21 @@ const SortSession = ({
             <span className="sort-promptNote" id={tieNoteId}>
               Both and No opinion each count as a tie.
             </span>
+            {hintOpen && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="sort-tour"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  headerRef.current?.focus({ preventScroll: true });
+                  dismissHint();
+                  onTour();
+                }}
+              >
+                How to rank
+              </Button>
+            )}
           </p>
         )}
         {!finishedSort &&
@@ -849,6 +879,16 @@ const SortSession = ({
       )}
 
       {finishedSort && results && <Results title={title} rows={results} />}
+      {onExitDemo && finishedSort && (
+        <div className="home-listButtons">
+          <Button variant="outline" size="lg" onClick={onTryAgain}>
+            Try again
+          </Button>
+          <Button size="lg" onClick={onExitDemo}>
+            Create your own list
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

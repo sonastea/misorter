@@ -41,7 +41,7 @@ const ListItemsSkeletonLoader = ({ status }: { status: ReactNode }) => {
       <div className="home-actionBar pulse" data-sticky inert>
         <p className="home-count">&#8205;</p>
         <div className="home-listButtons">
-          <Button size="lg">Start ranking</Button>
+          <Button size="lg">Start</Button>
         </div>
       </div>
     </>

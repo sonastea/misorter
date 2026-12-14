@@ -10,6 +10,10 @@ export const loadExport = retryable(
   urls.ListExportDialog
 );
 export const loadSort = retryable(() => import("@/components/Sort"), urls.Sort);
+export const loadTour = retryable(
+  () => import("@/components/QuickTour"),
+  urls.QuickTour
+);
 export const loadPoll = retryable(
   () => import("@/components/CreatePollButton"),
   urls.CreatePollButton

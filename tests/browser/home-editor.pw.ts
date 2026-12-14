@@ -123,7 +123,7 @@ test("a shared list replaces its skeleton without moving the page", async ({
   ).toBe(false);
 });
 
-test("Start ranking says what starting does, and is filled in both themes", async ({
+test("Start says what starting does, and is filled in both themes", async ({
   page,
 }) => {
   await mockTrpc(page);
@@ -133,7 +133,7 @@ test("Start ranking says what starting does, and is filled in both themes", asyn
   await page.goto("/");
   await addItems(page, ["Alpha", "Bravo"]);
   const start = page.getByRole("button", {
-    name: "Start ranking",
+    name: "Start",
     exact: true,
   });
   await expect(start).toHaveAccessibleDescription(
@@ -148,15 +148,34 @@ test("Start ranking says what starting does, and is filled in both themes", asyn
   }
 });
 
-test("first-visit tips name the actual choice buttons", async ({ page }) => {
+test("the first-visit tour leads into a ranking without choosing for the visitor", async ({
+  page,
+}) => {
   await mockTrpc(page);
   await page.goto("/");
-  const tips = page.getByRole("complementary", { name: "Quick tips" });
-  await expect(tips).toContainText("then choose Start ranking.");
-  await expect(tips).toContainText(
-    "Use Both and No opinion (both ties) sparingly for more precise rankings."
-  );
-  await expect(tips).not.toContainText("Tie");
+  await page.getByRole("button", { name: "Take a quick tour" }).click();
+  const dialog = page.getByRole("dialog");
+  const next = dialog.getByRole("button", { name: "Next" });
+  await expect(dialog).toContainText("1 of 6");
+  await next.click();
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(dialog).toHaveAccessibleName("Name your list");
+  for (let i = 1; i < 6; i++) await next.click();
+  await dialog.getByRole("button", { name: "Try demo" }).click();
+  await expect(page.locator(".home-listTable li")).toHaveCount(6);
+  await page.getByRole("button", { name: "Start" }).click();
+  await page.getByRole("button", { name: "How to rank" }).click();
+  await next.click();
+  await expect(dialog).toContainText("Both and No opinion each count as a tie");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".sort-gridHeader")).toBeFocused();
+  await expect(page.locator(".sort-gridHeader")).toContainText("Battle #1");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Quick tour", exact: true }).click();
+  await dialog.getByRole("button", { name: "Skip tour" }).click();
+  await expect(dialog).toBeHidden();
 });
 
 for (const width of [390, 1440]) {

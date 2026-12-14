@@ -31,7 +31,7 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
 /** Starts (or resumes) and waits for the sort screen to take focus. */
-async function begin(page: Page, name = "Start ranking") {
+async function begin(page: Page, name = "Start") {
   await button(page, name).click();
   await expect(header(page)).toBeFocused();
 }
@@ -54,7 +54,7 @@ test("progress survives a reload and resumes at the same battle", async ({
 
   await page.reload();
   await expect(page.getByText("In progress: Battle #3")).toBeVisible();
-  await expect(button(page, "Start ranking")).toHaveCount(0);
+  await expect(button(page, "Start")).toHaveCount(0);
   const resume = button(page, "Resume");
   await expect(resume).toHaveAccessibleDescription(/Battle #3 · \d+% sorted/);
   await resume.click();
@@ -134,7 +134,7 @@ test("editing the list sets its progress aside", async ({ page }) => {
   const first = page.getByLabel("Edit item 1", { exact: true });
   await first.fill("Alpha!");
   await expect(button(page, "Resume")).toHaveCount(0);
-  await expect(button(page, "Start ranking")).toBeVisible();
+  await expect(button(page, "Start")).toBeVisible();
   await expect(page.locator(".home-progress")).toHaveCount(0);
 
   // The same items in the same order find it again.
@@ -211,7 +211,7 @@ test("an exported sort resumes on another device after import", async ({
   const other = await browser.newContext();
   const device = await other.newPage();
   await openSharedList(device);
-  await expect(button(device, "Start ranking")).toBeVisible();
+  await expect(button(device, "Start")).toBeVisible();
   await importText(device, file);
   await expect(device.getByRole("dialog")).toContainText(
     "Includes sort progress (Battle #3 · 50% sorted)."
@@ -244,17 +244,17 @@ test("imported progress is dropped once the items change", async ({ page }) => {
     "Sort progress is kept only when replacing the list with its items unchanged."
   );
   await applyReplace(page);
-  await expect(button(page, "Start ranking")).toBeVisible();
+  await expect(button(page, "Start")).toBeVisible();
 
   // Appending changes the list too, even with the items untouched.
   await importText(page, file);
   await page.getByRole("radio", { name: "Add to list" }).click();
   await page.getByRole("button", { name: /^Add \d+ items$/ }).click();
-  await expect(button(page, "Start ranking")).toBeVisible();
+  await expect(button(page, "Start")).toBeVisible();
   // Nor was it saved for the file's own items, behind the appended list.
   await importText(page, file.replace(/,\s*"progress"[^}]*}/, ""));
   await applyReplace(page);
-  await expect(button(page, "Start ranking")).toBeVisible();
+  await expect(button(page, "Start")).toBeVisible();
   await expect(button(page, "Resume")).toHaveCount(0);
 });
 
@@ -372,7 +372,7 @@ test("the list screen offers Resume as soon as another tab saves progress", asyn
   context,
 }) => {
   await openSharedList(page);
-  await expect(button(page, "Start ranking")).toBeVisible();
+  await expect(button(page, "Start")).toBeVisible();
   const other = await context.newPage();
   await openSharedList(other);
   await begin(other);
@@ -383,5 +383,5 @@ test("the list screen offers Resume as soon as another tab saves progress", asyn
   await expect(button(page, "Resume")).toHaveAccessibleDescription(
     /In progress: Battle #2/
   );
-  await expect(button(page, "Start ranking")).toHaveCount(0);
+  await expect(button(page, "Start")).toHaveCount(0);
 });

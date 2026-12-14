@@ -1,5 +1,6 @@
 declare module "virtual:feature-urls" {
   export const ListImportDialog: string;
+  export const QuickTour: string;
   export const ListExportDialog: string;
   export const Sort: string;
   export const CreatePollButton: string;

@@ -66,9 +66,7 @@ for (const finishFirst of [false, true]) {
     const api = await sharingApi(page);
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await addList(page);
-    await page
-      .getByRole("button", { name: "Start ranking", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
     await expect(page.locator(".sort-gridHeader")).toContainText("Battle #1");
     await expect.poll(() => api.creates.length).toBe(1);
     const share = page.getByRole("button", {
@@ -126,9 +124,7 @@ for (const failure of ["BAD_REQUEST", "INTERNAL_SERVER_ERROR", "network"]) {
   }) => {
     const api = await sharingApi(page);
     await addList(page);
-    await page
-      .getByRole("button", { name: "Start ranking", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
     await expect.poll(() => api.creates.length).toBe(1);
     await page.locator(".sort-leftField").click();
     const progress = await page.locator(".sort-gridHeader").innerText();
@@ -172,14 +168,10 @@ test("returning and restarting during creation reuses the request without forcin
 }) => {
   const api = await sharingApi(page);
   await addList(page);
-  await page
-    .getByRole("button", { name: "Start ranking", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect.poll(() => api.creates.length).toBe(1);
   await backToSetup(page);
-  await page
-    .getByRole("button", { name: "Start ranking", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.locator(".sort-gridHeader")).toContainText("Battle #1");
   await backToSetup(page);
   await api.succeed(0, "created");
@@ -200,9 +192,7 @@ test("out-of-order responses cannot attach an older draft or reset its replaceme
     "Alpha"
   );
   await page.getByLabel("Edit item 1", { exact: true }).fill("First draft");
-  await page
-    .getByRole("button", { name: "Start ranking", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect.poll(() => api.creates.length).toBe(1);
   const share = page.getByRole("button", {
     name: "Share a direct link to this list",
@@ -210,9 +200,7 @@ test("out-of-order responses cannot attach an older draft or reset its replaceme
   await expect(share).toBeDisabled();
   await backToSetup(page);
   await page.getByLabel("Edit item 1", { exact: true }).fill("Second draft");
-  await page
-    .getByRole("button", { name: "Start ranking", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect.poll(() => api.creates.length).toBe(2);
   await page.locator(".sort-leftField").click();
   const progress = await page.locator(".sort-gridHeader").innerText();
@@ -243,9 +231,7 @@ for (const replacement of ["edit", "import", "navigation"]) {
   }) => {
     const api = await sharingApi(page);
     await addList(page);
-    await page
-      .getByRole("button", { name: "Start ranking", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
     await expect.poll(() => api.creates.length).toBe(1);
     await backToSetup(page);
     let expected = "Local edit";
@@ -292,9 +278,7 @@ test("ties have dense ranks, and the finished ranking leads with its download", 
   await expect(page.getByLabel("Edit item 1", { exact: true })).toHaveValue(
     "Alpha"
   );
-  await page
-    .getByRole("button", { name: "Start ranking", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
 
   const header = page.locator(".sort-gridHeader");
   const tie = page.getByRole("button", { name: "Both", exact: true });
