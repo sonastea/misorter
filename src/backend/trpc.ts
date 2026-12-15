@@ -2,6 +2,7 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import type { Context } from "@/backend/context";
 import { getVerifiedUser } from "@/backend/auth";
+import { auditAdmin } from "@/backend/admin-audit";
 
 // Wrangler inlines process.env.NODE_ENV at bundle time ("development" for
 // `wrangler dev`, "production" for deploy/preview). tRPC's own default reads
@@ -10,11 +11,18 @@ const t = initTRPC.context<Context>().create({
   transformer: superjson,
   isDev: process.env.NODE_ENV !== "production",
 });
-const isAuthed = t.middleware(async ({ ctx, next }) => {
+const isAuthed = t.middleware(async ({ ctx, next, path, type }) => {
   const user = await getVerifiedUser(ctx);
   if (!user)
     throw new TRPCError({ code: "UNAUTHORIZED", message: "Not authenticated" });
-  return next({ ctx: { user } });
+  const result = await next({ ctx: { user } });
+  auditAdmin(ctx, {
+    actor: user.id,
+    kind: type,
+    action: path,
+    outcome: result.ok ? "success" : result.error.code,
+  });
+  return result;
 });
 export const { router, procedure: publicProcedure } = t;
 export const protectedProcedure = t.procedure.use(isAuthed);

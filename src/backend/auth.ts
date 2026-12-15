@@ -1,4 +1,5 @@
 import type { Context } from "@/backend/context";
+import { auditAdmin } from "@/backend/admin-audit";
 import {
   createLocalJWKSet,
   errors,
@@ -42,13 +43,11 @@ let keyCache:
 const verifiedByRequest = new WeakMap<Request, Promise<AdminUser | null>>();
 
 /** Verifies the Access token at most once per HTTP request. */
-export function getVerifiedUser(
-  ctx: Pick<Context, "req" | "resHeaders">
-): Promise<AdminUser | null> {
+export function getVerifiedUser(ctx: Context): Promise<AdminUser | null> {
   let verified = verifiedByRequest.get(ctx.req);
   if (!verified) {
     const started = performance.now();
-    verified = verifyUser(ctx.req).finally(() => {
+    verified = verifyUser(ctx).finally(() => {
       // Exposed as Server-Timing so the cost of the session check is visible
       // per request (DevTools → Network → Timing, or Workers logs).
       ctx.resHeaders.append(
@@ -61,7 +60,8 @@ export function getVerifiedUser(
   return verified;
 }
 
-async function verifyUser(req: Request): Promise<AdminUser | null> {
+async function verifyUser(ctx: Context): Promise<AdminUser | null> {
+  const { req } = ctx;
   const devEmail = process.env.ACCESS_DEV_EMAIL;
   if (devEmail && LOCAL_HOSTS.has(new URL(req.url).hostname)) {
     return { id: `dev:${devEmail}`, email: devEmail };
@@ -100,6 +100,18 @@ async function verifyUser(req: Request): Promise<AdminUser | null> {
     }
     if (typeof payload.email !== "string" || typeof payload.sub !== "string") {
       return null;
+    }
+    if (payload.exp !== undefined) {
+      auditAdmin(
+        ctx,
+        {
+          actor: payload.sub,
+          kind: "session",
+          action: "observed",
+          outcome: "success",
+        },
+        { jwt: token, expires: payload.exp }
+      );
     }
     return { id: payload.sub, email: payload.email };
   } catch (error) {
