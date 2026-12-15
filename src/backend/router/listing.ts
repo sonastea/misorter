@@ -3,6 +3,7 @@ import { logActivity } from "@/backend/log-activity";
 import { publicProcedure, protectedProcedure, router } from "@/backend/trpc";
 import { DbClient, getDb, getReadDb } from "@/db/client";
 import { items, listings, visits } from "@/db/schema";
+import { getBinding } from "@/utils/bindings";
 import { getCache } from "@/utils/cache";
 import { dropStaleWrite, storeRefreshed } from "@/utils/cache-refresh";
 import { delay } from "@/utils/delay";
@@ -506,7 +507,14 @@ type VisitSource = v.InferInput<typeof VisitSourceSchema>;
  * (one probe of the unique label index), so a missing or concurrently
  * deleted list gets neither the counter bump nor an orphaned visit.
  */
-const updateListingVisited = async (label: string, source: VisitSource) => {
+const updateListingVisited = async (
+  label: string,
+  source: VisitSource,
+  key: string
+) => {
+  const { success } = await getBinding("LIST_VISIT_LIMIT").limit({ key });
+  if (!success) return;
+
   const date = new Date();
   const db = getDb();
 
@@ -528,6 +536,11 @@ const updateListingVisited = async (label: string, source: VisitSource) => {
     ),
   ]);
 };
+
+// Anonymous writes share a network budget. Only trust the edge-provided
+// address, and charge each mutation even when tRPC batches them together.
+const listWriteKey = (req: Request) =>
+  req.headers.get("cf-connecting-ip")?.trim() || "unknown";
 
 export const listingRouter = router({
   get: publicProcedure
@@ -679,7 +692,17 @@ export const listingRouter = router({
   }),
   create: publicProcedure
     .input(CreateListInputSchema)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      const { success } = await getBinding("LIST_CREATE_LIMIT").limit({
+        key: listWriteKey(ctx.req),
+        delta: Math.ceil(input.items.length / 100),
+      });
+      if (!success) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: "Too many lists created. Try again in a minute.",
+        });
+      }
       const newLabel = nanoid();
 
       const db = getDb();
@@ -750,20 +773,16 @@ export const listingRouter = router({
       })
     )
     .mutation(async ({ input, ctx }) => {
+      // Both the quota check and the visit are best-effort analytics.
       ctx.waitUntil(
-        updateListingVisited(input.label, input.source).catch((e) => {
+        updateListingVisited(
+          input.label,
+          input.source,
+          listWriteKey(ctx.req)
+        ).catch((e) => {
           console.error("Failed to record visit:", e);
         })
       );
-
-      // TODO: axiom log.info("visited list", {
-      //   label: input.label,
-      //   visit_source: input.source,
-      // });
-
-      // if (!result.id || result.id === -1) {
-      //   return { success: false };
-      // }
 
       return { success: true };
     }),

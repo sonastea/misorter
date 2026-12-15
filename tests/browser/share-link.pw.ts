@@ -118,7 +118,12 @@ for (const finishFirst of [false, true]) {
   });
 }
 
-for (const failure of ["BAD_REQUEST", "INTERNAL_SERVER_ERROR", "network"]) {
+for (const [failure, status, code] of [
+  ["BAD_REQUEST", 400, -32600],
+  ["TOO_MANY_REQUESTS", 429, -32029],
+  ["INTERNAL_SERVER_ERROR", 500, -32603],
+  ["network", 0, 0],
+] as const) {
   test(`sharing failure (${failure}) leaves sorting usable and sharing unavailable`, async ({
     page,
   }) => {
@@ -131,7 +136,6 @@ for (const failure of ["BAD_REQUEST", "INTERNAL_SERVER_ERROR", "network"]) {
     if (failure === "network") {
       await api.creates[0].route.abort("failed");
     } else {
-      const status = failure === "BAD_REQUEST" ? 400 : 500;
       await api.creates[0].route.fulfill({
         status,
         json: [
@@ -139,7 +143,7 @@ for (const failure of ["BAD_REQUEST", "INTERNAL_SERVER_ERROR", "network"]) {
             error: {
               json: {
                 message: "Creation failed",
-                code: failure === "BAD_REQUEST" ? -32600 : -32603,
+                code,
                 data: { code: failure, httpStatus: status },
               },
             },
@@ -152,7 +156,11 @@ for (const failure of ["BAD_REQUEST", "INTERNAL_SERVER_ERROR", "network"]) {
     });
     await expect(share).toHaveAccessibleDescription("Share link unavailable");
     await expect(share).toBeDisabled();
-    await expect(page.getByText(/Unable to create link to list/)).toBeVisible();
+    const message =
+      failure === "TOO_MANY_REQUESTS"
+        ? /Try again in a minute/
+        : /Unable to create link to list/;
+    await expect(page.getByText(message)).toBeVisible();
     await expect(page.locator(".sort-gridHeader")).toHaveText(progress, {
       useInnerText: true,
     });

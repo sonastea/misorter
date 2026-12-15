@@ -1,12 +1,15 @@
 import type {
   D1Database,
   KVNamespace,
+  RateLimit,
 } from "@cloudflare/workers-types/index.ts";
 
 /** Cloudflare bindings declared in wrangler.jsonc. */
 export interface Env {
   DB?: D1Database;
   CACHE?: KVNamespace;
+  LIST_CREATE_LIMIT?: RateLimit;
+  LIST_VISIT_LIMIT?: RateLimit;
 }
 
 let bindings: Env = {};

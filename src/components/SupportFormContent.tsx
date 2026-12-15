@@ -4,6 +4,7 @@ import { Radio, RadioGroup } from "@headlessui/react";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect, Textarea } from "@/components/ui/fields";
 import { toast } from "@/utils/notify";
+import { SUPPORT_MESSAGE_MAX_LENGTH } from "@/utils/support";
 import { trpc } from "@/utils/trpc";
 
 type SupportType = "help" | "feedback";
@@ -110,7 +111,7 @@ const SupportFormContent = ({ onClose }: { onClose: () => void }) => {
           onChange={(event) => setMessage(event.target.value)}
           placeholder={messagePlaceholders[type]}
           minLength={10}
-          maxLength={2000}
+          maxLength={SUPPORT_MESSAGE_MAX_LENGTH}
           required
           disabled={supportSubmit.isPending}
         />

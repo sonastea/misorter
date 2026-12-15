@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createInsertSchema } from "drizzle-orm/valibot";
 import * as v from "valibot";
 import {
   SupportInputSchema,
   sendSupportEmail,
+  supportRouter,
 } from "../../src/backend/router/support";
+import * as db from "../../src/db/client";
 import { supportSubmissions } from "../../src/db/schema";
 import { getRequestIp } from "../../src/utils/rate-limit";
 
@@ -108,7 +110,31 @@ test.each([
   );
 });
 
-test("the support input schema accepts exactly what the table's insert schema does", () => {
+test("support accepts 2000 characters and rejects 2001 before accessing storage", async () => {
+  const input = {
+    type: "help" as const,
+    topic: "Bug",
+    message: "x".repeat(2000),
+  };
+  expect(v.parse(SupportInputSchema, input)).toEqual(input);
+
+  const caller = supportRouter.createCaller({
+    req: new Request("http://localhost/trpc"),
+    resHeaders: new Headers(),
+    waitUntil: () => {},
+  });
+  const getDb = spyOn(db, "getDb");
+  try {
+    await expect(
+      caller.submit({ ...input, message: input.message + "x" })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(getDb).not.toHaveBeenCalled();
+  } finally {
+    getDb.mockRestore();
+  }
+});
+
+test("the support input schema matches table constraints within the message limit", () => {
   const generated = createInsertSchema(supportSubmissions);
   const long = "x".repeat(256);
   const cases: unknown[] = [

@@ -48,6 +48,20 @@
   },
   // Bindings are not inherited by environments or Previews, so each one
   // declares its own. Create the resources with the commands in DEPLOYMENT.md.
+  // Approximate per-location budgets. Creation costs one unit per 100
+  // items (rounded up); analytics visits have an independent allowance.
+  "ratelimits": [
+    {
+      "name": "LIST_CREATE_LIMIT",
+      "namespace_id": "73101",
+      "simple": { "limit": 20, "period": 60 },
+    },
+    {
+      "name": "LIST_VISIT_LIMIT",
+      "namespace_id": "73102",
+      "simple": { "limit": 120, "period": 60 },
+    },
+  ],
   "d1_databases": [
     {
       "binding": "DB",
@@ -67,6 +81,18 @@
   // backend/database changes should point these at misorter-dev and
   // misorter-cache-dev (ids under env.dev) and revert that before merging.
   "previews": {
+    "ratelimits": [
+      {
+        "name": "LIST_CREATE_LIMIT",
+        "namespace_id": "73103",
+        "simple": { "limit": 20, "period": 60 },
+      },
+      {
+        "name": "LIST_VISIT_LIMIT",
+        "namespace_id": "73104",
+        "simple": { "limit": 120, "period": 60 },
+      },
+    ],
     // Same Access application (it also covers *.preview.misorter.com/admin).
     "vars": {
       "ACCESS_TEAM_DOMAIN": "https://sonastea.cloudflareaccess.com",
@@ -94,6 +120,18 @@
     // bindings. Remove `"remote": true` to simulate them under .wrangler/.
     "dev": {
       "name": "misorter-dev",
+      "ratelimits": [
+        {
+          "name": "LIST_CREATE_LIMIT",
+          "namespace_id": "73105",
+          "simple": { "limit": 20, "period": 60 },
+        },
+        {
+          "name": "LIST_VISIT_LIMIT",
+          "namespace_id": "73106",
+          "simple": { "limit": 120, "period": 60 },
+        },
+      ],
       // `bun dev` is not behind Cloudflare Access: requests to localhost are
       // signed in as this address. Ignored on any other host, and must never
       // appear outside env.dev (tests/api/access-config.test.ts).

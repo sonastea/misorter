@@ -1,10 +1,12 @@
 /* eslint @typescript-eslint/no-unused-vars: ["error", { "argsIgnorePattern": "^_" }] -- Mock signatures retain storage arguments for call assertions. */
-import { beforeEach, expect, mock, spyOn, test } from "bun:test";
+import type { RateLimit } from "@cloudflare/workers-types/index.ts";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { items, listings } from "../../src/db/schema";
 import type { List } from "../../src/backend/router/listing";
+import { setBindings } from "../../src/utils/bindings";
 import { serializeNativeJson } from "../../src/utils/list-transfer/serialize";
 
-// Mock external storage only. The real tRPC validation and handlers run below.
+// Mock external bindings/storage. The real tRPC validation and handlers run below.
 // In particular, this batch stub makes no claim about D1 rollback.
 // Rows D1 reports written per item insert; undefined reports every row.
 let itemChanges: number | undefined;
@@ -16,6 +18,7 @@ let replicaList: () => List | undefined;
 let replicaServedByPrimary: boolean | undefined;
 let cacheWrite: Promise<void>;
 const background: Promise<unknown>[] = [];
+const limitCreate = mock<RateLimit["limit"]>(async () => ({ success: true }));
 // Inserts resolve to D1's run() result: no rows, only `meta.changes`.
 const insertListing = mock(
   async (_row: { label: string; title: string; itemCount: number }) => ({
@@ -84,16 +87,20 @@ mock.module("../../src/utils/cache", () => ({
 }));
 const { listingRouter, listCacheKey, FEATURED_CANDIDATES_KEY } =
   await import("../../src/backend/router/listing");
-const caller = listingRouter.createCaller({
-  req: new Request("http://localhost/trpc"),
-  resHeaders: new Headers(),
-  waitUntil: (promise) => {
-    background.push(promise);
-  },
-});
+const createCaller = (headers?: HeadersInit) =>
+  listingRouter.createCaller({
+    req: new Request("http://localhost/trpc", { headers }),
+    resHeaders: new Headers(),
+    waitUntil: (promise) => {
+      background.push(promise);
+    },
+  });
+const caller = createCaller();
 
 beforeEach(() => {
+  setBindings({ LIST_CREATE_LIMIT: { limit: limitCreate } });
   for (const boundary of [
+    limitCreate,
     insertListing,
     insertItems,
     primaryRun,
@@ -116,6 +123,8 @@ beforeEach(() => {
   cacheWrite = Promise.resolve();
   background.length = 0;
 });
+
+afterEach(() => setBindings({}));
 
 test("lone surrogates are stored and returned as U+FFFD, one each", async () => {
   // Accepted by the shared draft contract (JSON escapes can produce them),
@@ -161,10 +170,43 @@ test("direct creation enforces shared rules before persistence", async () => {
       code: "BAD_REQUEST",
     });
   }
+  expect(limitCreate).not.toHaveBeenCalled();
   expect(getDb).not.toHaveBeenCalled();
 });
 
+test.each([
+  [2, 1],
+  [100, 1],
+  [101, 2],
+  [1000, 10],
+])(
+  "denied creation of %i items charges %i units before D1",
+  async (size, delta) => {
+    limitCreate.mockResolvedValueOnce({ success: false });
+    const visitor = createCaller({
+      "CF-Connecting-IP": "203.0.113.1",
+      "X-Forwarded-For": "198.51.100.1",
+    });
+    const [result] = await Promise.allSettled([
+      visitor.create({
+        title: "Rate limited",
+        items: Array.from({ length: size }, () => ({ value: "Item" })),
+      }),
+    ]);
+    expect(limitCreate.mock.calls).toEqual([[{ key: "203.0.113.1", delta }]]);
+    expect(getDb).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      status: "rejected",
+      reason: { code: "TOO_MANY_REQUESTS" },
+    });
+  }
+);
+
 test("creation preserves insertion values and order under a fresh label", async () => {
+  const visitor = createCaller({
+    "X-Forwarded-For": "198.51.100.1",
+    "X-Real-IP": "192.0.2.1",
+  });
   const draft = {
     title: "  Music 🎵  ",
     items: [{ value: "Zulu" }, { value: " Alpha\n🎵 " }, { value: "Zulu" }],
@@ -182,8 +224,12 @@ test("creation preserves insertion values and order under a fresh label", async 
     { listingLabel: first.label, value: " Alpha\n🎵 " },
     { listingLabel: first.label, value: "Zulu" },
   ]);
-  const second = await caller.create(draft);
+  const second = await visitor.create(draft);
   expect(second.label).not.toBe(first.label);
+  expect(limitCreate.mock.calls).toEqual([
+    [{ key: "unknown", delta: 1 }],
+    [{ key: "unknown", delta: 1 }],
+  ]);
   expect(cacheSet).not.toHaveBeenCalled();
 });
 

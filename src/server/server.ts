@@ -1,7 +1,9 @@
 import { createContext, WorkerContext } from "@/backend/context";
 import { Env, setBindings } from "@/utils/bindings";
+import { MAX_BATCH_SIZE } from "@/utils/trpc-limits";
 import { refreshEdgeCaches } from "@/server/refresh";
 import { appRouter } from "@router/_app";
+import { TRPCError } from "@trpc/server";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import type { ScheduledController } from "@cloudflare/workers-types/index.ts";
 
@@ -14,6 +16,26 @@ export type { Env };
  * verify the token themselves, so they fail on `/trpc` (no token).
  */
 const API_ENDPOINTS = ["/admin/trpc", "/trpc"] as const;
+
+// Leave room for the 1 MiB draft plus tRPC framing and accompanying calls.
+// Bound what tRPC buffers for parsing, even without Content-Length.
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+function limitBody(request: Request) {
+  if (request.method !== "POST" || !request.body) return request;
+  let bytes = 0;
+  const body = request.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        bytes += chunk.byteLength;
+        if (bytes > MAX_BODY_BYTES) {
+          throw new TRPCError({ code: "PAYLOAD_TOO_LARGE" });
+        }
+        controller.enqueue(chunk);
+      },
+    })
+  );
+  return new Request(request, { body });
+}
 
 export default {
   async fetch(
@@ -38,7 +60,8 @@ export default {
     const started = performance.now();
     const response = await fetchRequestHandler({
       endpoint,
-      req: request,
+      req: limitBody(request),
+      maxBatchSize: MAX_BATCH_SIZE,
       router: appRouter,
       createContext: (opts) => createContext(opts, ctx),
     });

@@ -9,6 +9,7 @@ import {
 import { createTRPCOptionsProxy } from "@trpc/tanstack-react-query";
 import type { AppRouter } from "@router/_app";
 import superjson from "superjson";
+import { MAX_BATCH_SIZE } from "@/utils/trpc-limits";
 
 function getUrl(path: "/trpc" | "/admin/trpc" = "/trpc") {
   const base = (() => {
@@ -51,6 +52,7 @@ const trpcClient = createTRPCClient<AppRouter>({
     splitLink({
       condition: () => onAdminPage(),
       true: httpBatchLink({
+        maxItems: MAX_BATCH_SIZE,
         transformer: superjson,
         url: getUrl("/admin/trpc"),
       }),
@@ -64,6 +66,7 @@ const trpcClient = createTRPCClient<AppRouter>({
           url: getUrl(),
         }),
         false: httpBatchLink({
+          maxItems: MAX_BATCH_SIZE,
           transformer: superjson,
           url: getUrl(),
         }),

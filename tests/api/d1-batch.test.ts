@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import * as schema from "../../src/db/schema";
+import { setBindings, type Env } from "../../src/utils/bindings";
 
 // The real listing router against real D1: Wrangler's local simulation
 // (workerd's D1, in memory), which runs a batch as one transaction the way
@@ -12,7 +13,8 @@ import * as schema from "../../src/db/schema";
 // rollback; this checks that a denied statement undoes the whole batch.
 // Statements are denied by triggers, as a failing write would be.
 const migrationsDir = join(import.meta.dir, "../../migrations");
-let proxy: Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database }>>>;
+let proxy: Awaited<ReturnType<typeof getPlatformProxy<Required<Env>>>>;
+let client = 0;
 let d1: D1Database;
 const background: Promise<unknown>[] = [];
 
@@ -34,7 +36,9 @@ process.env.ACCESS_DEV_EMAIL = "admin@localhost";
 const { listingRouter } = await import("../../src/backend/router/listing");
 const caller = (path: "/trpc" | "/admin/trpc") =>
   listingRouter.createCaller({
-    req: new Request(`http://localhost${path}`),
+    req: new Request(`http://localhost${path}`, {
+      headers: { "CF-Connecting-IP": `192.0.2.${client}` },
+    }),
     resHeaders: new Headers(),
     waitUntil: (promise) => {
       background.push(promise);
@@ -55,11 +59,12 @@ const deny = (name: string, event: string, when = "1") =>
     .run();
 
 beforeAll(async () => {
-  proxy = await getPlatformProxy<{ DB: D1Database }>({
+  proxy = await getPlatformProxy<Required<Env>>({
     configPath: join(import.meta.dir, "../../wrangler.jsonc"),
     persist: false,
   });
   d1 = proxy.env.DB;
+  setBindings(proxy.env);
   for (const file of readdirSync(migrationsDir).sort())
     if (file.endsWith(".sql"))
       for (const statement of readFileSync(join(migrationsDir, file), "utf8")
@@ -74,6 +79,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  client++; // Give each test its own local rate-limit counters.
   background.length = 0;
   const { results } = await d1
     .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'")

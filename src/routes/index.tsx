@@ -217,11 +217,15 @@ function Home() {
         });
         toast.success("Successfully created link to list.");
       },
-      onError: () => {
+      onError: (error) => {
         if (activeShareRequestRef.current !== request) return;
         activeShareRequestRef.current = null;
         setShareRequest(null);
-        toast.error("Unable to create link to list. You can keep sorting.");
+        toast.error(
+          error.data?.code === "TOO_MANY_REQUESTS"
+            ? "Too many links created. Try again in a minute. You can keep sorting."
+            : "Unable to create link to list. You can keep sorting."
+        );
       },
     });
   };

@@ -1,13 +1,14 @@
+import type { RateLimit } from "@cloudflare/workers-types/index.ts";
 import { Database } from "bun:sqlite";
-import { beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as schema from "../../src/db/schema";
+import { setBindings } from "../../src/utils/bindings";
 
 // Runs the real listing router against SQLite built from the D1 migrations,
 // so ordering, filters and item grouping are checked on real query plans.
-// Only auth and KV are mocked.
 const migrationsDir = join(import.meta.dir, "../../migrations");
 let sqlite: Database;
 let db: ReturnType<typeof drizzle<typeof schema.relations>>;
@@ -21,9 +22,11 @@ const setCalls: { key: string; value: unknown; metadata?: unknown }[] = [];
 // What `set` wrote, for getWithMetadata. `get` stays a miss, so reads always
 // reach D1 here.
 const stored = new Map<string, { value: unknown; metadata: unknown }>();
+const getDb = mock(() => db);
+const limitVisit = mock<RateLimit["limit"]>(async () => ({ success: true }));
 
 mock.module("../../src/db/client", () => ({
-  getDb: () => db,
+  getDb,
   getReadDb: () => db,
 }));
 mock.module("../../src/utils/cache", () => ({
@@ -55,9 +58,9 @@ const { listingRouter, listCacheKey, FEATURED_CANDIDATES_KEY } =
   await import("../../src/backend/router/listing");
 // A fresh request per call, as in production: the session check is cached
 // per request.
-const caller = (url = "http://localhost/admin/trpc") =>
+const caller = (url = "http://localhost/admin/trpc", headers?: HeadersInit) =>
   listingRouter.createCaller({
-    req: new Request(url),
+    req: new Request(url, { headers }),
     resHeaders: new Headers(),
     waitUntil: (promise) => {
       background.push(promise);
@@ -91,6 +94,9 @@ const addList = (
 };
 
 beforeEach(() => {
+  setBindings({ LIST_VISIT_LIMIT: { limit: limitVisit } });
+  limitVisit.mockClear();
+  getDb.mockClear();
   sqlite = new Database(":memory:");
   for (const file of readdirSync(migrationsDir).sort())
     if (file.endsWith(".sql"))
@@ -139,6 +145,8 @@ beforeEach(() => {
     .run();
   addList(4, "delta00000000000", "Newest", ["love song", "d2"]);
 });
+
+afterEach(() => setBindings({}));
 
 const labels = (result: { listings: { label: string }[] }) =>
   result.listings.map(({ label }) => label);
@@ -378,9 +386,23 @@ test("bulk deletes remove children of every deleted list and clear orphans", asy
 test("a visit is recorded only while its list exists", async () => {
   const visitRows = () =>
     sqlite.query("SELECT listingLabel, source FROM Visit WHERE id > 3").all();
-  await caller().createVisit({ label: "delta00000000000", source: "URL" });
-  await caller().createVisit({ label: "missing000000000", source: "FEATURED" });
+  const visitHeaders = {
+    "CF-Connecting-IP": "203.0.113.1",
+    "X-Forwarded-For": "198.51.100.1",
+  };
+  await caller("http://localhost/trpc", visitHeaders).createVisit({
+    label: "delta00000000000",
+    source: "URL",
+  });
+  await caller("http://localhost/trpc", visitHeaders).createVisit({
+    label: "missing000000000",
+    source: "FEATURED",
+  });
   await Promise.all(background);
+  expect(limitVisit.mock.calls.map(([{ key }]) => key)).toEqual([
+    "203.0.113.1",
+    "203.0.113.1",
+  ]);
   expect(batches).toEqual([2, 2]);
   expect(visitRows()).toEqual([
     { listingLabel: "delta00000000000", source: "URL" },
@@ -391,6 +413,35 @@ test("a visit is recorded only while its list exists", async () => {
     )
     .all();
   expect(counts).toEqual([{ label: "delta00000000000", visitCount: 1 }]);
+});
+
+test("a denied visit silently succeeds without opening D1", async () => {
+  limitVisit.mockResolvedValueOnce({ success: false });
+  const visitor = caller("http://localhost/trpc", {
+    "X-Forwarded-For": "198.51.100.1",
+    "X-Real-IP": "192.0.2.1",
+  });
+  await expect(
+    visitor.createVisit({ label: "delta00000000000", source: "URL" })
+  ).resolves.toEqual({ success: true });
+  await Promise.all(background);
+  expect(limitVisit.mock.calls.map(([{ key }]) => key)).toEqual(["unknown"]);
+  expect(getDb).not.toHaveBeenCalled();
+});
+
+test("a visit limiter outage drops analytics without failing the call", async () => {
+  limitVisit.mockRejectedValueOnce(new Error("Limiter unavailable"));
+  const log = console.error;
+  console.error = () => {};
+  try {
+    await expect(
+      caller().createVisit({ label: "delta00000000000" })
+    ).resolves.toEqual({ success: true });
+    await Promise.all(background);
+    expect(getDb).not.toHaveBeenCalled();
+  } finally {
+    console.error = log;
+  }
 });
 
 test("deletes drop both list key formats and the featured pool, found or not", async () => {

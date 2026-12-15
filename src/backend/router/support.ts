@@ -6,17 +6,18 @@ import {
   supportSubmissionTypes,
 } from "@/db/schema";
 import { createRateLimit, getRequestIp } from "@/utils/rate-limit";
+import { SUPPORT_MESSAGE_MAX_LENGTH } from "@/utils/support";
 import { TRPCError } from "@trpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 // Hand-written rather than drizzle-orm/valibot's createInsertSchema, whose
 // generic column converter added ~10 KiB to the Worker. Mirrors the
-// SupportSubmission column constraints (tests/api/support.test.ts checks).
+// SupportSubmission column constraints plus the form's message limit.
 export const SupportInputSchema = v.object({
   type: v.picklist(supportSubmissionTypes),
   topic: v.pipe(v.string(), v.maxLength(255)),
-  message: v.string(),
+  message: v.pipe(v.string(), v.maxLength(SUPPORT_MESSAGE_MAX_LENGTH)),
   email: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(255)))),
 });
 type SubmissionEmailPayload = typeof supportSubmissions.$inferInsert;
