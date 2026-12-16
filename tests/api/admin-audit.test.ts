@@ -28,13 +28,15 @@ beforeEach(() => {
   status = 200;
   process.env.ACCESS_TEAM_DOMAIN = team;
   process.env.ACCESS_AUD = "admin";
-  process.env.SIGNOZ_LOGS_URL = endpoint;
-  process.env.SIGNOZ_LOGS_TOKEN = "collector-secret";
+  process.env.SIGNOZ_LOGS_ENDPOINT = JSON.stringify({
+    url: endpoint,
+    token: "collector-secret",
+  });
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (url === `${team}/cdn-cgi/access/certs`)
       return Response.json({ keys: [jwk] });
+    exportsSent.push(init ?? {});
     if (url !== endpoint || !init) throw new Error("Unexpected request");
-    exportsSent.push(init);
     return Response.json({}, { status });
   }) as typeof fetch;
 });
@@ -101,6 +103,38 @@ test("unsigned requests cannot generate admin notifications", async () => {
     code: "UNAUTHORIZED",
   });
   expect(background).toHaveLength(0);
+});
+
+test("invalid endpoint secrets never send credentials or interrupt admin calls", async () => {
+  const jwt = await sign();
+  const log = console.error;
+  const errors = mock(() => {});
+  console.error = errors;
+  try {
+    for (const secret of [
+      "invalid JSON",
+      JSON.stringify({ url: endpoint }),
+      JSON.stringify({ url: endpoint, token: " " }),
+      JSON.stringify({
+        url: "http://collector.example.com/v1/logs",
+        token: "collector-secret",
+      }),
+      JSON.stringify({
+        url: `${endpoint}?token=collector-secret`,
+        token: "collector-secret",
+      }),
+    ]) {
+      process.env.SIGNOZ_LOGS_ENDPOINT = secret;
+      expect(await caller(jwt).read()).toBe("private result");
+      await Promise.all(background);
+    }
+    expect(errors).toHaveBeenCalledTimes(10);
+    expect(JSON.stringify(errors.mock.calls)).not.toContain("collector-secret");
+    expect(exportsSent).toHaveLength(0);
+    expect(markers.size).toBe(0);
+  } finally {
+    console.error = log;
+  }
 });
 
 test("a collector outage preserves the API result and allows a later session retry", async () => {

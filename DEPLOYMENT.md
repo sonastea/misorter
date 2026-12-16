@@ -176,30 +176,38 @@ production).
 Expose only `POST /v1/logs` on an HTTPS collector or reverse proxy reachable
 from the Worker. Require a dedicated bearer token there and forward accepted
 OTLP/HTTP JSON to the SigNoz collector (normally port 4318). Use the collector
-endpoint, not the SigNoz UI or a dashboard API key. Set both production secrets
+endpoint, not the SigNoz UI or a dashboard API key. Set `SIGNOZ_LOGS_ENDPOINT`
 in **Workers & Pages → misorter → Settings → Variables and Secrets → Add →
 Secret**, or use Wrangler:
 
 ```bash
-wrangler secret put SIGNOZ_LOGS_URL --env=""    # https://<collector>/v1/logs
-wrangler secret put SIGNOZ_LOGS_TOKEN --env=""  # token without "Bearer "
+wrangler secret put SIGNOZ_LOGS_ENDPOINT --env=""
 ```
 
-Leave both unset on development and previews. After deploying, open the admin
+Paste a single JSON object at the prompt. Use a plain HTTPS URL without
+credentials, query string or fragment. The Worker adds `Bearer ` to the token.
+
+```json
+{"url":"https://collector.example.com/v1/logs","token":"replace-with-collector-token"}
+```
+
+Leave the secret unset on development and previews. After deploying, open the admin
 dashboard and filter SigNoz Logs by `service.name = 'misorter-admin'`. The
 Worker exports the verified subject ID, procedure, operation type, outcome
 and time. It does not send inputs, results, tokens, or email addresses.
 Export is best effort: check Worker logs for `Admin audit export failed`.
 
-- Email: `body = 'admin.session observed success'` marks first API use of
+Route both logs alerts to **Signoz Telegram** only:
+
+- New session: `service.name = 'misorter-admin' AND body = 'admin.session observed success'` marks first API use of
   a verified Access token. A hashed KV marker expires with the token. Concurrent
   requests can duplicate events and renewals can trigger another alert. For
   actual authentication attempts, use Cloudflare Access authentication logs.
-- Telegram: add a Telegram notification channel in SigNoz with the bot token
-  and numeric chat ID. Create a logs alert with
+- Admin API activity: group by `admin.kind` to separate reads and writes, using
   `service.name = 'misorter-admin' AND (body CONTAINS 'admin.mutation ' OR body CONTAINS 'admin.query ')`.
-  Use `count() > 0` at least once over 5 minutes, evaluate every minute, and
-  route only to Telegram. These alerts group activity; use Logs for each call.
+
+Use `count() > 0` at least once over 5 minutes, evaluated every minute.
+These alerts group activity; use Logs for each call.
 
 #### Required application secrets
 

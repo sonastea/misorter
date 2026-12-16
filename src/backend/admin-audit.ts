@@ -1,5 +1,25 @@
 import type { WorkerContext } from "@/backend/context";
 import { getCache } from "@/utils/cache";
+import * as v from "valibot";
+
+// One Worker secret. Keep credentials out of the request URL.
+const endpointSchema = v.object({
+  url: v.pipe(
+    v.string(),
+    v.url(),
+    v.check((value) => {
+      const url = new URL(value);
+      return (
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash
+      );
+    })
+  ),
+  token: v.pipe(v.string(), v.regex(/^[A-Za-z0-9._~+/-]+=*$/)),
+});
 
 type AdminEvent = {
   actor: string;
@@ -69,16 +89,14 @@ export function auditAdmin(
   event: AdminEvent,
   session?: { jwt: string; expires: number }
 ) {
-  const endpoint = process.env.SIGNOZ_LOGS_URL;
-  const token = process.env.SIGNOZ_LOGS_TOKEN;
-  if (!endpoint && !token) return;
+  const secret = process.env.SIGNOZ_LOGS_ENDPOINT;
+  if (!secret) return;
 
-  async function publish() {
-    if (!endpoint || !token || new URL(endpoint).protocol !== "https:")
-      throw new Error("Invalid admin log configuration");
+  async function publish(config: string) {
+    const { url, token } = v.parse(endpointSchema, JSON.parse(config));
     const key = session && (await sessionKey(session.jwt));
     if (key && (await getCache().get(key))) return;
-    await send(event, endpoint, token);
+    await send(event, url, token);
     if (key && session)
       await getCache().set(
         key,
@@ -88,7 +106,7 @@ export function auditAdmin(
   }
 
   ctx.waitUntil(
-    publish().catch(() => {
+    publish(secret).catch(() => {
       // Network exceptions may contain private collector details.
       console.error("Admin audit export failed", event.action);
     })
