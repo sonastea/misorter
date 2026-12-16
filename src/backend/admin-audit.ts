@@ -60,7 +60,7 @@ async function send(event: AdminEvent, endpoint: string, token: string) {
       resourceLogs: [
         {
           resource: {
-            attributes: [attribute("service.name", "misorter-admin")],
+            attributes: [attribute("service.name", "misorter")],
           },
           scopeLogs: [{ logRecords: [record] }],
         },

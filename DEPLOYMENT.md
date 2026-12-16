@@ -174,7 +174,7 @@ production).
 #### Optional: admin audit logs to self-hosted SigNoz
 
 On Prism, open **Coolify → Administrator → production → SigNoz service →
-Environment Variables** and copy the token under the `# misorter-admin` label in
+Environment Variables** and copy the token under the `# misorter` label in
 `OTLP_PUBLIC_TOKENS`. This is an ingestion credential, not the SigNoz dashboard
 API key. Set `SIGNOZ_LOGS_ENDPOINT`
 in **Workers & Pages → misorter → Settings → Variables and Secrets → Add →
@@ -192,19 +192,19 @@ credentials, query string or fragment. The Worker adds `Bearer ` to the token.
 ```
 
 Leave the secret unset on development and previews. After deploying, open the admin
-dashboard and filter SigNoz Logs by `service.name = 'misorter-admin'`. The
+dashboard and filter SigNoz Logs by `service.name = 'misorter'`. The
 Worker exports the verified subject ID, procedure, operation type, outcome
 and time. It does not send inputs, results, tokens, or email addresses.
 Export is best effort: check Worker logs for `Admin audit export failed`.
 
 Route both logs alerts to **Signoz Telegram** only:
 
-- New session: `service.name = 'misorter-admin' AND body = 'admin.session observed success'` marks first API use of
+- New session: `service.name = 'misorter' AND body = 'admin.session observed success'` marks first API use of
   a verified Access token. A hashed KV marker expires with the token. Concurrent
   requests can duplicate events and renewals can trigger another alert. For
   actual authentication attempts, use Cloudflare Access authentication logs.
 - Admin API activity: group by `admin.kind` to separate reads and writes, using
-  `service.name = 'misorter-admin' AND (body CONTAINS 'admin.mutation ' OR body CONTAINS 'admin.query ')`.
+  `service.name = 'misorter' AND (body CONTAINS 'admin.mutation ' OR body CONTAINS 'admin.query ')`.
 
 Use `count() > 0` at least once over 5 minutes, evaluated every minute.
 These alerts group activity; use Logs for each call.

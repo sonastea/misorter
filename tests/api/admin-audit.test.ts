@@ -86,7 +86,7 @@ test("one session event across batches and one sanitized record per protected ca
     const text = String(request.body);
     expect(text).not.toContain(jwt);
     expect(text).not.toMatch(/private|admin@example|collector-secret/);
-    expect(text).toContain("misorter-admin");
+    expect(text).toContain(`"stringValue":"misorter"`);
     expect(text).toContain("admin-id");
     return JSON.parse(text).resourceLogs[0].scopeLogs[0].logRecords[0].body
       .stringValue;
