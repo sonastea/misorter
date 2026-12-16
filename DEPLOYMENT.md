@@ -173,10 +173,10 @@ production).
 
 #### Optional: admin audit logs to self-hosted SigNoz
 
-Expose only `POST /v1/logs` on an HTTPS collector or reverse proxy reachable
-from the Worker. Require a dedicated bearer token there and forward accepted
-OTLP/HTTP JSON to the SigNoz collector (normally port 4318). Use the collector
-endpoint, not the SigNoz UI or a dashboard API key. Set `SIGNOZ_LOGS_ENDPOINT`
+On Prism, open **Coolify → Administrator → production → otlp-json-gateway
+→ Environment Variables**. Copy the entire production `OTLP_CLIENT_MISORTER_ADMIN`
+JSON value. This is an ingestion credential, not the SigNoz dashboard API key.
+Set `SIGNOZ_LOGS_ENDPOINT`
 in **Workers & Pages → misorter → Settings → Variables and Secrets → Add →
 Secret**, or use Wrangler:
 
@@ -188,7 +188,7 @@ Paste a single JSON object at the prompt. Use a plain HTTPS URL without
 credentials, query string or fragment. The Worker adds `Bearer ` to the token.
 
 ```json
-{"url":"https://collector.example.com/v1/logs","token":"replace-with-collector-token"}
+{"url":"https://signoz-http.sonastea.com/v1/logs","token":"replace-with-collector-token"}
 ```
 
 Leave the secret unset on development and previews. After deploying, open the admin
@@ -208,6 +208,23 @@ Route both logs alerts to **Signoz Telegram** only:
 
 Use `count() > 0` at least once over 5 minutes, evaluated every minute.
 These alerts group activity; use Logs for each call.
+
+#### Reusing the Prism gateway
+
+The separate Coolify Dockerfile app forwards only uncompressed OTLP/HTTP JSON
+`POST /v1/logs` to the private collector. Existing NetBird clients still talk
+directly to the collector. To authorize another app:
+
+1. Generate a distinct random token (`openssl rand -hex 32`). In the gateway
+   add a literal, runtime-only variable `OTLP_CLIENT_MY_APP` with the JSON
+   format above. Keep tokens out of build arguments and version control.
+2. Redeploy **only the gateway**. Send `Authorization: Bearer <token>` and
+   `Content-Type: application/json`. Each resource in `resourceLogs` must set
+   `service.name` to `my-app` (lowercase suffix with underscores converted to
+   hyphens). Use at most 256 KiB and 512 records per request. Each client
+   gets 120 requests/minute with a burst of 30 per gateway instance.
+3. To rotate or revoke access, replace or remove that client's variable and
+   redeploy the gateway. At least one client must remain configured.
 
 #### Required application secrets
 
