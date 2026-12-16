@@ -173,10 +173,10 @@ production).
 
 #### Optional: admin audit logs to self-hosted SigNoz
 
-On Prism, open **Coolify → Administrator → production → otlp-json-gateway
-→ Environment Variables**. Copy the entire production `OTLP_CLIENT_MISORTER_ADMIN`
-JSON value. This is an ingestion credential, not the SigNoz dashboard API key.
-Set `SIGNOZ_LOGS_ENDPOINT`
+On Prism, open **Coolify → Administrator → production → SigNoz service →
+Environment Variables** and copy the token under the `# misorter-admin` label in
+`OTLP_PUBLIC_TOKENS`. This is an ingestion credential, not the SigNoz dashboard
+API key. Set `SIGNOZ_LOGS_ENDPOINT`
 in **Workers & Pages → misorter → Settings → Variables and Secrets → Add →
 Secret**, or use Wrangler:
 
@@ -209,22 +209,31 @@ Route both logs alerts to **Signoz Telegram** only:
 Use `count() > 0` at least once over 5 minutes, evaluated every minute.
 These alerts group activity; use Logs for each call.
 
-#### Reusing the Prism gateway
+#### Public OTLP ingestion on Prism
 
-The separate Coolify Dockerfile app forwards only uncompressed OTLP/HTTP JSON
-`POST /v1/logs` to the private collector. Existing NetBird clients still talk
-directly to the collector. To authorize another app:
+The SigNoz collector has a second receiver, `otlp/public` (port 4319), that
+requires a bearer token. Traefik routes `https://signoz-http.sonastea.com`
+`/v1/logs`, `/v1/traces` and `/v1/metrics` to it, with a rate limit per
+`CF-Connecting-IP`. It accepts OTLP/HTTP JSON and Protobuf (gRPC is not
+exposed), up to 8 MiB per request. NetBird clients keep using the
+unauthenticated receivers on 4317/4318.
 
-1. Generate a distinct random token (`openssl rand -hex 32`). In the gateway
-   add a literal, runtime-only variable `OTLP_CLIENT_MY_APP` with the JSON
-   format above. Keep tokens out of build arguments and version control.
-2. Redeploy **only the gateway**. Send `Authorization: Bearer <token>` and
-   `Content-Type: application/json`. Each resource in `resourceLogs` must set
-   `service.name` to `my-app` (lowercase suffix with underscores converted to
-   hyphens). Use at most 256 KiB and 512 records per request. Each client
-   gets 120 requests/minute with a burst of 30 per gateway instance.
-3. To rotate or revoke access, replace or remove that client's variable and
-   redeploy the gateway. At least one client must remain configured.
+Tokens live in the SigNoz service's multi-line `OTLP_PUBLIC_TOKENS` variable:
+one token per line, with lines starting with `#` as labels. Labels are never
+accepted as tokens. Avoid quote characters in the value. To add, rotate or
+revoke an app:
+
+1. Generate a token (`openssl rand -hex 32`) and add a `# app-name` line plus
+   the token to `OTLP_PUBLIC_TOKENS`.
+2. Redeploy the SigNoz stack. Coolify recreates every container, so ingestion
+   and the dashboard pause for a few minutes. ClickHouse data is kept.
+3. Clients send `Authorization: Bearer <token>`. Standard SDKs can use
+   `OTEL_EXPORTER_OTLP_ENDPOINT=https://signoz-http.sonastea.com` with
+   `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<token>`.
+
+Any valid token may report any `service.name`, so give tokens only to apps you
+control. A leaked token can write telemetry but cannot read anything; remove
+its line and redeploy to revoke it.
 
 #### Required application secrets
 
