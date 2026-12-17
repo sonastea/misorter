@@ -193,9 +193,9 @@ credentials, query string or fragment. The Worker adds `Bearer ` to the token.
 
 #### Direct admin notifications to Telegram
 
-**Before pushing to `master`:** check both SigNoz admin rules below. Their
-filters must exclude `sent` and `unknown` so SigNoz does not repeat a
-message the Worker sent or may have sent. Keep `SIGNOZ_LOGS_ENDPOINT` for
+**Before pushing to `master`:** check both SigNoz admin rules below. Only
+sessions and writes with `off` or `failed` delivery should trigger a
+fallback. Keep `SIGNOZ_LOGS_ENDPOINT` for
 audit history and fallback alerts. Telegram also works on its own.
 
 **After Workers Builds deploys the commit:** if not already set, add the
@@ -216,17 +216,19 @@ At the prompt, paste a single JSON object with the bot and destination from
 
 Keep both audit secrets unset in development and previews. Each newly observed
 verified Access token and each authenticated mutation (including failures)
-gets a separate direct Telegram send. Reads are grouped by SigNoz. The Worker
-records the Access subject ID, time, action, outcome, country and masked network
-(IPv4 /24 or IPv6 /48). Successful notice changes include the previous and new
-text when present, including scheduled notices. List deletions include the
-deleted labels. No raw IP, email, token or arbitrary procedure payload is sent.
+gets a separate direct Telegram send. Telegram shows the time, action, outcome
+and country. Only SigNoz audit records include the Access subject ID and masked
+network (IPv4 /24 or IPv6 /48). Treat those as potentially identifying.
+Successful notice changes include the previous and new text when present,
+including scheduled notices. List deletions include the deleted labels.
+Reads are audit-only. Successful `listing.featuredStatus` checks are skipped
+because the dashboard polls every minute; errors are still logged.
 
 **Verify:** open `/admin` with a fresh Cloudflare Access session. Expect a
 direct Telegram session message. In SigNoz Logs, filter by
 `service.name = 'misorter' AND body = 'admin.session observed success'` and
 check for `admin.telegram = 'sent'`. After the five-minute alert window,
-confirm there was no fallback for that session. Grouped reads are separate.
+confirm there was no fallback for that session or alert for dashboard reads.
 Expand a record for `client.geo.country.iso_code`,
 `client.ip_masked`, `notice.action`, `notice.previous`, `notice.new`,
 `listing.deleted_labels` and `admin.telegram`. Check Worker logs for
@@ -234,16 +236,16 @@ Expand a record for `client.geo.country.iso_code`,
 `Admin Telegram delivery unknown`.
 
 Route both SigNoz alerts to **Signoz Telegram** only, with resolved and repeat
-messages off. These cover grouped reads and provide a fallback for direct
-delivery failures. Include `user.id`, `client.geo.country.iso_code` and
-`client.ip_masked` as grouping fields for both rules.
+messages off. Keep admin IDs and network details out of notification labels
+and templates.
 
-- New session: `service.name = 'misorter' AND body = 'admin.session observed success' AND (admin.telegram NOT EXISTS OR admin.telegram IN ('grouped', 'off', 'failed'))` marks first API use of
-  a verified Access token. A hashed KV marker expires with the token. Concurrent
+- New session: `service.name = 'misorter' AND admin.kind = 'session' AND admin.telegram IN ('off', 'failed')`.
+  Group by `admin.telegram`. This marks first API use of a verified Access
+  token. A hashed KV marker expires with the token. Concurrent
   requests can duplicate events and renewals can trigger another alert. For
   actual authentication attempts, use Cloudflare Access authentication logs.
-- Admin API activity: also group by `admin.kind` to separate reads and writes, using
-  `service.name = 'misorter' AND (body CONTAINS 'admin.mutation ' OR body CONTAINS 'admin.query ') AND (admin.telegram NOT EXISTS OR admin.telegram IN ('grouped', 'off', 'failed'))`.
+- Admin write fallback: `service.name = 'misorter' AND admin.kind = 'mutation' AND admin.telegram IN ('off', 'failed')`.
+  Group by `admin.action` and `admin.outcome`.
 
 Use `count() > 0` at least once over 5 minutes, evaluated every 15 seconds.
 Both rules exclude `sent` (Telegram accepted the message) and `unknown`
@@ -251,8 +253,8 @@ Both rules exclude `sent` (Telegram accepted the message) and `unknown`
 is never retried or sent through the fallback. This avoids a duplicate but
 can miss an alert if Telegram did not receive it. `failed` means the Worker
 could not prepare the message or Telegram explicitly rejected it. A short
-rate limit is retried once. `off` covers disabled direct sends, `grouped`
-covers reads, and missing fields cover older Worker versions.
+rate limit is retried once. `off` covers disabled direct sends. `audit_only`
+marks reads (previously `grouped`).
 
 #### Public OTLP ingestion on Prism
 

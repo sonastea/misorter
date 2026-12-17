@@ -74,7 +74,7 @@ function noticeAction(notice: NonNullable<AdminChanges["notice"]>) {
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-function telegramText(event: AuditRecord) {
+function telegramText(event: Omit<AuditRecord, "actor" | "maskedIp">) {
   const { notice, deletedLabels } = event.changes ?? {};
   const title = notice
     ? `Notice ${noticeAction(notice)}`
@@ -84,8 +84,7 @@ function telegramText(event: AuditRecord) {
   const lines = [
     `<b>Misorter · ${escapeHtml(title)}</b>`,
     `Outcome: ${escapeHtml(event.outcome)}`,
-    `Admin: <code>${escapeHtml(event.actor)}</code>`,
-    `Origin: ${event.country} · ${event.maskedIp}`,
+    `Country: ${event.country}`,
     `Time: ${event.time.toISOString()}`,
   ];
   if (notice?.before != null)
@@ -99,7 +98,7 @@ function telegramText(event: AuditRecord) {
   return lines.join("\n");
 }
 
-type Delivery = "sent" | "unknown" | "failed" | "off" | "grouped";
+type Delivery = "sent" | "unknown" | "failed" | "off" | "audit_only";
 
 async function notify(
   event: AuditRecord,
@@ -225,6 +224,15 @@ export function auditAdmin(
   event: AdminEvent,
   session?: { jwt: string; expires: number }
 ) {
+  // The dashboard polls the trending cache every minute. Keep errors, but
+  // don't turn an idle tab into a stream of successful admin reads.
+  if (
+    event.kind === "query" &&
+    event.action === "listing.featuredStatus" &&
+    event.outcome === "success"
+  )
+    return;
+
   const logs = process.env.SIGNOZ_LOGS_ENDPOINT;
   const direct = event.kind === "session" || event.kind === "mutation";
   const telegram = direct ? process.env.ADMIN_TELEGRAM : undefined;
@@ -250,7 +258,7 @@ export function auditAdmin(
           return null;
         }));
     if (marker === true) return;
-    let delivery: Delivery = direct ? "off" : "grouped";
+    let delivery: Delivery = direct ? "off" : "audit_only";
     if (marker === "telegram-sent") delivery = "sent";
     else if (marker === "telegram-unknown") delivery = "unknown";
     else if (telegram) {

@@ -63,6 +63,9 @@ afterEach(() => {
 const api = router({
   auth: authRouter,
   read: protectedProcedure.query(() => "private result"),
+  listing: router({
+    featuredStatus: protectedProcedure.query(() => "cached"),
+  }),
   remove: protectedProcedure.mutation(() => {
     throw new TRPCError({ code: "NOT_FOUND", message: "private error" });
   }),
@@ -125,7 +128,22 @@ test("unsigned requests cannot generate admin notifications", async () => {
   expect(telegram).toHaveLength(0);
 });
 
-test("session once, every mutation, no direct reads, masked origins in both sinks", async () => {
+test("a successful status poll records the session but only other reads enter the audit log", async () => {
+  const jwt = await sign();
+  await caller(jwt).listing.featuredStatus();
+  await Promise.all(background);
+  await caller(jwt).listing.featuredStatus();
+  await caller(jwt).read();
+  await Promise.all(background);
+  expect(exportsSent).toHaveLength(2);
+  expect(String(exportsSent[0].body)).toContain(
+    "admin.session observed success"
+  );
+  expect(String(exportsSent[1].body)).toContain("admin.query read success");
+  expect(String(exportsSent[1].body)).toContain('"stringValue":"audit_only"');
+});
+
+test("session once, every mutation, no direct reads, admin ID and network only in audit logs", async () => {
   process.env.ADMIN_TELEGRAM = telegramSecret;
   const jwt = await sign();
   await caller(jwt).read();
@@ -143,12 +161,17 @@ test("session once, every mutation, no direct reads, masked origins in both sink
   expect(messages[0].text).toContain("New admin session");
   for (const message of messages.slice(1))
     expect(message.text).toContain("NOT_FOUND");
+  const audit = exportsSent.map((req) => String(req.body)).join("");
+  expect(audit).toContain("203.0.113.0/24");
+  expect(audit).toContain("2001:db8:fe::/48");
+  expect(audit).toContain("admin-id");
+  for (const message of messages) {
+    expect(message.text).toContain("Country: CA");
+    expect(message.text).not.toMatch(/203\.0\.113|2001:db8|admin-id/);
+  }
   for (const sent of [exportsSent, telegram]) {
     const bodies = sent.map((req) => String(req.body)).join("");
-    expect(bodies).toContain("203.0.113.0/24");
-    expect(bodies).toContain("2001:db8:fe::/48");
     expect(bodies).toContain("CA");
-    expect(bodies).toContain("admin-id");
     expect(bodies).not.toMatch(/113\.142|fe:1234|private|admin@example/);
     expect(bodies).not.toContain(jwt);
     for (const req of sent) expect(req.redirect).toBe("manual");
