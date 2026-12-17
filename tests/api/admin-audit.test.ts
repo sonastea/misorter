@@ -10,21 +10,31 @@ const team = "https://audit.cloudflareaccess.com";
 const endpoint = "https://collector.example.com/v1/logs";
 const originalFetch = globalThis.fetch;
 const env = { ...process.env };
-const markers = new Set<string>();
+const markers = new Map<string, unknown>();
 const background: Promise<unknown>[] = [];
 const exportsSent: RequestInit[] = [];
+const telegram: RequestInit[] = [];
+const telegramSecret = JSON.stringify({
+  botToken: "123:private-token",
+  chatId: -12345,
+  messageThreadId: 7,
+});
+let telegramOk = true;
 let status = 200;
 
 mock.module("../../src/utils/cache", () => ({
   getCache: () => ({
-    get: async (key: string) => markers.has(key),
-    set: async (key: string) => markers.add(key),
+    get: async (key: string) => markers.get(key),
+    set: async (key: string, value: unknown) => markers.set(key, value),
   }),
 }));
 
 beforeEach(() => {
   markers.clear();
   background.length = exportsSent.length = 0;
+  telegram.length = 0;
+  telegramOk = true;
+  delete process.env.ADMIN_TELEGRAM;
   status = 200;
   process.env.ACCESS_TEAM_DOMAIN = team;
   process.env.ACCESS_AUD = "admin";
@@ -35,6 +45,10 @@ beforeEach(() => {
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (url === `${team}/cdn-cgi/access/certs`)
       return Response.json({ keys: [jwk] });
+    if (url === "https://api.telegram.org/bot123:private-token/sendMessage") {
+      telegram.push(init ?? {});
+      return Response.json({ ok: telegramOk });
+    }
     exportsSent.push(init ?? {});
     if (url !== endpoint || !init) throw new Error("Unexpected request");
     return Response.json({}, { status });
@@ -61,10 +75,14 @@ const sign = () =>
     .setExpirationTime("1h")
     .setProtectedHeader({ alg: "RS256" })
     .sign(keys.privateKey);
-const caller = (jwt: string) =>
+const caller = (jwt: string, ip = "203.0.113.142") =>
   api.createCaller({
     req: new Request("https://misorter.com/admin/trpc", {
-      headers: { "cf-access-jwt-assertion": jwt },
+      headers: {
+        "cf-access-jwt-assertion": jwt,
+        "cf-connecting-ip": ip,
+        "cf-ipcountry": "CA",
+      },
     }),
     resHeaders: new Headers(),
     waitUntil: (task) => background.push(task),
@@ -99,10 +117,78 @@ test("one session event across batches and one sanitized record per protected ca
 });
 
 test("unsigned requests cannot generate admin notifications", async () => {
+  process.env.ADMIN_TELEGRAM = telegramSecret;
   await expect(caller("").read()).rejects.toMatchObject({
     code: "UNAUTHORIZED",
   });
   expect(background).toHaveLength(0);
+  expect(telegram).toHaveLength(0);
+});
+
+test("session once, every mutation, no direct reads, masked origins in both sinks", async () => {
+  process.env.ADMIN_TELEGRAM = telegramSecret;
+  const jwt = await sign();
+  await caller(jwt).read();
+  await Promise.all(background);
+  for (const ip of ["2001:db8:fe:1234::1", "2001:db8:fe:1234::2"]) {
+    await expect(caller(jwt, ip).remove()).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await Promise.all(background);
+  }
+  expect(telegram).toHaveLength(3);
+  expect(exportsSent).toHaveLength(4);
+  const messages = telegram.map((req) => JSON.parse(String(req.body)));
+  expect(messages[0]).toMatchObject({ chat_id: -12345, message_thread_id: 7 });
+  expect(messages[0].text).toContain("New admin session");
+  for (const message of messages.slice(1))
+    expect(message.text).toContain("NOT_FOUND");
+  for (const sent of [exportsSent, telegram]) {
+    const bodies = sent.map((req) => String(req.body)).join("");
+    expect(bodies).toContain("203.0.113.0/24");
+    expect(bodies).toContain("2001:db8:fe::/48");
+    expect(bodies).toContain("CA");
+    expect(bodies).toContain("admin-id");
+    expect(bodies).not.toMatch(/113\.142|fe:1234|private|admin@example/);
+    expect(bodies).not.toContain(jwt);
+    for (const req of sent) expect(req.redirect).toBe("manual");
+  }
+});
+
+test("Telegram rejection still exports the event for the SigNoz fallback", async () => {
+  process.env.ADMIN_TELEGRAM = telegramSecret;
+  telegramOk = false;
+  const log = console.error;
+  const errors = mock(() => {});
+  console.error = errors;
+  try {
+    await caller(await sign()).auth.getCurrentUser();
+    await Promise.all(background);
+    expect(telegram).toHaveLength(1);
+    expect(String(exportsSent[0].body)).toContain('"stringValue":"failed"');
+    expect(JSON.stringify(errors.mock.calls)).not.toContain("private-token");
+  } finally {
+    console.error = log;
+  }
+});
+
+test("retrying a failed log export does not resend an accepted Telegram session", async () => {
+  process.env.ADMIN_TELEGRAM = telegramSecret;
+  const jwt = await sign();
+  const log = console.error;
+  console.error = () => {};
+  try {
+    for (const code of [503, 200, 200]) {
+      status = code;
+      await caller(jwt).auth.getCurrentUser();
+      await Promise.all(background);
+    }
+    expect(exportsSent).toHaveLength(2);
+    expect(telegram).toHaveLength(1);
+    expect(String(exportsSent[1].body)).toContain('"stringValue":"sent"');
+  } finally {
+    console.error = log;
+  }
 });
 
 test("invalid endpoint secrets never send credentials or interrupt admin calls", async () => {

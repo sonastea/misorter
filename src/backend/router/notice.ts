@@ -7,7 +7,7 @@ import { NOTICE_MESSAGE_MAX, noticeTypes } from "@/utils/notice";
 import { getCache } from "@/utils/cache";
 import { dropStaleWrite, storeRefreshed } from "@/utils/cache-refresh";
 import { TRPCError } from "@trpc/server";
-import { count, desc, gte, isNull, ne, or, sql } from "drizzle-orm";
+import { desc, gte, isNull, ne, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 type Notice = typeof notices.$inferSelect;
@@ -135,12 +135,15 @@ const pickActive = (schedule: Notice[], now: Date): Notice | null =>
 // The site notice is the newest row; saves remove any older ones.
 const newestFirst = [desc(notices.createdAt), desc(notices.id)] as const;
 
-const findCurrent = async (db: DbClient): Promise<Notice | null> => {
-  const [notice] = await db
+const selectCurrent = (db: DbClient) =>
+  db
     .select()
     .from(notices)
     .orderBy(...newestFirst)
     .limit(1);
+
+const findCurrent = async (db: DbClient): Promise<Notice | null> => {
+  const [notice] = await selectCurrent(db);
   return notice ?? null;
 };
 
@@ -215,7 +218,7 @@ export const noticeRouter = router({
       // instead let two first saves both insert, and let a save based on a
       // stale read delete a notice saved in between.
       const [[existing], [saved]] = await db.batch([
-        db.select({ count: count() }).from(notices),
+        selectCurrent(db),
         db
           .insert(notices)
           .values({ id: currentNoticeId(db), ...values })
@@ -231,10 +234,14 @@ export const noticeRouter = router({
         });
       }
 
+      ctx.changes.notice = {
+        before: existing?.message ?? null,
+        after: saved.message,
+      };
       refreshNoticeCache(ctx, db);
       logActivity(ctx, db, {
         action: "notice_update",
-        details: `${existing?.count ? "Updated" : "Created"} ${saved.type} notice`,
+        details: `${existing ? "Updated" : "Created"} ${saved.type} notice`,
       });
       return saved;
     }),
@@ -242,18 +249,22 @@ export const noticeRouter = router({
   /** Removes the site notice. */
   delete: protectedProcedure.mutation(async ({ ctx }) => {
     const db = getDb();
-    const deleted = await db.delete(notices).returning({ id: notices.id });
+    const [[existing]] = await db.batch([
+      selectCurrent(db),
+      db.delete(notices),
+    ]);
 
     // Refresh even when nothing was deleted, in case KV still holds one,
     // but only log a removal that happened.
     refreshNoticeCache(ctx, db);
 
-    if (deleted.length === 0) {
+    if (!existing) {
       throw new TRPCError({
         code: "NOT_FOUND",
         message: "No notice to remove",
       });
     }
+    ctx.changes.notice = { before: existing.message, after: null };
     logActivity(ctx, db, {
       action: "notice_delete",
       details: "Removed site notice",

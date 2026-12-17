@@ -191,23 +191,54 @@ credentials, query string or fragment. The Worker adds `Bearer ` to the token.
 {"url":"https://signoz-http.sonastea.com/v1/logs","token":"replace-with-collector-token"}
 ```
 
-Leave the secret unset on development and previews. After deploying, open the admin
-dashboard and filter SigNoz Logs by `service.name = 'misorter'`. The
-Worker exports the verified subject ID, procedure, operation type, outcome
-and time. It does not send inputs, results, tokens, or email addresses.
-Export is best effort: check Worker logs for `Admin audit export failed`.
+#### Direct admin notifications to Telegram
 
-Route both logs alerts to **Signoz Telegram** only:
+Set `ADMIN_TELEGRAM` in **Workers & Pages → misorter → Settings → Variables
+and Secrets → Add → Secret**, or run:
 
-- New session: `service.name = 'misorter' AND body = 'admin.session observed success'` marks first API use of
+```bash
+wrangler secret put ADMIN_TELEGRAM --env=""
+```
+
+At the prompt, paste a single JSON object with the bot and destination from
+**Signoz Telegram**. Use numeric IDs and omit `messageThreadId` outside a topic.
+
+```json
+{"botToken":"123456:replace-with-bot-token","chatId":-1001234567890,"messageThreadId":7}
+```
+
+Keep both audit secrets unset in development and previews. Each newly observed
+verified Access token and each authenticated mutation (including failures)
+gets a separate direct Telegram send. Reads are grouped by SigNoz. The Worker
+records the Access subject ID, time, action, outcome, country and masked network
+(IPv4 /24 or IPv6 /48). Successful notice changes include the previous and new
+text when present, including scheduled notices. List deletions include the
+deleted labels. No raw IP, email, token or arbitrary procedure payload is sent.
+
+After deploying, open the admin dashboard and filter SigNoz Logs by
+`service.name = 'misorter'`. Expand a record for `client.geo.country.iso_code`,
+`client.ip_masked`, `notice.action`, `notice.previous`, `notice.new`,
+`listing.deleted_labels` and `admin.telegram`. Delivery is best effort:
+check Worker logs for `Admin audit export failed` or `Admin Telegram delivery failed`.
+Telegram rate limits with a short retry delay are retried once. A timeout
+can leave delivery uncertain, so a fallback may occasionally duplicate a message.
+
+Route both SigNoz alerts to **Signoz Telegram** only, with resolved and repeat
+messages off. These cover grouped reads and provide a fallback for direct
+delivery failures. Include `user.id`, `client.geo.country.iso_code` and
+`client.ip_masked` as grouping fields for both rules.
+
+- New session: `service.name = 'misorter' AND body = 'admin.session observed success' AND (admin.telegram NOT EXISTS OR admin.telegram IN ('grouped', 'off', 'failed'))` marks first API use of
   a verified Access token. A hashed KV marker expires with the token. Concurrent
   requests can duplicate events and renewals can trigger another alert. For
   actual authentication attempts, use Cloudflare Access authentication logs.
-- Admin API activity: group by `admin.kind` to separate reads and writes, using
-  `service.name = 'misorter' AND (body CONTAINS 'admin.mutation ' OR body CONTAINS 'admin.query ')`.
+- Admin API activity: also group by `admin.kind` to separate reads and writes, using
+  `service.name = 'misorter' AND (body CONTAINS 'admin.mutation ' OR body CONTAINS 'admin.query ') AND (admin.telegram NOT EXISTS OR admin.telegram IN ('grouped', 'off', 'failed'))`.
 
-Use `count() > 0` at least once over 5 minutes, evaluated every minute.
-These alerts group activity; use Logs for each call.
+Use `count() > 0` at least once over 5 minutes, evaluated every 15 seconds.
+`admin.telegram = 'sent'` means Telegram accepted a direct message, so
+SigNoz omits it from both rules. Missing fields cover older Worker versions.
+Fallback messages are grouped; use Logs for each call.
 
 #### Public OTLP ingestion on Prism
 

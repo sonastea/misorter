@@ -179,6 +179,61 @@ test("concurrent first saves leave a single notice", async () => {
   ]);
 });
 
+test("each committed notice change reports the actual previous text and escapes Telegram markup", async () => {
+  const env = { ...process.env };
+  const originalFetch = globalThis.fetch;
+  const messages: string[] = [];
+  const records: string[] = [];
+  process.env.ADMIN_TELEGRAM = JSON.stringify({
+    botToken: "123:test",
+    chatId: 42,
+  });
+  process.env.SIGNOZ_LOGS_ENDPOINT = JSON.stringify({
+    url: "https://collector.example.org/v1/logs",
+    token: "test",
+  });
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url.startsWith("https://api.telegram.org/")) {
+      messages.push(JSON.parse(String(init.body)).text);
+      return Response.json({ ok: true });
+    }
+    records.push(String(init.body));
+    return Response.json({});
+  }) as typeof fetch;
+  try {
+    await caller().upsert({ ...input, message: "First" });
+    beforeNextBatch = () => {
+      sqlite.query("UPDATE Notice SET message = 'Intervening edit'").run();
+    };
+    await Promise.all([
+      caller().upsert({ ...input, message: "<b>Second</b> & more" }),
+      caller().upsert({ ...input, message: "Third" }),
+    ]);
+    await caller().delete();
+    await Promise.all(background);
+    expect(messages).toHaveLength(4);
+    expect(messages[0]).toContain("Notice created");
+    expect(messages[1]).toContain("Previous:<pre>Intervening edit</pre>");
+    expect(messages[1]).toContain(
+      "New:<pre>&lt;b&gt;Second&lt;/b&gt; &amp; more</pre>"
+    );
+    expect(messages[2]).toContain(
+      "Previous:<pre>&lt;b&gt;Second&lt;/b&gt; &amp; more</pre>"
+    );
+    expect(messages[3]).toContain("Notice deleted");
+    expect(messages[3]).toContain("Previous:<pre>Third</pre>");
+    expect(records).toHaveLength(4);
+    expect(records[1]).toContain("Intervening edit");
+    expect(records[1]).toContain("<b>Second</b> & more");
+    expect(records[2]).not.toContain("Intervening edit");
+    expect(records[3]).toContain("Third");
+    expect(records[3]).not.toContain("notice.new");
+  } finally {
+    globalThis.fetch = originalFetch;
+    process.env = env;
+  }
+});
+
 test("a save edits the notice that is current when it runs", async () => {
   addNotice(1, "Loaded by this admin", 1000);
   // Another admin removes it and saves a new notice in between.

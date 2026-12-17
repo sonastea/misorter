@@ -946,6 +946,7 @@ export const listingRouter = router({
         });
       }
 
+      ctx.changes.deletedLabels = [deleted.label];
       logActivity(ctx, db, {
         action: "listing_delete",
         targetLabel: input.label,
@@ -983,6 +984,7 @@ export const listingRouter = router({
         });
       }
 
+      ctx.changes.deletedLabels = [...existingLabels];
       logActivity(ctx, db, {
         action: "listing_delete_many",
         targetCount: existingListings.length,
