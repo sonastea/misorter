@@ -99,7 +99,12 @@ function telegramText(event: AuditRecord) {
   return lines.join("\n");
 }
 
-async function notify(event: AuditRecord, secret: string) {
+type Delivery = "sent" | "unknown" | "failed" | "off" | "grouped";
+
+async function notify(
+  event: AuditRecord,
+  secret: string
+): Promise<"sent" | "unknown"> {
   const { botToken, chatId, messageThreadId } = v.parse(
     telegramSchema,
     JSON.parse(secret)
@@ -114,19 +119,26 @@ async function notify(event: AuditRecord, secret: string) {
   // A burst of edits can hit Telegram's per-chat limit. Only retry an
   // explicit rejection, never an ambiguous timeout that may have delivered.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch(
-      `https://api.telegram.org/bot${botToken}/sendMessage`,
-      {
-        method: "POST",
-        redirect: "manual",
-        signal: AbortSignal.timeout(5000),
-        headers: { "Content-Type": "application/json" },
-        body,
-      }
-    );
-    const result: { ok?: boolean; parameters?: { retry_after?: number } } =
-      await response.json();
-    if (response.ok && result.ok === true) return;
+    let response: Response;
+    let result: { ok?: boolean; parameters?: { retry_after?: number } };
+    try {
+      response = await fetch(
+        `https://api.telegram.org/bot${botToken}/sendMessage`,
+        {
+          method: "POST",
+          redirect: "manual",
+          signal: AbortSignal.timeout(5000),
+          headers: { "Content-Type": "application/json" },
+          body,
+        }
+      );
+      result = await response.json();
+    } catch {
+      // The request may have succeeded before we lost the acknowledgement.
+      return "unknown";
+    }
+    if (response.ok && result?.ok === true) return "sent";
+    if (result?.ok !== false) return "unknown";
     const wait = result.parameters?.retry_after;
     if (attempt || response.status !== 429 || !wait || wait > 8) break;
     await delay(wait * 1000);
@@ -140,7 +152,7 @@ const attribute = (key: string, stringValue: string) => ({
 });
 
 // OTLP/HTTP JSON. Only explicitly selected server fields leave the Worker.
-async function send(event: AuditRecord, config: string, delivery: string) {
+async function send(event: AuditRecord, config: string, delivery: Delivery) {
   const { url: endpoint, token } = v.parse(endpointSchema, JSON.parse(config));
   const { notice, deletedLabels } = event.changes ?? {};
   const record = {
@@ -238,18 +250,19 @@ export function auditAdmin(
           return null;
         }));
     if (marker === true) return;
-    let delivery = direct ? "off" : "grouped";
+    let delivery: Delivery = direct ? "off" : "grouped";
     if (marker === "telegram-sent") delivery = "sent";
+    else if (marker === "telegram-unknown") delivery = "unknown";
     else if (telegram) {
       try {
-        await notify(record, telegram);
-        delivery = "sent";
+        delivery = await notify(record, telegram);
       } catch {
-        // Telegram exceptions may contain the bot token. SigNoz can still
-        // alert on this event, so never abort the log export here.
-        console.error("Admin Telegram delivery failed", event.action);
+        // Invalid configuration or explicit rejection: safe to fall back.
         delivery = "failed";
       }
+      // Exceptions can contain the bot token. Log only the outcome and action.
+      if (delivery !== "sent")
+        console.error(`Admin Telegram delivery ${delivery}`, event.action);
     }
     let logged = false;
     if (logs) {
@@ -260,10 +273,15 @@ export function auditAdmin(
         console.error("Admin audit export failed", event.action);
       }
     }
-    if (key && session && (logged || delivery === "sent"))
+    // Retry a failed export without sending another possible session notice.
+    if (
+      key &&
+      session &&
+      (logged || delivery === "sent" || delivery === "unknown")
+    )
       await getCache().set(
         key,
-        logs && !logged ? "telegram-sent" : true,
+        logs && !logged ? `telegram-${delivery}` : true,
         session.expires - Math.floor(Date.now() / 1000)
       );
   }

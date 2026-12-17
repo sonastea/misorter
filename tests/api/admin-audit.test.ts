@@ -19,7 +19,7 @@ const telegramSecret = JSON.stringify({
   chatId: -12345,
   messageThreadId: 7,
 });
-let telegramOk = true;
+let telegramReply: () => Response;
 let status = 200;
 
 mock.module("../../src/utils/cache", () => ({
@@ -33,7 +33,7 @@ beforeEach(() => {
   markers.clear();
   background.length = exportsSent.length = 0;
   telegram.length = 0;
-  telegramOk = true;
+  telegramReply = () => Response.json({ ok: true });
   delete process.env.ADMIN_TELEGRAM;
   status = 200;
   process.env.ACCESS_TEAM_DOMAIN = team;
@@ -47,7 +47,7 @@ beforeEach(() => {
       return Response.json({ keys: [jwk] });
     if (url === "https://api.telegram.org/bot123:private-token/sendMessage") {
       telegram.push(init ?? {});
-      return Response.json({ ok: telegramOk });
+      return telegramReply();
     }
     exportsSent.push(init ?? {});
     if (url !== endpoint || !init) throw new Error("Unexpected request");
@@ -157,7 +157,7 @@ test("session once, every mutation, no direct reads, masked origins in both sink
 
 test("Telegram rejection still exports the event for the SigNoz fallback", async () => {
   process.env.ADMIN_TELEGRAM = telegramSecret;
-  telegramOk = false;
+  telegramReply = () => Response.json({ ok: false }, { status: 403 });
   const log = console.error;
   const errors = mock(() => {});
   console.error = errors;
@@ -172,20 +172,55 @@ test("Telegram rejection still exports the event for the SigNoz fallback", async
   }
 });
 
-test("retrying a failed log export does not resend an accepted Telegram session", async () => {
+test.each(["sent", "unknown"])(
+  "retrying an audit export preserves Telegram status %s without resending",
+  async (delivery) => {
+    process.env.ADMIN_TELEGRAM = telegramSecret;
+    if (delivery === "unknown")
+      telegramReply = () => {
+        throw new DOMException("private-token", "TimeoutError");
+      };
+    const jwt = await sign();
+    const log = console.error;
+    const errors = mock(() => {});
+    console.error = errors;
+    try {
+      for (const code of [503, 200, 200]) {
+        status = code;
+        await caller(jwt).auth.getCurrentUser();
+        await Promise.all(background);
+      }
+      expect(telegram).toHaveLength(1);
+      expect(exportsSent).toHaveLength(2);
+      for (const request of exportsSent) {
+        const record = JSON.parse(String(request.body)).resourceLogs[0]
+          .scopeLogs[0].logRecords[0];
+        expect(record.attributes).toContainEqual({
+          key: "admin.telegram",
+          value: { stringValue: delivery },
+        });
+      }
+      expect(JSON.stringify(errors.mock.calls)).not.toContain("private-token");
+    } finally {
+      console.error = log;
+    }
+  }
+);
+
+test("an unreadable Telegram response suppresses session retries without SigNoz", async () => {
+  delete process.env.SIGNOZ_LOGS_ENDPOINT;
   process.env.ADMIN_TELEGRAM = telegramSecret;
+  telegramReply = () => new Response("truncated");
   const jwt = await sign();
   const log = console.error;
   console.error = () => {};
   try {
-    for (const code of [503, 200, 200]) {
-      status = code;
-      await caller(jwt).auth.getCurrentUser();
-      await Promise.all(background);
-    }
-    expect(exportsSent).toHaveLength(2);
+    await caller(jwt).auth.getCurrentUser();
+    await Promise.all(background);
+    await caller(jwt).auth.getCurrentUser();
+    await Promise.all(background);
     expect(telegram).toHaveLength(1);
-    expect(String(exportsSent[1].body)).toContain('"stringValue":"sent"');
+    expect(exportsSent).toHaveLength(0);
   } finally {
     console.error = log;
   }

@@ -193,11 +193,18 @@ credentials, query string or fragment. The Worker adds `Bearer ` to the token.
 
 #### Direct admin notifications to Telegram
 
-Set `ADMIN_TELEGRAM` in **Workers & Pages → misorter → Settings → Variables
-and Secrets → Add → Secret**, or run:
+**Before pushing to `master`:** check both SigNoz admin rules below. Their
+filters must exclude `sent` and `unknown` so SigNoz does not repeat a
+message the Worker sent or may have sent. Keep `SIGNOZ_LOGS_ENDPOINT` for
+audit history and fallback alerts. Telegram also works on its own.
+
+**After Workers Builds deploys the commit:** if not already set, add the
+single production secret `ADMIN_TELEGRAM` in **Workers & Pages → misorter →
+Settings → Variables and Secrets → Add → Secret**, or run the following
+command (it deploys the secret immediately):
 
 ```bash
-wrangler secret put ADMIN_TELEGRAM --env=""
+bunx wrangler secret put ADMIN_TELEGRAM --env=""
 ```
 
 At the prompt, paste a single JSON object with the bot and destination from
@@ -215,13 +222,16 @@ records the Access subject ID, time, action, outcome, country and masked network
 text when present, including scheduled notices. List deletions include the
 deleted labels. No raw IP, email, token or arbitrary procedure payload is sent.
 
-After deploying, open the admin dashboard and filter SigNoz Logs by
-`service.name = 'misorter'`. Expand a record for `client.geo.country.iso_code`,
+**Verify:** open `/admin` with a fresh Cloudflare Access session. Expect a
+direct Telegram session message. In SigNoz Logs, filter by
+`service.name = 'misorter' AND body = 'admin.session observed success'` and
+check for `admin.telegram = 'sent'`. After the five-minute alert window,
+confirm there was no fallback for that session. Grouped reads are separate.
+Expand a record for `client.geo.country.iso_code`,
 `client.ip_masked`, `notice.action`, `notice.previous`, `notice.new`,
-`listing.deleted_labels` and `admin.telegram`. Delivery is best effort:
-check Worker logs for `Admin audit export failed` or `Admin Telegram delivery failed`.
-Telegram rate limits with a short retry delay are retried once. A timeout
-can leave delivery uncertain, so a fallback may occasionally duplicate a message.
+`listing.deleted_labels` and `admin.telegram`. Check Worker logs for
+`Admin audit export failed`, `Admin Telegram delivery failed` or
+`Admin Telegram delivery unknown`.
 
 Route both SigNoz alerts to **Signoz Telegram** only, with resolved and repeat
 messages off. These cover grouped reads and provide a fallback for direct
@@ -236,9 +246,13 @@ delivery failures. Include `user.id`, `client.geo.country.iso_code` and
   `service.name = 'misorter' AND (body CONTAINS 'admin.mutation ' OR body CONTAINS 'admin.query ') AND (admin.telegram NOT EXISTS OR admin.telegram IN ('grouped', 'off', 'failed'))`.
 
 Use `count() > 0` at least once over 5 minutes, evaluated every 15 seconds.
-`admin.telegram = 'sent'` means Telegram accepted a direct message, so
-SigNoz omits it from both rules. Missing fields cover older Worker versions.
-Fallback messages are grouped; use Logs for each call.
+Both rules exclude `sent` (Telegram accepted the message) and `unknown`
+(timeout, network error or unreadable acknowledgement). An `unknown` send
+is never retried or sent through the fallback. This avoids a duplicate but
+can miss an alert if Telegram did not receive it. `failed` means the Worker
+could not prepare the message or Telegram explicitly rejected it. A short
+rate limit is retried once. `off` covers disabled direct sends, `grouped`
+covers reads, and missing fields cover older Worker versions.
 
 #### Public OTLP ingestion on Prism
 
