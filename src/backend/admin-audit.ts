@@ -74,7 +74,7 @@ function noticeAction(notice: NonNullable<AdminChanges["notice"]>) {
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-function telegramText(event: Omit<AuditRecord, "actor" | "maskedIp">) {
+function telegramText(event: Omit<AuditRecord, "actor">) {
   const { notice, deletedLabels } = event.changes ?? {};
   const title = notice
     ? `Notice ${noticeAction(notice)}`
@@ -84,7 +84,7 @@ function telegramText(event: Omit<AuditRecord, "actor" | "maskedIp">) {
   const lines = [
     `<b>Misorter · ${escapeHtml(title)}</b>`,
     `Outcome: ${escapeHtml(event.outcome)}`,
-    `Country: ${event.country}`,
+    `Origin: ${event.country} · ${event.maskedIp}`,
     `Time: ${event.time.toISOString()}`,
   ];
   if (notice?.before != null)

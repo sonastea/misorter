@@ -216,9 +216,10 @@ At the prompt, paste a single JSON object with the bot and destination from
 
 Keep both audit secrets unset in development and previews. Each newly observed
 verified Access token and each authenticated mutation (including failures)
-gets a separate direct Telegram send. Telegram shows the time, action, outcome
-and country. Only SigNoz audit records include the Access subject ID and masked
-network (IPv4 /24 or IPv6 /48). Treat those as potentially identifying.
+gets a separate direct Telegram send. Direct messages and SigNoz audit records
+include the time, action, outcome, country and masked network (IPv4 /24 or
+IPv6 /48). Only SigNoz records include the Access subject ID. Treat masked
+networks and subject IDs as potentially identifying.
 Successful notice changes include the previous and new text when present,
 including scheduled notices. List deletions include the deleted labels.
 Reads are audit-only. Successful `listing.featuredStatus` checks are skipped
@@ -236,8 +237,8 @@ Expand a record for `client.geo.country.iso_code`,
 `Admin Telegram delivery unknown`.
 
 Route both SigNoz alerts to **Signoz Telegram** only, with resolved and repeat
-messages off. Keep admin IDs and network details out of notification labels
-and templates.
+messages off. Keep admin IDs and network details out of SigNoz fallback
+notification labels and templates.
 
 - New session: `service.name = 'misorter' AND admin.kind = 'session' AND admin.telegram IN ('off', 'failed')`.
   Group by `admin.telegram`. This marks first API use of a verified Access

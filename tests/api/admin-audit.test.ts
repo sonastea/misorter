@@ -143,7 +143,7 @@ test("a successful status poll records the session but only other reads enter th
   expect(String(exportsSent[1].body)).toContain('"stringValue":"audit_only"');
 });
 
-test("session once, every mutation, no direct reads, admin ID and network only in audit logs", async () => {
+test("sessions and writes include masked origins in Telegram, reads and admin IDs stay in audit logs", async () => {
   process.env.ADMIN_TELEGRAM = telegramSecret;
   const jwt = await sign();
   await caller(jwt).read();
@@ -159,16 +159,16 @@ test("session once, every mutation, no direct reads, admin ID and network only i
   const messages = telegram.map((req) => JSON.parse(String(req.body)));
   expect(messages[0]).toMatchObject({ chat_id: -12345, message_thread_id: 7 });
   expect(messages[0].text).toContain("New admin session");
-  for (const message of messages.slice(1))
+  expect(messages[0].text).toContain("Origin: CA · 203.0.113.0/24");
+  for (const message of messages.slice(1)) {
     expect(message.text).toContain("NOT_FOUND");
+    expect(message.text).toContain("Origin: CA · 2001:db8:fe::/48");
+  }
   const audit = exportsSent.map((req) => String(req.body)).join("");
   expect(audit).toContain("203.0.113.0/24");
   expect(audit).toContain("2001:db8:fe::/48");
   expect(audit).toContain("admin-id");
-  for (const message of messages) {
-    expect(message.text).toContain("Country: CA");
-    expect(message.text).not.toMatch(/203\.0\.113|2001:db8|admin-id/);
-  }
+  expect(JSON.stringify(telegram)).not.toContain("admin-id");
   for (const sent of [exportsSent, telegram]) {
     const bodies = sent.map((req) => String(req.body)).join("");
     expect(bodies).toContain("CA");
