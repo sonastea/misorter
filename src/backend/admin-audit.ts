@@ -50,7 +50,9 @@ async function send(event: AdminEvent, endpoint: string, token: string) {
   };
   const response = await fetch(endpoint, {
     method: "POST",
-    redirect: "error",
+    // Workers rejects "error" at our compatibility date. Never follow a
+    // redirect with the bearer token; the response.ok check rejects 3xx.
+    redirect: "manual",
     signal: AbortSignal.timeout(5000),
     headers: {
       "Content-Type": "application/json",
