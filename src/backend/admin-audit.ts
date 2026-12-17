@@ -1,6 +1,7 @@
 import type { Context } from "@/backend/context";
 import { getCache } from "@/utils/cache";
 import { delay } from "@/utils/delay";
+import { ipv6Network } from "@/utils/ip";
 import * as v from "valibot";
 
 // Keep collector credentials out of the request URL.
@@ -44,6 +45,7 @@ type AdminEvent = {
 };
 
 type AuditRecord = AdminEvent & {
+  cfRay: string | null;
   time: Date;
   country: string;
   maskedIp: string;
@@ -53,17 +55,7 @@ type AuditRecord = AdminEvent & {
 function maskIp(ip: string) {
   if (v.safeParse(v.pipe(v.string(), v.ipv4()), ip).success)
     return `${ip.split(".").slice(0, 3).join(".")}.0/24`;
-  if (v.safeParse(v.pipe(v.string(), v.ipv6()), ip).success) {
-    const [left, right] = ip.split("::");
-    const prefix = left ? left.split(":") : [];
-    if (right !== undefined) {
-      const suffix = right ? right.split(":") : [];
-      while (prefix.length + suffix.length < 8) prefix.push("0");
-      prefix.push(...suffix);
-    }
-    return `${prefix.slice(0, 3).join(":")}::/48`;
-  }
-  return "unknown";
+  return ipv6Network(ip, 48);
 }
 
 function noticeAction(notice: NonNullable<AdminChanges["notice"]>) {
@@ -170,6 +162,7 @@ async function send(event: AuditRecord, config: string, delivery: Delivery) {
       attribute("client.ip_masked", event.maskedIp),
     ],
   };
+  if (event.cfRay) record.attributes.push(attribute("cf.ray", event.cfRay));
   if (notice) {
     record.attributes.push(attribute("notice.action", noticeAction(notice)));
     if (notice.before !== null)
@@ -243,6 +236,7 @@ export function auditAdmin(
     const country = req.cf?.country ?? req.headers.get("cf-ipcountry") ?? "";
     const record: AuditRecord = {
       ...event,
+      cfRay: req.headers.get("cf-ray"),
       time: new Date(),
       country: /^[A-Z]{2}$/.test(country) ? country : "unknown",
       maskedIp: maskIp(ctx.req.headers.get("cf-connecting-ip") ?? ""),

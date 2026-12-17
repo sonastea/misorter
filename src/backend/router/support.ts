@@ -16,9 +16,15 @@ import * as v from "valibot";
 // SupportSubmission column constraints plus the form's message limit.
 export const SupportInputSchema = v.object({
   type: v.picklist(supportSubmissionTypes),
-  topic: v.pipe(v.string(), v.maxLength(255)),
+  topic: v.pipe(
+    v.string(),
+    v.maxLength(255),
+    v.transform((text) => text.replace(/[\r\n]+/g, " "))
+  ),
   message: v.pipe(v.string(), v.maxLength(SUPPORT_MESSAGE_MAX_LENGTH)),
-  email: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(255)))),
+  email: v.optional(
+    v.nullable(v.pipe(v.string(), v.maxLength(255), v.email()))
+  ),
 });
 type SubmissionEmailPayload = typeof supportSubmissions.$inferInsert;
 

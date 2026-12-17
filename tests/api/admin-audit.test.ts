@@ -85,6 +85,7 @@ const caller = (jwt: string, ip = "203.0.113.142") =>
         "cf-access-jwt-assertion": jwt,
         "cf-connecting-ip": ip,
         "cf-ipcountry": "CA",
+        "cf-ray": "1234567890abcdef-YYZ",
       },
     }),
     resHeaders: new Headers(),
@@ -109,6 +110,7 @@ test("one session event across batches and one sanitized record per protected ca
     expect(text).not.toMatch(/private|admin@example|collector-secret/);
     expect(text).toContain(`"stringValue":"misorter"`);
     expect(text).toContain("admin-id");
+    expect(text).toContain("1234567890abcdef-YYZ");
     return JSON.parse(text).resourceLogs[0].scopeLogs[0].logRecords[0].body
       .stringValue;
   });

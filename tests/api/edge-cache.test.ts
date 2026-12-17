@@ -194,7 +194,9 @@ test("a failed re-rank is logged and leaves the cache untouched", async () => {
   });
   const log = spyOn(console, "error").mockImplementation(() => {});
   try {
-    await refreshEdgeCaches(Date.now());
+    await expect(refreshEdgeCaches(Date.now())).rejects.toThrow(
+      "D1 unavailable"
+    );
     expect(cacheSet).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith(
       "Scheduled cache refresh failed:",

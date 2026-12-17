@@ -173,6 +173,24 @@ test("a token signed with a rotated key refetches the keys once", async () => {
   expect(certFetches).toBe(2);
 });
 
+test("public API ignores even a valid Access assertion", async () => {
+  const token = await sign();
+  expect(
+    await currentUser(
+      context(token, "https://misorter.com/trpc/auth.getCurrentUser")
+    )
+  ).toBeNull();
+  expect(certFetches).toBe(0);
+});
+
+test("repeated unknown signing keys trigger only one forced refresh", async () => {
+  await who(context(await sign()));
+  const token = await sign(rotated);
+  expect(await currentUser(context(token))).toBeNull();
+  expect(await currentUser(context(token))).toBeNull();
+  expect(certFetches).toBe(2);
+});
+
 test("failing to fetch the signing keys is a fault, not a sign-out", async () => {
   certStatus = 503;
   await expect(currentUser(context(await sign()))).rejects.toMatchObject({

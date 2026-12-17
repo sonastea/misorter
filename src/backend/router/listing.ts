@@ -4,6 +4,7 @@ import { publicProcedure, protectedProcedure, router } from "@/backend/trpc";
 import { DbClient, getDb, getReadDb } from "@/db/client";
 import { items, listings, visits } from "@/db/schema";
 import { getBinding } from "@/utils/bindings";
+import { getRequestIp } from "@/utils/rate-limit";
 import { getCache } from "@/utils/cache";
 import { dropStaleWrite, storeRefreshed } from "@/utils/cache-refresh";
 import { delay } from "@/utils/delay";
@@ -513,7 +514,10 @@ const updateListingVisited = async (
   key: string
 ) => {
   const { success } = await getBinding("LIST_VISIT_LIMIT").limit({ key });
-  if (!success) return;
+  if (!success) {
+    console.warn({ event: "visit.throttled", path: "listing.createVisit" });
+    return;
+  }
 
   const date = new Date();
   const db = getDb();
@@ -536,11 +540,6 @@ const updateListingVisited = async (
     ),
   ]);
 };
-
-// Anonymous writes share a network budget. Only trust the edge-provided
-// address, and charge each mutation even when tRPC batches them together.
-const listWriteKey = (req: Request) =>
-  req.headers.get("cf-connecting-ip")?.trim() || "unknown";
 
 export const listingRouter = router({
   get: publicProcedure
@@ -567,7 +566,7 @@ export const listingRouter = router({
       if (cachedResult != null) {
         list = parseCachedList(cachedResult, input.label);
         if (!list) {
-          console.error("Invalid cached list", key, cachedResult);
+          console.error({ event: "cache.invalid_list", key });
           invalidCached = true;
         }
       }
@@ -694,7 +693,7 @@ export const listingRouter = router({
     .input(CreateListInputSchema)
     .mutation(async ({ input, ctx }) => {
       const { success } = await getBinding("LIST_CREATE_LIMIT").limit({
-        key: listWriteKey(ctx.req),
+        key: getRequestIp(ctx.req),
         delta: Math.ceil(input.items.length / 100),
       });
       if (!success) {
@@ -778,7 +777,7 @@ export const listingRouter = router({
         updateListingVisited(
           input.label,
           input.source,
-          listWriteKey(ctx.req)
+          getRequestIp(ctx.req)
         ).catch((e) => {
           console.error("Failed to record visit:", e);
         })

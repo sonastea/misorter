@@ -1,6 +1,8 @@
 import { type DbClient, getDb } from "@/db/client";
 import { rateLimits } from "@/db/schema";
-import { sql } from "drizzle-orm";
+import { lt, sql } from "drizzle-orm";
+import * as v from "valibot";
+import { ipv6Network } from "@/utils/ip";
 
 export type RateLimitOptions = {
   /** Maximum requests allowed per window. */
@@ -9,11 +11,17 @@ export type RateLimitOptions = {
   prefix: string;
 };
 
-/** Client IP used as the rate-limit identifier ("unknown" when absent). */
-export const getRequestIp = (request: Request) =>
-  request.headers.get("cf-connecting-ip")?.trim() ||
-  request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-  "unknown";
+/** Trust only Cloudflare's address. IPv6 privacy addresses share a /64. */
+export const getRequestIp = (request: Request) => {
+  const ip = request.headers.get("cf-connecting-ip")?.trim() ?? "";
+  return v.is(v.pipe(v.string(), v.ipv4()), ip) ? ip : ipv6Network(ip, 64);
+};
+
+export async function pruneRateLimits(now: number) {
+  await getDb()
+    .delete(rateLimits)
+    .where(lt(rateLimits.windowStart, now - 86_400_000));
+}
 
 /**
  * Fixed-window rate limiter stored in D1 (replaces @upstash/ratelimit).

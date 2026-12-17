@@ -32,6 +32,8 @@ import {
 export type AdminUser = { id: string; email: string };
 
 const KEYS_TTL_MS = 60 * 60 * 1000;
+const REFRESH_COOLDOWN_MS = 30_000;
+let lastRefresh: { teamDomain: string; at: number } | undefined;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 let keyCache:
@@ -67,6 +69,9 @@ async function verifyUser(ctx: Context): Promise<AdminUser | null> {
     return { id: `dev:${devEmail}`, email: devEmail };
   }
 
+  const { pathname } = new URL(req.url);
+  if (pathname !== "/admin/trpc" && !pathname.startsWith("/admin/trpc/"))
+    return null;
   const token = req.headers.get("cf-access-jwt-assertion");
   if (!token) return null;
 
@@ -96,6 +101,13 @@ async function verifyUser(ctx: Context): Promise<AdminUser | null> {
       // Access rotates its signing key every 6 weeks: a token signed with a
       // key newer than the cache triggers one refetch.
       if (!(error instanceof errors.JWKSNoMatchingKey)) throw error;
+      // Reserve the refresh before I/O, including when the fetch fails.
+      if (
+        lastRefresh?.teamDomain === teamDomain &&
+        Date.now() - lastRefresh.at < REFRESH_COOLDOWN_MS
+      )
+        throw error;
+      lastRefresh = { teamDomain, at: Date.now() };
       payload = await verify(await signingKeys(teamDomain, true));
     }
     if (typeof payload.email !== "string" || typeof payload.sub !== "string") {

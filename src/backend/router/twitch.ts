@@ -67,6 +67,11 @@ export const twitchRouter = router({
       });
 
       if (!response.ok) {
+        console.warn({
+          event: "twitch.exchange_failed",
+          status: response.status,
+          cfRay: ctx.req.headers.get("cf-ray"),
+        });
         // Auth codes are single-use and short-lived; an expired/reused code
         // is the common case, not a server fault.
         throw new TRPCError({

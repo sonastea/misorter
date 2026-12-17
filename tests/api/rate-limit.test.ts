@@ -25,7 +25,8 @@ mock.module("../../src/db/client", () => ({
   getReadDb: () => db,
 }));
 
-const { createRateLimit } = await import("../../src/utils/rate-limit");
+const { createRateLimit, pruneRateLimits } =
+  await import("../../src/utils/rate-limit");
 const { supportRouter } = await import("../../src/backend/router/support");
 
 const realFetch = globalThis.fetch;
@@ -90,6 +91,17 @@ const row = (key: string) =>
     .get(key);
 const totalChanges = () =>
   (sqlite.query("SELECT total_changes() AS n").get() as { n: number }).n;
+
+test("cron prunes only counters older than one day", async () => {
+  const limiter = createRateLimit({ limit: 1, windowSeconds: 60, prefix: "t" });
+  setSystemTime(new Date(T0 - 86_400_000 - WINDOW));
+  await limiter.limit("expired");
+  setSystemTime(new Date(T0));
+  await limiter.limit("active");
+  await pruneRateLimits(T0);
+  expect(row(limiter.key("expired"))).toBeNull();
+  expect(row(limiter.key("active"))).toMatchObject({ count: 1 });
+});
 
 test("a full window denies without writing, and the next window starts over", async () => {
   const limiter = createRateLimit({ limit: 2, windowSeconds: 60, prefix: "t" });

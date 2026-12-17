@@ -202,6 +202,7 @@ const Sort = (props: SortProps) => {
     trpc.twitch.exchangeCode.mutationOptions({
       onSuccess: (data) => {
         setCookie("Authorization", `Bearer ${data.accessToken}`, {
+          maxAge: data.expiresIn,
           secure: true,
           sameSite: "strict",
         });

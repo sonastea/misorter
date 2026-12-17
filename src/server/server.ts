@@ -5,6 +5,8 @@ import { refreshEdgeCaches } from "@/server/refresh";
 import { appRouter } from "@router/_app";
 import { TRPCError } from "@trpc/server";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import { getHTTPStatusCodeFromError } from "@trpc/server/http";
+import { pruneRateLimits } from "@/utils/rate-limit";
 import type { ScheduledController } from "@cloudflare/workers-types/index.ts";
 
 export type { Env };
@@ -55,6 +57,25 @@ export default {
       return new Response("Not Found", { status: 404 });
     }
 
+    const headers = new Headers({ "X-Content-Type-Options": "nosniff" });
+    if (endpoint === "/admin/trpc") headers.set("Cache-Control", "no-store");
+    // No form uploads: even mutations without inputs must use JSON.
+    // Older browsers may send Origin without Fetch Metadata.
+    if (request.method === "POST") {
+      const site = request.headers.get("sec-fetch-site");
+      const origin = request.headers.get("origin");
+      const media = request.headers
+        .get("content-type")
+        ?.split(";", 1)[0]
+        .trim()
+        .toLowerCase();
+      const foreign =
+        site !== null
+          ? site !== "same-origin"
+          : origin !== null && origin !== new URL(request.url).origin;
+      if (media !== "application/json" || foreign)
+        return new Response("Forbidden", { status: 403, headers });
+    }
     setBindings(env);
 
     const started = performance.now();
@@ -64,7 +85,24 @@ export default {
       maxBatchSize: MAX_BATCH_SIZE,
       router: appRouter,
       createContext: (opts) => createContext(opts, ctx),
+      onError({ error, path, type }) {
+        const status = getHTTPStatusCodeFromError(error);
+        if (status < 500 && status !== 429) return;
+        // Database errors can contain bound values. Never log messages or inputs.
+        const event = {
+          event: "trpc.error",
+          path,
+          type,
+          status,
+          code: error.code,
+          cause: error.cause?.name,
+          cfRay: request.headers.get("cf-ray"),
+        };
+        if (status === 429) console.warn(event);
+        else console.error(event);
+      },
     });
+    headers.forEach((value, key) => response.headers.set(key, value));
     // Requests that checked a session already carry `auth`; add the total so
     // the rest (database, serialization) is total minus auth. Public
     // responses stay unchanged.
@@ -85,5 +123,6 @@ export default {
   ): Promise<void> {
     setBindings(env);
     ctx.waitUntil(refreshEdgeCaches(controller.scheduledTime));
+    ctx.waitUntil(pruneRateLimits(controller.scheduledTime));
   },
 };

@@ -22,5 +22,6 @@ export const refreshEdgeCaches = async (scheduledTime: number) => {
     await storeFeaturedCandidates(candidates, scheduledTime, "scheduled");
   } catch (e) {
     console.error("Scheduled cache refresh failed:", e);
+    throw e;
   }
 };

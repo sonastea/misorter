@@ -1,8 +1,78 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import worker from "../../src/server/server";
 import { MAX_BATCH_SIZE } from "../../src/utils/trpc-limits";
 
 const draft = { title: "Test", items: [{ value: "A" }, { value: "B" }] };
+
+test("admin posts require JSON and reject foreign browser requests before auth", async () => {
+  for (const headers of [
+    { "content-type": "multipart/form-data; boundary=test" },
+    { "content-type": "application/json", "sec-fetch-site": "same-site" },
+    { "content-type": "application/json", origin: "https://other.test" },
+    { "content-type": "application/json", "sec-fetch-site": "cross-site" },
+  ] as HeadersInit[]) {
+    const response = await worker.fetch(
+      new Request("https://example.com/admin/trpc/notice.delete", {
+        method: "POST",
+        headers,
+      }),
+      {},
+      { waitUntil: () => {} }
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  }
+});
+
+test("same-origin JSON reaches admin auth and responses are not cached", async () => {
+  const response = await worker.fetch(
+    new Request("https://example.com/admin/trpc/notice.delete", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "sec-fetch-site": "same-origin",
+      },
+      body: "{}",
+    }),
+    {},
+    { waitUntil: () => {} }
+  );
+  expect(response.status).toBe(401);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+});
+
+test("internal errors log procedure and ray without input or error text", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const response = await worker.fetch(
+      new Request("https://example.com/trpc/listing.create", {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-ray": "test-ray" },
+        body: JSON.stringify({ json: { ...draft, title: "private title" } }),
+      }),
+      {
+        LIST_CREATE_LIMIT: {
+          limit: async () => {
+            throw new Error("private details");
+          },
+        },
+      },
+      { waitUntil: () => {} }
+    );
+    expect(response.status).toBe(500);
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "listing.create",
+        status: 500,
+        cfRay: "test-ray",
+      })
+    );
+    expect(JSON.stringify(log.mock.calls)).not.toContain("private");
+  } finally {
+    log.mockRestore();
+  }
+});
 const post = (path: string, body: BodyInit) => {
   const limit = mock(async () => ({ success: false }));
   const response = worker.fetch(

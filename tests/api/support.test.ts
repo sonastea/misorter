@@ -100,8 +100,11 @@ test.each([
   ],
   [
     { "cf-connecting-ip": " ", "x-forwarded-for": " 2.2.2.2 , 3.3.3.3" },
-    "2.2.2.2",
+    "unknown",
   ],
+  [{ "cf-connecting-ip": "2001:db8::1" }, "2001:db8:0:0::/64"],
+  [{ "cf-connecting-ip": "2001:0DB8:0000:0:1:2:3:4" }, "2001:db8:0:0::/64"],
+  [{ "cf-connecting-ip": "2001:db8:0:1::" }, "2001:db8:0:1::/64"],
   [{ "x-forwarded-for": " ,3.3.3.3" }, "unknown"],
   [{}, "unknown"],
 ])("getRequestIp(%o) -> %s", (headers, expected) => {
@@ -134,14 +137,23 @@ test("support accepts 2000 characters and rejects 2001 before accessing storage"
   }
 });
 
-test("the support input schema matches table constraints within the message limit", () => {
+test("support requires a valid reply address and a single-line subject", () => {
+  expect(
+    v.safeParse(SupportInputSchema, { ...payload, email: "x".repeat(255) })
+      .success
+  ).toBe(false);
+  expect(
+    v.parse(SupportInputSchema, { ...payload, topic: "Bug\r\nreport" }).topic
+  ).toBe("Bug report");
+});
+
+test("the support input schema matches table constraints for valid email formats", () => {
   const generated = createInsertSchema(supportSubmissions);
   const long = "x".repeat(256);
   const cases: unknown[] = [
     { type: "help", topic: "Bug", message: "Hi" },
     { type: "feedback", topic: "x".repeat(255), message: "", email: null },
-    { type: "help", topic: "Bug", message: "Hi", email: "a@b.c" },
-    { type: "help", topic: "Bug", message: "Hi", email: "x".repeat(255) },
+    { type: "help", topic: "Bug", message: "Hi", email: "a@b.com" },
     { type: "help", topic: "Bug", message: "Hi", email: long },
     { type: "help", topic: long, message: "Hi" },
     { type: "other", topic: "Bug", message: "Hi" },
