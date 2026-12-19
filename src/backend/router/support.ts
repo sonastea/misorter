@@ -1,4 +1,5 @@
 import { publicProcedure, router } from "@/backend/trpc";
+import { reportFailure } from "@/backend/signoz";
 import { getDb } from "@/db/client";
 import {
   rateLimits,
@@ -157,8 +158,13 @@ export const supportRouter = router({
       }
 
       ctx.waitUntil(
-        sendSupportEmail(submission).catch((error) => {
-          console.error("Support email send failed:", error);
+        sendSupportEmail(submission).catch(() => {
+          console.error("Support email send failed");
+          return reportFailure(
+            "support.email_failed",
+            "support.submit",
+            ctx.req
+          );
         })
       );
 

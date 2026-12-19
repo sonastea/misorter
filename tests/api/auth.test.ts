@@ -26,6 +26,7 @@ let published: JWK[] = [];
 let certFetches = 0;
 let certStatus = 200;
 const realFetch = globalThis.fetch;
+const originalAdminEmails = process.env.ADMIN_EMAILS;
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = String(input instanceof Request ? input.url : input);
   if (!url.endsWith("/cdn-cgi/access/certs"))
@@ -37,6 +38,8 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 }) as typeof fetch;
 afterAll(() => {
   globalThis.fetch = realFetch;
+  if (originalAdminEmails === undefined) delete process.env.ADMIN_EMAILS;
+  else process.env.ADMIN_EMAILS = originalAdminEmails;
 });
 
 const AUD = "test-aud";
@@ -47,6 +50,7 @@ beforeEach(() => {
   process.env.ACCESS_TEAM_DOMAIN = team;
   process.env.ACCESS_AUD = AUD;
   delete process.env.ACCESS_DEV_EMAIL;
+  delete process.env.ADMIN_EMAILS;
   published = [current.jwk];
   certFetches = 0;
   certStatus = 200;
@@ -95,6 +99,25 @@ test("a valid Access token signs the admin in", async () => {
     email: "admin@example.com",
   });
   expect(await who(context(token))).toBe("admin@example.com");
+});
+
+test("blank admin allowlist accepts any verified Access email", async () => {
+  process.env.ADMIN_EMAILS = "  ";
+  const token = await sign(current, { email: "other@example.com" });
+  expect(await who(context(token))).toBe("other@example.com");
+  expect(await currentUser(context())).toBeNull();
+});
+
+test("admin allowlist matches whole verified emails ignoring case and spaces", async () => {
+  process.env.ADMIN_EMAILS = "first@example.com, ADMIN@example.com ,";
+  expect(await who(context(await sign()))).toBe("admin@example.com");
+  const other = await sign(current, { email: "min@example.com" });
+  expect(await currentUser(context(other))).toBeNull();
+  await expect(who(context(other))).rejects.toMatchObject({
+    code: "UNAUTHORIZED",
+  });
+  process.env.ADMIN_EMAILS = ", ,";
+  expect(await currentUser(context(await sign()))).toBeNull();
 });
 
 test("requests without a token are signed out and never fetch keys", async () => {

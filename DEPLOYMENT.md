@@ -171,7 +171,49 @@ production).
 
 ### Step 2: Set Environment Variables
 
-#### Optional: admin audit logs to self-hosted SigNoz
+#### Optional: restrict admin emails
+
+Cloudflare Access is always required in production. Leave `ADMIN_EMAILS`
+unset or blank to accept every user verified by the admin Access application.
+To restrict the dashboard and protected procedures further, enter a
+comma-separated list of full addresses, such as `admin@example.com, ops@example.com`.
+Matching ignores case and surrounding spaces. Include your own verified
+address before saving. Localhost development sign-in is unchanged.
+
+Use **Workers & Pages → misorter → Settings → Variables and Secrets → Add →
+Secret** for production, or enter the list at the Wrangler prompt:
+
+```bash
+wrangler secret put ADMIN_EMAILS --env=""
+wrangler preview base-config secret put ADMIN_EMAILS # optional, future previews
+```
+
+Production and previews are independent. To return to Access-only checks,
+remove the secret in the dashboard or run `wrangler secret delete ADMIN_EMAILS --env=""`.
+
+#### Optional: admin audit and operational failures to self-hosted SigNoz
+
+The same `SIGNOZ_LOGS_ENDPOINT` sends selected failures directly to SigNoz.
+No Cloudflare log export is needed. Failure records contain a fixed event
+name in `body`, the operation and, when available, `cf.ray`. They omit
+inputs, SQL, provider messages and stack traces. Successful public calls,
+client errors and rate-limit responses do not generate operational events.
+
+The three rules filter on `service.name = 'misorter'` and count matching
+records in total every minute, with repeat notifications off and **Signoz
+Telegram** as the channel:
+
+| Rule | Log body | Threshold |
+| --- | --- | --- |
+| API errors | `api.error` or `api.storage_error` | ≥5 in 5 minutes |
+| Storage failures | `storage.error` or `api.storage_error` | ≥5 in 10 minutes |
+| Support email failed | `support.email_failed` | ≥1 in 10 minutes |
+
+A D1 failure that surfaces as an API error can count toward both rules.
+Storage alerts also cover background failures and KV fallbacks. A support
+delivery alert means the submission was saved but email delivery could
+not be confirmed. Check D1 before asking the user to resend. If export
+itself fails, check Workers Logs for `Operational log export failed`.
 
 On Prism, open **Coolify → Administrator → production → SigNoz service →
 Environment Variables** and copy the token under the `# misorter` label in

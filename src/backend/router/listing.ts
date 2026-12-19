@@ -1,5 +1,6 @@
 import type { WorkerContext } from "@/backend/context";
 import { logActivity } from "@/backend/log-activity";
+import { reportFailure } from "@/backend/signoz";
 import { publicProcedure, protectedProcedure, router } from "@/backend/trpc";
 import { DbClient, getDb, getReadDb } from "@/db/client";
 import { items, listings, visits } from "@/db/schema";
@@ -345,6 +346,7 @@ const confirmFill = async (key: string, labels: string[], context: string) => {
     if (!labels.every((label) => found.has(label))) await dropStaleWrite(key);
   } catch (e) {
     console.error(`Cache fill check error on ${context}:`, e);
+    await reportFailure("storage.error", "listing.confirmFill");
   }
 };
 
@@ -385,6 +387,7 @@ const loadFeaturedCandidates = async (
   ctx.waitUntil(
     storeFeaturedCandidates(candidates, now, "request").catch((e) => {
       console.error("Cache set error on featured candidates:", e);
+      return reportFailure("storage.error", "featured.store");
     })
   );
 
@@ -406,6 +409,7 @@ const invalidateListCaches = async (labels: string[], context: string) => {
       .del(...keys)
       .catch((e) => {
         console.error(`Cache del error on ${context}:`, e);
+        return reportFailure("storage.error", "listing.invalidate");
       });
   await drop();
   await delay(REPLICA_LAG_GRACE_MS);
@@ -489,6 +493,7 @@ const cacheList = async (key: string, list: List) => {
     .set(key, list, LIST_CACHE_TTL)
     .catch((e) => {
       console.error("Cache set error:", e);
+      return reportFailure("storage.error", "listing.store");
     });
   await confirmFill(key, [list.label], "list fill");
 };
@@ -558,6 +563,7 @@ export const listingRouter = router({
       const key = listCacheKey(input.label);
       const cachedResult = await cache.get(key).catch((e) => {
         console.error("Cache get error:", e);
+        ctx.waitUntil(reportFailure("storage.error", "listing.get", ctx.req));
         return null;
       });
 
@@ -593,6 +599,7 @@ export const listingRouter = router({
           ctx.waitUntil(
             refillListCache(key, input.label).catch((e) => {
               console.error("Cache refill error:", e);
+              return reportFailure("storage.error", "listing.refill");
             })
           );
         } else if (invalidCached) {
@@ -600,6 +607,7 @@ export const listingRouter = router({
           ctx.waitUntil(
             cache.del(key).catch((e) => {
               console.error("Cache del error:", e);
+              return reportFailure("storage.error", "listing.deleteCache");
             })
           );
         }
@@ -618,6 +626,9 @@ export const listingRouter = router({
             .get(FEATURED_CANDIDATES_KEY)
             .catch((e) => {
               console.error("Cache get error on featured candidates:", e);
+              ctx.waitUntil(
+                reportFailure("storage.error", "listing.getFeatured", ctx.req)
+              );
               return null;
             })
         ) ?? (await loadFeaturedCandidates(getDb(), ctx));
@@ -634,11 +645,14 @@ export const listingRouter = router({
    * `cached: false` means no pool is cached; the next visit ranks one.
    */
   featuredStatus: protectedProcedure.query(
-    async (): Promise<FeaturedStatus> => {
+    async ({ ctx }): Promise<FeaturedStatus> => {
       const { value, metadata } = await getCache()
         .getWithMetadata(FEATURED_CANDIDATES_KEY)
         .catch((e) => {
           console.error("Cache get error on featured status:", e);
+          ctx.waitUntil(
+            reportFailure("storage.error", "listing.featuredStatus", ctx.req)
+          );
           throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
             message: "Couldn't read the trending lists cache.",
@@ -671,6 +685,9 @@ export const listingRouter = router({
       await storeFeaturedCandidates(candidates, now, "admin");
     } catch (e) {
       console.error("Cache set error on featured refresh:", e);
+      ctx.waitUntil(
+        reportFailure("storage.error", "listing.refreshFeatured", ctx.req)
+      );
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
         message: "Couldn't store the refreshed trending lists.",
@@ -780,6 +797,7 @@ export const listingRouter = router({
           getRequestIp(ctx.req)
         ).catch((e) => {
           console.error("Failed to record visit:", e);
+          return reportFailure("storage.error", "listing.createVisit", ctx.req);
         })
       );
 

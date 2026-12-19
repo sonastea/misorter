@@ -113,6 +113,17 @@ async function verifyUser(ctx: Context): Promise<AdminUser | null> {
     if (typeof payload.email !== "string" || typeof payload.sub !== "string") {
       return null;
     }
+    // An optional second check after Access verification, before session alerts.
+    const allowed = process.env.ADMIN_EMAILS?.trim();
+    const email = payload.email.trim().toLowerCase();
+    if (
+      !email ||
+      (allowed &&
+        !allowed
+          .split(",")
+          .some((entry) => entry.trim().toLowerCase() === email))
+    )
+      return null;
     if (payload.exp !== undefined) {
       auditAdmin(
         ctx,

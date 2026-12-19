@@ -174,6 +174,26 @@ test("an admitted support submission is saved in one D1 call and emailed after",
   ]);
 });
 
+test("support delivery failure exports no message and survives collector failure", async () => {
+  process.env.SIGNOZ_LOGS_ENDPOINT = JSON.stringify({
+    url: "https://collector.test/v1/logs",
+    token: "collector-secret",
+  });
+  const logs: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url === "https://collector.test/v1/logs") logs.push(String(init.body));
+    return Response.json(
+      { message: "private provider message" },
+      { status: 503 }
+    );
+  }) as typeof fetch;
+  expect((await submit()).success).toBe(true);
+  await Promise.all(background);
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toContain("support.email_failed");
+  expect(logs[0]).not.toMatch(/It broke|private|Bug|collector-secret/);
+});
+
 test("a rate-limited support submission writes and sends nothing", async () => {
   for (let i = 0; i < 5; i++) await submit();
   const before = totalChanges();

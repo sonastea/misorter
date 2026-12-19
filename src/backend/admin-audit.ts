@@ -4,24 +4,7 @@ import { delay } from "@/utils/delay";
 import { ipv6Network } from "@/utils/ip";
 import * as v from "valibot";
 
-// Keep collector credentials out of the request URL.
-const endpointSchema = v.object({
-  url: v.pipe(
-    v.string(),
-    v.url(),
-    v.check((value) => {
-      const url = new URL(value);
-      return (
-        url.protocol === "https:" &&
-        !url.username &&
-        !url.password &&
-        !url.search &&
-        !url.hash
-      );
-    })
-  ),
-  token: v.pipe(v.string(), v.regex(/^[A-Za-z0-9._~+/-]+=*$/)),
-});
+import { attribute, sendLog } from "@/backend/signoz";
 
 const telegramSchema = v.object({
   botToken: v.pipe(v.string(), v.regex(/^\d+:[\w-]+$/)),
@@ -137,14 +120,8 @@ async function notify(
   throw new Error("Telegram rejected admin notification");
 }
 
-const attribute = (key: string, stringValue: string) => ({
-  key,
-  value: { stringValue },
-});
-
 // OTLP/HTTP JSON. Only explicitly selected server fields leave the Worker.
 async function send(event: AuditRecord, config: string, delivery: Delivery) {
-  const { url: endpoint, token } = v.parse(endpointSchema, JSON.parse(config));
   const { notice, deletedLabels } = event.changes ?? {};
   const record = {
     timeUnixNano: `${event.time.getTime()}000000`,
@@ -174,32 +151,7 @@ async function send(event: AuditRecord, config: string, delivery: Delivery) {
     record.attributes.push(
       attribute("listing.deleted_labels", deletedLabels.join(", "))
     );
-  const response = await fetch(endpoint, {
-    method: "POST",
-    // Workers rejects "error" at our compatibility date. Never follow a
-    // redirect with the bearer token; the response.ok check rejects 3xx.
-    redirect: "manual",
-    signal: AbortSignal.timeout(5000),
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      resourceLogs: [
-        {
-          resource: {
-            attributes: [attribute("service.name", "misorter")],
-          },
-          scopeLogs: [{ logRecords: [record] }],
-        },
-      ],
-    }),
-  });
-  if (!response.ok) throw new Error("Collector rejected admin log");
-  const result: { partialSuccess?: { rejectedLogRecords?: string } } =
-    await response.json();
-  if (Number(result.partialSuccess?.rejectedLogRecords) > 0)
-    throw new Error("Collector dropped admin log");
+  await sendLog(config, record);
 }
 
 // Access authenticates upstream. A new verified application token is the

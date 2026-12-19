@@ -1,4 +1,5 @@
 import { createContext, WorkerContext } from "@/backend/context";
+import { reportFailure } from "@/backend/signoz";
 import { Env, setBindings } from "@/utils/bindings";
 import { MAX_BATCH_SIZE } from "@/utils/trpc-limits";
 import { refreshEdgeCaches } from "@/server/refresh";
@@ -99,7 +100,36 @@ export default {
           cfRay: request.headers.get("cf-ray"),
         };
         if (status === 429) console.warn(event);
-        else console.error(event);
+        else {
+          console.error(event);
+          // D1 errors may be wrapped by Drizzle. Count the same record in
+          // both rules without sending the query or its bound parameters.
+          const nested =
+            error.cause && "cause" in error.cause
+              ? error.cause.cause
+              : undefined;
+          const storage = [error.cause, nested].some(
+            (cause) =>
+              cause instanceof Error &&
+              (cause.name === "DrizzleQueryError" ||
+                cause.message.startsWith("D1_"))
+          );
+          const operation =
+            path &&
+            Object.prototype.hasOwnProperty.call(
+              appRouter._def.procedures,
+              path
+            )
+              ? path
+              : "unknown";
+          ctx.waitUntil(
+            reportFailure(
+              storage ? "api.storage_error" : "api.error",
+              operation,
+              request
+            )
+          );
+        }
       },
     });
     headers.forEach((value, key) => response.headers.set(key, value));
@@ -123,6 +153,11 @@ export default {
   ): Promise<void> {
     setBindings(env);
     ctx.waitUntil(refreshEdgeCaches(controller.scheduledTime));
-    ctx.waitUntil(pruneRateLimits(controller.scheduledTime));
+    ctx.waitUntil(
+      pruneRateLimits(controller.scheduledTime).catch(async (error) => {
+        await reportFailure("storage.error", "rateLimit.prune");
+        throw error;
+      })
+    );
   },
 };

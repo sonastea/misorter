@@ -3,6 +3,7 @@ import {
   storeFeaturedCandidates,
 } from "@/backend/router/listing";
 import { getDb } from "@/db/client";
+import { reportFailure } from "@/backend/signoz";
 
 /**
  * Cron-driven re-ranking of the featured-list pool (every 6 hours, see
@@ -22,6 +23,7 @@ export const refreshEdgeCaches = async (scheduledTime: number) => {
     await storeFeaturedCandidates(candidates, scheduledTime, "scheduled");
   } catch (e) {
     console.error("Scheduled cache refresh failed:", e);
+    await reportFailure("storage.error", "featured.scheduled");
     throw e;
   }
 };

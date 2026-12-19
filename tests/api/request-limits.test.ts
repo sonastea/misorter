@@ -42,8 +42,25 @@ test("same-origin JSON reaches admin auth and responses are not cached", async (
   expect(response.headers.get("x-content-type-options")).toBe("nosniff");
 });
 
-test("internal errors log procedure and ray without input or error text", async () => {
+test.each([
+  ["private details", "api.error"],
+  ["D1_ERROR: private details", "api.storage_error"],
+])("internal errors export sanitized events for %s", async (message, event) => {
   const log = spyOn(console, "error").mockImplementation(() => {});
+  const oldConfig = process.env.SIGNOZ_LOGS_ENDPOINT;
+  process.env.SIGNOZ_LOGS_ENDPOINT = JSON.stringify({
+    url: "https://collector.test/v1/logs",
+    token: "secret",
+  });
+  const sent: string[] = [];
+  const tasks: Promise<unknown>[] = [];
+  const send = spyOn(globalThis, "fetch").mockImplementation((async (
+    _url,
+    init
+  ) => {
+    sent.push(String(init?.body));
+    return Response.json({});
+  }) as typeof fetch);
   try {
     const response = await worker.fetch(
       new Request("https://example.com/trpc/listing.create", {
@@ -54,12 +71,18 @@ test("internal errors log procedure and ray without input or error text", async 
       {
         LIST_CREATE_LIMIT: {
           limit: async () => {
-            throw new Error("private details");
+            throw new Error(message);
           },
         },
       },
-      { waitUntil: () => {} }
+      { waitUntil: (task) => tasks.push(task) }
     );
+    await Promise.all(tasks);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(event);
+    expect(sent[0]).toContain("listing.create");
+    expect(sent[0]).toContain("test-ray");
+    expect(sent[0]).not.toMatch(/private|secret/);
     expect(response.status).toBe(500);
     expect(log).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -71,6 +94,9 @@ test("internal errors log procedure and ray without input or error text", async 
     expect(JSON.stringify(log.mock.calls)).not.toContain("private");
   } finally {
     log.mockRestore();
+    send.mockRestore();
+    if (oldConfig === undefined) delete process.env.SIGNOZ_LOGS_ENDPOINT;
+    else process.env.SIGNOZ_LOGS_ENDPOINT = oldConfig;
   }
 });
 const post = (path: string, body: BodyInit) => {

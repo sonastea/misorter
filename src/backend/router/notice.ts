@@ -1,5 +1,6 @@
 import type { WorkerContext } from "@/backend/context";
 import { logActivity } from "@/backend/log-activity";
+import { reportFailure } from "@/backend/signoz";
 import { protectedProcedure, publicProcedure, router } from "@/backend/trpc";
 import { DbClient, getDb } from "@/db/client";
 import { notices } from "@/db/schema";
@@ -110,6 +111,7 @@ const publishNoticeSchedule = async (
   } catch (e) {
     // The put may still have been applied; check it either way.
     console.error("Cache set error on notice schedule:", e);
+    await reportFailure("storage.error", "notice.store");
   }
   try {
     const current = await queryNoticeSchedule(db, now);
@@ -117,6 +119,7 @@ const publishNoticeSchedule = async (
       await dropStaleWrite(NOTICE_SCHEDULE_KEY);
   } catch (e) {
     console.error("Cache check error on notice schedule:", e);
+    await reportFailure("storage.error", "notice.check");
   }
 };
 
@@ -164,6 +167,7 @@ const refreshNoticeCache = (ctx: WorkerContext, db: DbClient) =>
   ctx.waitUntil(
     refreshNoticeSchedule(db).catch((e) => {
       console.error("Cache refresh error on notice change:", e);
+      return reportFailure("storage.error", "notice.refresh");
     })
   );
 
@@ -174,6 +178,9 @@ export const noticeRouter = router({
 
     const cached = await cache.get(NOTICE_SCHEDULE_KEY).catch((e) => {
       console.error("Cache get error on notice schedule:", e);
+      ctx.waitUntil(
+        reportFailure("storage.error", "notice.getActive", ctx.req)
+      );
       return null;
     });
     const parsed =
