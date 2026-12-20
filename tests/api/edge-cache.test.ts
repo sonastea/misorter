@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 
 // Mock external storage only: the real notice router and refresh logic run.
 type Row = {
@@ -102,7 +102,14 @@ const notice = (id: number, fields: Partial<Row>): Row => ({
   ...fields,
 });
 
+const originalHeartbeat = process.env.UPTIME_KUMA_CRON_URL;
+afterEach(() => {
+  if (originalHeartbeat === undefined) delete process.env.UPTIME_KUMA_CRON_URL;
+  else process.env.UPTIME_KUMA_CRON_URL = originalHeartbeat;
+});
+
 beforeEach(() => {
+  delete process.env.UPTIME_KUMA_CRON_URL;
   store.clear();
   select.mockClear();
   all.mockClear();
@@ -188,7 +195,37 @@ test("a cron pool naming a list deleted mid-run is dropped again", async () => {
   expect(store.has(FEATURED_CANDIDATES_KEY)).toBe(false);
 });
 
+test("only successful scheduled refreshes ping Kuma and delivery is best effort", async () => {
+  const url = "https://kuma.example/api/push/private";
+  const push = spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ ok: true })
+  );
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await refreshEdgeCaches(Date.now());
+    expect(push).not.toHaveBeenCalled();
+    process.env.UPTIME_KUMA_CRON_URL = url;
+    await refreshEdgeCaches(Date.now());
+    expect(push).toHaveBeenCalledWith(
+      url,
+      expect.objectContaining({ redirect: "manual" })
+    );
+    expect(warn).not.toHaveBeenCalled();
+    push.mockRejectedValueOnce(new Error(url));
+    await refreshEdgeCaches(Date.now());
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(url);
+  } finally {
+    push.mockRestore();
+    warn.mockRestore();
+  }
+});
+
 test("a failed re-rank is logged and leaves the cache untouched", async () => {
+  process.env.UPTIME_KUMA_CRON_URL = "https://kuma.example/api/push/private";
+  const push = spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ ok: true })
+  );
   all.mockImplementationOnce(async () => {
     throw new Error("D1 unavailable");
   });
@@ -198,11 +235,13 @@ test("a failed re-rank is logged and leaves the cache untouched", async () => {
       "D1 unavailable"
     );
     expect(cacheSet).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith(
       "Scheduled cache refresh failed:",
       expect.any(Error)
     );
   } finally {
     log.mockRestore();
+    push.mockRestore();
   }
 });

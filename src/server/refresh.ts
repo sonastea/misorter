@@ -26,4 +26,21 @@ export const refreshEdgeCaches = async (scheduledTime: number) => {
     await reportFailure("storage.error", "featured.scheduled");
     throw e;
   }
+
+  // Only the scheduled refresh counts. Keep monitoring failures separate
+  // from D1/KV failures and never log the URL (it contains the push token).
+  const url = process.env.UPTIME_KUMA_CRON_URL;
+  if (!url) return;
+  try {
+    if (new URL(url).protocol !== "https:") throw new Error();
+    const response = await fetch(url, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(5000),
+    });
+    const result: { ok?: boolean } = await response.json();
+    if (response.ok && result?.ok === true) return;
+  } catch {
+    // Network errors can include the secret URL.
+  }
+  console.warn("Uptime Kuma did not confirm the featured refresh heartbeat");
 };

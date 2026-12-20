@@ -171,6 +171,23 @@ production).
 
 ### Step 2: Set Environment Variables
 
+#### Optional: featured refresh heartbeat
+
+Create a paused **Push** monitor in Uptime Kuma with a 25,200-second
+interval (seven hours) and zero retries. Store its HTTPS push URL as
+`UPTIME_KUMA_CRON_URL` in **Workers & Pages → misorter → Settings →
+Variables and Secrets → Add → Secret**, or paste it at the prompt:
+
+```bash
+wrangler secret put UPTIME_KUMA_CRON_URL --env=""
+```
+
+Keep the URL private and unset in previews and development. After deploying,
+resume the monitor and verify a heartbeat after the next six-hour cron run.
+Only successful scheduled refreshes send a push. Manual refreshes and
+rate-limit cleanup are independent. A missing heartbeat may also mean the
+push failed: check Workers Logs for `Uptime Kuma did not confirm`.
+
 #### Optional: restrict admin emails
 
 Cloudflare Access is always required in production. Leave `ADMIN_EMAILS`
