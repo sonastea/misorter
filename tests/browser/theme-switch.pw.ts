@@ -155,6 +155,9 @@ test("compact options dismisses on outside clicks and tabbing away", async ({
 
   await more.press("Enter");
   await page.keyboard.press("Tab");
+  await expect(themeSwitch(page)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Quick tour" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(
     page.getByRole("button", { name: "Help & Feedback" })
