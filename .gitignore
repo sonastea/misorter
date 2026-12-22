@@ -55,3 +55,7 @@ yarn-error.log*
 
 # one-off Postgres exports (contain real data)
 d1-import*.sql
+
+# Production D1 backups and extracted restore files
+misorter-*.sql
+misorter-*.sql.gz

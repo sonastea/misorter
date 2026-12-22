@@ -27,6 +27,7 @@
     "db:migrate:dev": "wrangler d1 migrations apply DB --remote --env dev",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "db:studio": "drizzle-kit studio",
+    "db:backup": "bun scripts/backup-d1.ts",
     "db:post-cutover": "bun scripts/post-cutover-check.ts"
   },
   "dependencies": {

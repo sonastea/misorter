@@ -517,6 +517,80 @@ prints a bookmark to undo the restore. Roll back the Worker version in the
 dashboard (Workers & Pages → `misorter` → Deployments) if the code also needs
 to go back.
 
+## D1 backups and recovery
+
+Use `bun install` and `bunx wrangler login` from the repository root.
+The following commands export **production** `misorter` (schema and data)
+to the private Standard R2 bucket `misorter-backups`. D1 briefly blocks
+other queries during an export. KV is a cache and isn't backed up.
+Rate-limit counter rows are left out because their keys hold client IPs; the
+empty table is kept. Support messages and email addresses are included.
+
+| Command                        | R2 prefix     | R2 retention | Local copy            |
+| ------------------------------ | ------------- | ------------ | --------------------- |
+| `bun run db:backup`            | `manual/`     | 365 days     | `~/Backups/misorter/` |
+| `bun run db:backup migrations` | `migrations/` | 90 days      | `~/Backups/misorter/` |
+| `bun run db:backup daily`      | `daily/`      | 90 days      | None                  |
+
+Run `migrations` **before merging** a destructive change: Workers Builds
+applies migrations automatically on deploy. The backup is a separate step.
+Each run creates a UTC-timestamped `.sql.gz`, restores it into in-memory
+SQLite, checks integrity and core tables, then downloads the R2 object and
+compares every byte. Look for `Verified misorter-backups/...`. Failures exit
+nonzero. Local copies contain private data and do not expire automatically.
+
+**Scheduling:** nothing in this repository runs backups on a schedule.
+`daily` is for a local scheduler, which needs this machine awake, the
+checkout with its dependencies and a working Wrangler login. Check
+**R2 → misorter-backups → Objects → daily/** for the latest verified run.
+
+**Optional missed-backup alert:** create a **Push** monitor in Uptime Kuma
+with a 100,800-second interval (28 hours) and zero retries. Set its HTTPS push
+URL as `BACKUP_HEARTBEAT_URL` in your local `.env`. Only a verified `daily` run
+calls it. If the call fails, the backup still succeeds and logs a warning.
+
+### Restore drill
+
+Download a trusted object from **R2 → misorter-backups → Objects** or use
+Wrangler with the exact key printed at backup time. Test periodically and
+after schema changes. These commands do not change production:
+
+```bash
+umask 077
+key='daily/misorter-REPLACE-WITH-TIMESTAMP.sql.gz'
+dir=$(mktemp -d)
+bunx wrangler r2 object get "misorter-backups/$key" --remote --file "$dir/backup.sql.gz"
+bun run db:backup verify "$dir/backup.sql.gz"
+```
+
+For a persistent test restore, use that fresh temporary directory as
+isolated local D1 state. Stop on errors and remove the directory after use.
+
+```bash
+gzip -dc "$dir/backup.sql.gz" > "$dir/restore.sql"
+bunx wrangler d1 execute misorter --local --persist-to "$dir/state" --file "$dir/restore.sql"
+bunx wrangler d1 execute misorter --local --persist-to "$dir/state" --command "SELECT count(*) FROM Listing"
+```
+
+For an actual incident, prefer Time Travel above for a recent full rollback.
+For older backups, import into a **new empty database**, check counts and
+migrations, and recover only the needed rows or switch the binding after
+validation. Refresh affected KV entries after recovery. R2 is in the same
+Cloudflare account as D1; it doesn't protect against loss of the account.
+
+### Bucket provisioning (already configured)
+
+To recreate the setup in an empty account, keep public access disabled,
+decline any Worker binding prompt and use these commands once:
+
+```bash
+bunx wrangler r2 bucket create misorter-backups --storage-class Standard
+bunx wrangler r2 bucket lifecycle add misorter-backups expire-daily daily/ --expire-days 90
+bunx wrangler r2 bucket lifecycle add misorter-backups expire-manual manual/ --expire-days 365
+bunx wrangler r2 bucket lifecycle add misorter-backups expire-migrations migrations/ --expire-days 90
+bunx wrangler r2 bucket lifecycle list misorter-backups
+```
+
 ---
 
 ## Branch Previews

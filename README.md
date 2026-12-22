@@ -12,6 +12,8 @@ list, including duplicates and order, rather than the final ranking.
 See the [import/export guide](docs/list-import-export.md) for supported formats,
 limits, and examples, and the [v3.1.0 release notes](CHANGELOG.md).
 
+For production database backups, see [D1 backups and recovery](DEPLOYMENT.md#d1-backups-and-recovery).
+
 ## Tech Stack
 
 - **Frontend**: React 19, Vite, TanStack Router
