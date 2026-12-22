@@ -10,13 +10,13 @@
 ### Runtime and Infrastructure
 
 - Keep Cloudflare Workers runtime constraints in mind (the app is hosted on Workers): avoid long-lived request-bound I/O assumptions, and follow `src/db/client.ts` by using `getDb()` per request. Bindings (D1 `DB`, KV `CACHE`) are registered in `src/server/server.ts` and read through `getBinding()`.
-- Keep external service clients (for example the KV cache, Resend, and rate limiters) lazily initialized in module-level getters, and validate required env vars before first use.
+- Initialize anything that needs a binding lazily (for example `getCache()`), since bindings are only available once the Worker has registered them. Check required env vars before first use. Resend is called over its REST API with `fetch`; the SDK was left out to keep the Worker small.
 - For non-blocking side effects (cache updates, emails, analytics), prefer `ctx.waitUntil(...)` so mutations can return quickly; log and swallow background failures.
 - For any mutation that changes or deletes cached entities, always invalidate/delete related cache keys (including not-found cleanup paths) to prevent stale data.
 
 ### API and Imports
 
-- Validate tRPC inputs with schema-based validation (`zod`/`drizzle-zod`) and derive types from schemas where possible.
+- Validate tRPC inputs with `valibot` schemas and derive types from them where possible. Prefer hand-written schemas over `createInsertSchema` from `drizzle-orm/valibot`, which adds about 10 KiB to the Worker.
 - Prefer `@/` path aliases for internal imports instead of long relative paths.
 
 ### CSS Consistency
