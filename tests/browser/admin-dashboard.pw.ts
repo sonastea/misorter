@@ -62,11 +62,20 @@ test("the dashboard loads its login check and data in one request", async ({
   ]);
 });
 
+test("returning from Access at /admin opens the dashboard", async ({
+  page,
+}) => {
+  await api(page, true);
+  await page.goto("/admin");
+  await expect(page.getByText("No listings yet")).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/dashboard$/);
+});
+
 test("without a session the dashboard offers sign-in and never loops", async ({
   page,
 }) => {
   const requests = await api(page, false);
-  await page.goto("/admin/dashboard?filter=empty");
+  await page.goto("/admin/?filter=empty");
   await expect(
     page.getByRole("heading", { name: "Sign in required" })
   ).toBeVisible();
