@@ -1801,20 +1801,24 @@ html[data-theme="dark"] .home-inputErrorMessage {
   }
 
   .home-titleContainer {
-    justify-self: center;
+    width: 100%;
     max-width: 100%;
+    display: grid;
+    /* Center short titles, then give up the left spacer before wrapping. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content) 1fr;
     align-items: start;
   }
 
   .home-titleContainer::before {
-    content: "";
-    display: block;
-    flex: 0 0 2.75rem;
+    content: none;
+  }
+
+  .home-title-wrapper {
+    grid-column: 2;
   }
 
   .home-editTitleButton {
     width: 2.75rem;
-    flex: none;
     opacity: 1;
     pointer-events: auto;
   }

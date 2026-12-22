@@ -305,6 +305,28 @@ test.describe("touch editing", () => {
     viewport: { width: 320, height: 740 },
   });
 
+  test("short titles stay on one line using the space beside the pencil", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const title = page.getByRole("heading", { level: 1 });
+    const pencil = page.getByRole("button", {
+      name: "Edit title",
+      exact: true,
+    });
+    await expect(title).toHaveText("misorter");
+    await page.evaluate(() => document.fonts.ready);
+    const rowHeight = (await pencil.boundingBox())!.height;
+    expect((await title.boundingBox())!.height).toBeLessThanOrEqual(rowHeight);
+
+    // Fits at 320px only if the spacer opposite the pencil can shrink.
+    await pencil.tap();
+    await page.getByLabel("Edit list title").fill("Favorite songs");
+    await page.getByRole("button", { name: "Save title" }).tap();
+    await expect(title).toHaveText("Favorite songs");
+    expect((await title.boundingBox())!.height).toBeLessThanOrEqual(rowHeight);
+  });
+
   test("double-tap and pencil work in both themes with long titles", async ({
     page,
   }) => {
