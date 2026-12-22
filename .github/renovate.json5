@@ -5,7 +5,10 @@
   // pinning of devDependencies. bun.lock pins the exact versions either way.
   ignorePresets: [":pinDevDependencies"],
   rangeStrategy: "bump",
-  schedule: ["before 9am on monday"],
+  // All of Monday, Pacific time. Renovate Cloud may run only once a day, so a
+  // window of a few hours can be missed for the whole week.
+  timezone: "America/Los_Angeles",
+  schedule: ["* * * * 1"],
   // Must be at least `minimumReleaseAge` in bunfig.toml, otherwise
   // `bun install` refuses to resolve the version Renovate proposes.
   // Security fixes skip this wait.
@@ -20,7 +23,7 @@
   lockFileMaintenance: {
     enabled: true,
     automerge: true,
-    schedule: ["before 9am on monday"],
+    schedule: ["* * * * 1"],
   },
   packageRules: [
     {
