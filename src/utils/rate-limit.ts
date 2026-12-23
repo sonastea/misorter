@@ -17,10 +17,35 @@ export const getRequestIp = (request: Request) => {
   return v.is(v.pipe(v.string(), v.ipv4()), ip) ? ip : ipv6Network(ip, 64);
 };
 
-export async function pruneRateLimits(now: number) {
-  await getDb()
-    .delete(rateLimits)
-    .where(lt(rateLimits.windowStart, now - 86_400_000));
+const PRUNE_ATTEMPTS = 3;
+
+/**
+ * D1 retries reads by itself but not writes, so a brief D1 fault would fail
+ * the cron. Repeating this delete is safe even if a failed attempt committed.
+ */
+export async function pruneRateLimits(now: number, retryDelayMs = 1000) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await getDb()
+        .delete(rateLimits)
+        .where(lt(rateLimits.windowStart, now - 86_400_000));
+      return;
+    } catch (error) {
+      // Drizzle's message is only the SQL; D1's reason is in `cause`. The one
+      // bound value is a timestamp, so the reason is safe to log.
+      const cause =
+        error instanceof Error && "cause" in error ? error.cause : undefined;
+      console.warn("Rate limit prune attempt failed", {
+        attempt,
+        reason: String(cause ?? error),
+      });
+      if (attempt >= PRUNE_ATTEMPTS) throw error;
+      const backoff = retryDelayMs * 2 ** (attempt - 1);
+      await new Promise((resolve) =>
+        setTimeout(resolve, backoff * (1 + Math.random()))
+      );
+    }
+  }
 }
 
 /**

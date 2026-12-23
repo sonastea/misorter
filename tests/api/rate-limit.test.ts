@@ -103,6 +103,45 @@ test("cron prunes only counters older than one day", async () => {
   expect(row(limiter.key("active"))).toMatchObject({ count: 1 });
 });
 
+test("cron prune retries D1 failures, logs their cause, then gives up", async () => {
+  const limiter = createRateLimit({ limit: 1, windowSeconds: 60, prefix: "t" });
+  setSystemTime(new Date(T0 - 86_400_000 - WINDOW));
+  await limiter.limit("expired");
+
+  const failure = new Error("Failed query: delete", {
+    cause: new Error("D1_ERROR: Network connection lost."),
+  });
+  const realDelete = db.delete.bind(db);
+  let calls = 0;
+  let failures = 2;
+  Object.assign(db, {
+    delete: (table: typeof schema.rateLimits) => {
+      calls++;
+      if (failures-- > 0) throw failure;
+      return realDelete(table);
+    },
+  });
+  const realWarn = console.warn;
+  const warn = mock<typeof console.warn>(() => {});
+  console.warn = warn;
+  try {
+    await pruneRateLimits(T0, 0);
+    expect(calls).toBe(3);
+    expect(row(limiter.key("expired"))).toBeNull();
+    expect(warn.mock.calls[0]?.[1]).toEqual({
+      attempt: 1,
+      reason: "Error: D1_ERROR: Network connection lost.",
+    });
+
+    calls = 0;
+    failures = Infinity;
+    await expect(pruneRateLimits(T0, 0)).rejects.toBe(failure);
+    expect(calls).toBe(3);
+  } finally {
+    console.warn = realWarn;
+  }
+});
+
 test("a full window denies without writing, and the next window starts over", async () => {
   const limiter = createRateLimit({ limit: 2, windowSeconds: 60, prefix: "t" });
   const results = [];
